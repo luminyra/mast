@@ -75,7 +75,7 @@ func (s *EventStore) GetSchema(ctx context.Context, appID, name string) (domain.
 		SELECT app_id, name, description, strict, fields_json::text, updated_at
 		FROM event_schemas WHERE app_id = @app AND name = @name`,
 		cask.Args{"app": appID, "name": name})
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, cask.ErrNotFound) {
 		return domain.Schema{}, false, nil
 	}
 	if err != nil {
@@ -186,7 +186,7 @@ func (s *EventStore) ResolveAlias(ctx context.Context, appID, anonymousID string
 	r, err := s.db.Get[row](ctx, `
 		SELECT subject_id FROM identity_aliases WHERE app_id = @app AND anonymous_id = @anon`,
 		cask.Args{"app": appID, "anon": anonymousID})
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, cask.ErrNotFound) {
 		return "", false, nil
 	}
 	if err != nil {

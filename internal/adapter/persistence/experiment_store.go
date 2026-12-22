@@ -118,7 +118,7 @@ func (s *ExperimentStore) GetExperiment(ctx context.Context, appID, env, id stri
 		SELECT id, app_id, env, name, hypothesis, flag_key, control_variant, weights_json::text, primary_json::text, guardrails_json::text, state, winning_variant, conclusion, started_at, ended_at, created_at, updated_at
 		FROM experiments WHERE app_id = @app AND env = @env AND id = @id`,
 		cask.Args{"app": appID, "env": env, "id": id})
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, cask.ErrNotFound) {
 		return domain.Experiment{}, false, nil
 	}
 	if err != nil {
@@ -191,7 +191,7 @@ func (s *ExperimentStore) GetResults(ctx context.Context, appID, env, id string)
 		SELECT results_json::text FROM experiment_results
 		WHERE app_id = @app AND env = @env AND experiment_id = @id`,
 		cask.Args{"app": appID, "env": env, "id": id})
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, cask.ErrNotFound) {
 		return domain.Results{}, false, nil
 	}
 	if err != nil {

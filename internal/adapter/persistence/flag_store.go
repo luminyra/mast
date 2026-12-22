@@ -4,7 +4,6 @@ package persistence
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"time"
 
@@ -96,7 +95,7 @@ func (s *FlagStore) GetDraft(ctx context.Context, appID, env string) (domain.Dra
 		SELECT app_id, env, document_json::text, base_version, updated_by, updated_at
 		FROM flag_drafts WHERE app_id = @app AND env = @env`,
 		cask.Args{"app": appID, "env": env})
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, cask.ErrNotFound) {
 		return domain.Draft{}, false, nil
 	}
 	if err != nil {
@@ -135,7 +134,7 @@ func (s *FlagStore) LatestRelease(ctx context.Context, appID, env string) (domai
 		FROM flag_releases WHERE app_id = @app AND env = @env
 		ORDER BY version DESC LIMIT 1`,
 		cask.Args{"app": appID, "env": env})
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, cask.ErrNotFound) {
 		return domain.Release{}, false, nil
 	}
 	if err != nil {
@@ -150,7 +149,7 @@ func (s *FlagStore) GetRelease(ctx context.Context, appID, env string, version i
 		SELECT app_id, env, version, document_json::text, sha256, comment, published_by, published_at
 		FROM flag_releases WHERE app_id = @app AND env = @env AND version = @ver`,
 		cask.Args{"app": appID, "env": env, "ver": version})
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, cask.ErrNotFound) {
 		return domain.Release{}, false, nil
 	}
 	if err != nil {
