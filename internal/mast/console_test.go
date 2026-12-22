@@ -34,6 +34,7 @@ func TestConsoleSettingsHoldNoSecret(t *testing.T) {
 func TestConsoleAppNeedsIssuer(t *testing.T) {
 	c := Defaults()
 	c.Database.URL = "postgres://localhost/mast"
+	c.Apps = []App{{ID: "shop"}}
 	c.Auth.ConsoleApp = "console"
 	if err := c.Validate(); err == nil {
 		t.Error("console_app without an issuer is accepted")
@@ -42,7 +43,6 @@ func TestConsoleAppNeedsIssuer(t *testing.T) {
 	if err := c.Validate(); err != nil {
 		t.Error(err)
 	}
-	c.Apps = []App{{ID: "shop"}}
 	if got := c.TokenApps(); !slices.Equal(got, []string{"shop", "console"}) {
 		t.Errorf("TokenApps = %v", got)
 	}
