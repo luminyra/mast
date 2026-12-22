@@ -26,7 +26,7 @@ import (
 	discovery "github.com/luminyra/disc/consul"
 	dovenats "github.com/luminyra/dove/nats"
 	"github.com/luminyra/hail"
-	"github.com/luminyra/mast/api/event"
+	"github.com/luminyra/mast/event"
 	appflags "github.com/luminyra/mast/internal/application/flags"
 	flagdomain "github.com/luminyra/mast/internal/domain/flags"
 	"github.com/luminyra/mast/internal/port/platform"
@@ -470,12 +470,7 @@ func (c Config) AcceptsWebhook(app string, t event.Type) bool {
 		if a.ID != app || a.Webhook == nil || a.Webhook.URL == "" {
 			continue
 		}
-		if len(a.Webhook.Events) == 0 {
-			return true
-		}
-		if slices.ContainsFunc(a.Webhook.Events, t.Matches) {
-			return true
-		}
+		return t.MatchesAny(a.Webhook.Events)
 	}
 	return false
 }

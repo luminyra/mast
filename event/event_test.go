@@ -2,6 +2,7 @@ package event
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 )
@@ -46,5 +47,16 @@ func TestEncodeDecode(t *testing.T) {
 	}
 	if out.ID != "ev-1" || out.Data.Version != 3 || !out.Timestamp.Equal(now) {
 		t.Fatalf("unexpected decoded message: %+v", out)
+	}
+}
+
+func TestMalformed(t *testing.T) {
+	for _, body := range []string{`oops`, `{}`, `{"type":""}`, `{"type":7}`} {
+		if _, err := TypeOf([]byte(body)); !errors.Is(err, ErrMalformed) {
+			t.Errorf("TypeOf(%s) = %v, want ErrMalformed", body, err)
+		}
+	}
+	if _, err := Decode[FlagKilledData]("1", []byte(`{"type":"flag.killed","data":{"version":"three"}}`)); !errors.Is(err, ErrMalformed) {
+		t.Errorf("Decode = %v, want ErrMalformed", err)
 	}
 }

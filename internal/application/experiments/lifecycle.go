@@ -3,7 +3,7 @@ package experiments
 import (
 	"context"
 
-	"github.com/luminyra/mast/api/event"
+	"github.com/luminyra/mast/event"
 	domain "github.com/luminyra/mast/internal/domain/experiments"
 	flagdomain "github.com/luminyra/mast/internal/domain/flags"
 )

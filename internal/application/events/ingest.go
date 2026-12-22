@@ -7,7 +7,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/luminyra/mast/api/event"
+	"github.com/luminyra/mast/event"
 	domain "github.com/luminyra/mast/internal/domain/events"
 )
 

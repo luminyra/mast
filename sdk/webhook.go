@@ -6,7 +6,7 @@ import (
 	"net/http"
 
 	"github.com/luminyra/hail"
-	"github.com/luminyra/mast/api/event"
+	"github.com/luminyra/mast/event"
 )
 
 const maxWebhookBody = 1 << 20

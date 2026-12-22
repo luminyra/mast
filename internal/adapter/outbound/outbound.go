@@ -16,7 +16,7 @@ import (
 	"github.com/luminyra/dove"
 	"github.com/luminyra/dove/outbox"
 	"github.com/luminyra/hail"
-	"github.com/luminyra/mast/api/event"
+	"github.com/luminyra/mast/event"
 	appevents "github.com/luminyra/mast/internal/application/events"
 	appexp "github.com/luminyra/mast/internal/application/experiments"
 	appflags "github.com/luminyra/mast/internal/application/flags"

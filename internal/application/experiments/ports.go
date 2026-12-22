@@ -6,7 +6,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/luminyra/mast/api/event"
+	"github.com/luminyra/mast/event"
 	appflags "github.com/luminyra/mast/internal/application/flags"
 	domain "github.com/luminyra/mast/internal/domain/experiments"
 )

@@ -17,6 +17,7 @@ require (
 	github.com/luminyra/ioc v0.4.0
 	github.com/luminyra/lark/event v0.3.0
 	github.com/luminyra/mast/api v0.1.0
+	github.com/luminyra/mast/event v0.1.0
 	github.com/luminyra/obs/otelcask v0.1.4
 	github.com/luminyra/obs/oteldove v0.3.0
 	github.com/luminyra/obs/otelhail v0.1.2
@@ -96,3 +97,5 @@ require (
 tool github.com/luminyra/cask/caskvet/cmd/caskvet
 
 replace github.com/luminyra/mast/api => ./api
+
+replace github.com/luminyra/mast/event => ./event

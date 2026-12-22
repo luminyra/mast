@@ -5,6 +5,7 @@ go 1.27
 require (
 	github.com/luminyra/hail v0.9.3
 	github.com/luminyra/mast/api v0.1.0
+	github.com/luminyra/mast/event v0.1.0
 	github.com/luminyra/vane v0.1.0
 	google.golang.org/grpc v1.86.0
 	google.golang.org/protobuf v1.36.12
@@ -31,3 +32,5 @@ require (
 )
 
 replace github.com/luminyra/mast/api => ../api
+
+replace github.com/luminyra/mast/event => ../event

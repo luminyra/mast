@@ -2,19 +2,23 @@
 // posts to apps' webhook endpoints: flag release publications, kill switches,
 // experiment conclusions, and cleaned custom events.
 //
-// It imports only the standard library so any service can decode mast events.
+// It is a module of its own that imports the standard library and dove's event
+// envelope alone, so that any service can decode mast's events without mast's
+// gRPC contract. The sdk module receives them.
 package event
 
 import (
-	"encoding/json"
-	"errors"
+	"cmp"
 	"fmt"
-	"strings"
 	"time"
+
+	"github.com/luminyra/dove/envelope"
 )
 
-// Type names what a mast event tells of.
-type Type string
+// Type names what a mast event tells of. mast may add types, which a receiver
+// acknowledges and ignores. Its Matches and MatchesAny compare it with
+// patterns such as "flag.*".
+type Type = envelope.Type
 
 const (
 	ReleasePublished    Type = "flag.release.published"
@@ -32,33 +36,12 @@ const DefaultSubjectPrefix = "mast.events"
 
 // Subject returns the NATS subject for an event of app and type.
 func Subject(prefix, app string, t Type) string {
-	return orDefault(prefix) + "." + app + "." + string(t)
+	return envelope.Subject(cmp.Or(prefix, DefaultSubjectPrefix), app, t)
 }
 
 // Subjects returns the NATS subject filter for all events of app (or all apps if empty).
 func Subjects(prefix, app string) string {
-	if app == "" {
-		return orDefault(prefix) + ".>"
-	}
-	return orDefault(prefix) + "." + app + ".>"
-}
-
-func orDefault(prefix string) string {
-	if prefix == "" {
-		return DefaultSubjectPrefix
-	}
-	return prefix
-}
-
-// Matches reports whether t matches pattern (exact, prefix "*", or "*").
-func (t Type) Matches(pattern string) bool {
-	if pattern == "*" || pattern == string(t) {
-		return true
-	}
-	if p, ok := strings.CutSuffix(pattern, "*"); ok {
-		return strings.HasPrefix(string(t), p)
-	}
-	return false
+	return envelope.Subjects(cmp.Or(prefix, DefaultSubjectPrefix), app)
 }
 
 // Headers carried on NATS messages in addition to dove's envelope.
@@ -70,6 +53,9 @@ const (
 
 // Message is the JSON envelope of every mast event.
 type Message[D any] struct {
+	// ID identifies the event: the webhook-id header of a webhook and the
+	// message ID on NATS. It is the same in every delivery, so use it to drop
+	// one already handled. It is not part of the body.
 	ID        string    `json:"-"`
 	Type      Type      `json:"type"`
 	AppID     string    `json:"appId"`
@@ -122,26 +108,25 @@ type EventIngestedData struct {
 	OccurredAt  time.Time      `json:"occurredAt"`
 }
 
-// TypeOf extracts the event Type from raw JSON without decoding Data.
+// ErrMalformed marks a body that is not an event of mast, or whose data does
+// not have the form of its type, which no retry can handle: a consumer should
+// drop it.
+var ErrMalformed = envelope.ErrMalformed
+
+// TypeOf returns the type of the event in body. Every event of mast has one,
+// so a body without is malformed.
 func TypeOf(body []byte) (Type, error) {
-	var env struct {
-		Type Type `json:"type"`
+	t, err := envelope.TypeOf(body)
+	if err == nil && t == "" {
+		err = fmt.Errorf("%w: missing type", ErrMalformed)
 	}
-	if err := json.Unmarshal(body, &env); err != nil {
-		return "", fmt.Errorf("mast event: %w", err)
-	}
-	if env.Type == "" {
-		return "", errors.New("mast event: missing type")
-	}
-	return env.Type, nil
+	return t, err
 }
 
-// Decode decodes a raw JSON body into Message[D], stamping id.
+// Decode decodes body, the event whose ID is id, as a Message of D, the data
+// of its type.
 func Decode[D any](id string, body []byte) (Message[D], error) {
-	var m Message[D]
-	if err := json.Unmarshal(body, &m); err != nil {
-		return m, fmt.Errorf("mast event: %w", err)
-	}
+	m, err := envelope.Unmarshal[Message[D]](body)
 	m.ID = id
-	return m, nil
+	return m, err
 }

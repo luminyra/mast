@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/luminyra/mast/api/event"
+	"github.com/luminyra/mast/event"
 	domain "github.com/luminyra/mast/internal/domain/flags"
 	"github.com/luminyra/wake"
 )
