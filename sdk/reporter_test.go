@@ -206,6 +206,7 @@ func TestRunWaitsWhileMastIsAway(t *testing.T) {
 			r.Track(mast.TrackEvent{Name: "viewed"})
 			time.Sleep(100 * time.Millisecond)
 		}
+		synctest.Wait()
 		if n := len(i.calls); n > 7 {
 			t.Errorf("%d attempts in 5 seconds, want one a second", n)
 		}
