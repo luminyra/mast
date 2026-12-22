@@ -3,10 +3,13 @@ package events
 import (
 	"context"
 	"io"
+	"math"
+	"slices"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/luminyra/mast/api/event"
 	domain "github.com/luminyra/mast/internal/domain/events"
 )
 
@@ -64,21 +67,20 @@ func (m *memEventStore) DeleteSchema(_ context.Context, appID, name string) (boo
 	return ok, nil
 }
 
-func (m *memEventStore) InsertEvents(_ context.Context, batch []domain.Event) (int, int, error) {
+func (m *memEventStore) InsertEvents(_ context.Context, batch []domain.Event) ([]domain.Event, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	acc, dup := 0, 0
+	var inserted []domain.Event
 	for _, ev := range batch {
 		k := ev.AppID + ":" + ev.EventID
 		if _, exists := m.seen[k]; exists {
-			dup++
 			continue
 		}
 		m.seen[k] = struct{}{}
 		m.events = append(m.events, ev)
-		acc++
+		inserted = append(inserted, ev)
 	}
-	return acc, dup, nil
+	return inserted, nil
 }
 
 func (m *memEventStore) RecordIngestErrors(_ context.Context, errs []domain.IngestError) error {
@@ -95,11 +97,16 @@ func (m *memEventStore) UpsertAlias(_ context.Context, a domain.Alias) error {
 	return nil
 }
 
-func (m *memEventStore) ResolveAlias(_ context.Context, appID, anonymousID string) (string, bool, error) {
+func (m *memEventStore) ResolveAliases(_ context.Context, appID string, anonymousIDs []string) (map[string]string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	s, ok := m.aliases[appID+":"+anonymousID]
-	return s, ok, nil
+	out := map[string]string{}
+	for _, id := range anonymousIDs {
+		if s, ok := m.aliases[appID+":"+id]; ok {
+			out[id] = s
+		}
+	}
+	return out, nil
 }
 
 func (m *memEventStore) ListRecentEvents(_ context.Context, appID, _, _, _ string, limit int) ([]domain.Event, error) {
@@ -255,5 +262,40 @@ func TestIngestSchemaAliasAndArchive(t *testing.T) {
 	n, err := svc.ArchiveBefore(ctx, now.Add(-24*time.Hour), 100)
 	if err != nil || n != 1 || len(arch.objects) != 1 {
 		t.Fatalf("ArchiveBefore = (%d, %v), objects=%d", n, err, len(arch.objects))
+	}
+}
+
+type published struct{ ids []string }
+
+func (p *published) PublishEventsIngested(_ context.Context, batch []event.EventIngestedData) error {
+	for _, d := range batch {
+		p.ids = append(p.ids, d.EventID)
+	}
+	return nil
+}
+
+// A batch sent again publishes only what it brings that is new, and an event
+// the database would refuse does not take the others with it.
+func TestIngestPublishesNewEventsAlone(t *testing.T) {
+	pub := &published{}
+	svc := New(newMemEventStore(), nil, nil, pub, nil)
+	ev := func(id string) domain.Event { return domain.Event{EventID: id, Name: "signup", SubjectID: "u"} }
+	nan := math.NaN()
+	bad := ev("bad")
+	bad.Value = &nan
+	for _, step := range []struct {
+		batch               []domain.Event
+		accepted, dup, fail int
+	}{
+		{[]domain.Event{ev("1")}, 1, 0, 0},
+		{[]domain.Event{ev("1"), ev("2"), ev("2"), bad, ev("nul\x00")}, 1, 2, 2},
+	} {
+		res, err := svc.IngestBatch(t.Context(), "app", step.batch, time.Time{})
+		if err != nil || res.Accepted != step.accepted || res.Deduplicated != step.dup || res.Rejected != step.fail {
+			t.Fatalf("IngestBatch = %+v, %v; want %+v", res, err, step)
+		}
+	}
+	if !slices.Equal(pub.ids, []string{"1", "2"}) {
+		t.Errorf("published %v, want 1 and 2 once each", pub.ids)
 	}
 }

@@ -37,6 +37,7 @@ func RedactProperties(props map[string]any) map[string]any {
 	}
 	out := make(map[string]any, len(props))
 	for k, v := range props {
+		k = StripNUL(k)
 		if isSensitiveKey(k) {
 			out[k] = RedactedValue
 			continue
@@ -73,7 +74,11 @@ func redactValue(v any) any {
 	}
 }
 
+// StripNUL removes the NUL characters of s, which PostgreSQL does not store.
+func StripNUL(s string) string { return strings.ReplaceAll(s, "\x00", "") }
+
 func redactString(s string) string {
+	s = StripNUL(s)
 	s = reBearer.ReplaceAllString(s, "Bearer "+RedactedValue)
 	s = reJWT.ReplaceAllString(s, RedactedValue)
 	s = reKeyPref.ReplaceAllString(s, RedactedValue)

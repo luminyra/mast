@@ -263,22 +263,22 @@ func (m *memEventStore) DeleteSchema(_ context.Context, app, name string) (bool,
 	delete(m.schemas, app+":"+name)
 	return ok, nil
 }
-func (m *memEventStore) InsertEvents(_ context.Context, batch []evdomain.Event) (int, int, error) {
+func (m *memEventStore) InsertEvents(_ context.Context, batch []evdomain.Event) ([]evdomain.Event, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	acc, dup := 0, 0
-	for _, e := range batch {
-		k := e.AppID + ":" + e.EventID
-		if _, ok := m.seen[k]; ok {
-			dup++
+	var inserted []evdomain.Event
+	for _, ev := range batch {
+		k := ev.AppID + ":" + ev.EventID
+		if _, exists := m.seen[k]; exists {
 			continue
 		}
 		m.seen[k] = struct{}{}
-		m.events = append(m.events, e)
-		acc++
+		m.events = append(m.events, ev)
+		inserted = append(inserted, ev)
 	}
-	return acc, dup, nil
+	return inserted, nil
 }
+
 func (m *memEventStore) RecordIngestErrors(_ context.Context, errs []evdomain.IngestError) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -291,12 +291,18 @@ func (m *memEventStore) UpsertAlias(_ context.Context, a evdomain.Alias) error {
 	m.aliases[a.AppID+":"+a.AnonymousID] = a.SubjectID
 	return nil
 }
-func (m *memEventStore) ResolveAlias(_ context.Context, app, anon string) (string, bool, error) {
+func (m *memEventStore) ResolveAliases(_ context.Context, appID string, anonymousIDs []string) (map[string]string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	s, ok := m.aliases[app+":"+anon]
-	return s, ok, nil
+	out := map[string]string{}
+	for _, id := range anonymousIDs {
+		if s, ok := m.aliases[appID+":"+id]; ok {
+			out[id] = s
+		}
+	}
+	return out, nil
 }
+
 func (m *memEventStore) ListRecentEvents(_ context.Context, app, env, name, subj string, limit int) ([]evdomain.Event, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

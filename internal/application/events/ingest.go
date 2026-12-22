@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/luminyra/mast/api/event"
@@ -44,6 +45,21 @@ func (s *Service) IngestBatch(ctx context.Context, appID string, batch []domain.
 	}
 
 	now := s.now()
+	var anonymous []string
+	for _, ev := range batch {
+		if ev.SubjectID == "" && ev.AnonymousID != "" {
+			anonymous = append(anonymous, ev.AnonymousID)
+		}
+	}
+	subjects := map[string]string{}
+	if len(anonymous) > 0 {
+		slices.Sort(anonymous)
+		var err error
+		if subjects, err = s.store.ResolveAliases(ctx, appID, slices.Compact(anonymous)); err != nil {
+			return IngestResult{}, err
+		}
+	}
+
 	schemaCache := map[string]*domain.Schema{}
 	var (
 		valid   = make([]domain.Event, 0, len(batch))
@@ -66,12 +82,8 @@ func (s *Service) IngestBatch(ctx context.Context, appID string, batch []domain.
 		ev.ReceivedAt = now
 		ev.OccurredAt = domain.NormalizeTimestamp(ev.OccurredAt, clientSentAt, now)
 		ev.Properties = domain.RedactProperties(ev.Properties)
-
-		// Resolve anonymous_id -> subject_id if already aliased.
-		if ev.SubjectID == "" && ev.AnonymousID != "" {
-			if subj, ok, err := s.store.ResolveAlias(ctx, appID, ev.AnonymousID); err == nil && ok {
-				ev.SubjectID = subj
-			}
+		if ev.SubjectID == "" {
+			ev.SubjectID = subjects[ev.AnonymousID]
 		}
 
 		if err := ev.Validate(); err != nil {
@@ -108,29 +120,15 @@ func (s *Service) IngestBatch(ctx context.Context, appID string, batch []domain.
 
 	err := s.store.Tx(ctx, func(ctx context.Context) error {
 		if len(valid) > 0 {
-			acc, dup, err := s.store.InsertEvents(ctx, valid)
+			inserted, err := s.store.InsertEvents(ctx, valid)
 			if err != nil {
 				return err
 			}
-			res.Accepted = acc
-			res.Deduplicated = dup
-			if s.publisher != nil && acc > 0 {
-				for _, ev := range valid {
-					if err := s.publisher.PublishEventIngested(ctx, event.EventIngestedData{
-						EventID:     ev.EventID,
-						AppID:       ev.AppID,
-						Env:         ev.Env,
-						Name:        ev.Name,
-						SubjectID:   ev.SubjectID,
-						AnonymousID: ev.AnonymousID,
-						OrgID:       ev.OrgID,
-						Source:      ev.Source,
-						Value:       ev.Value,
-						Properties:  ev.Properties,
-						OccurredAt:  ev.OccurredAt,
-					}); err != nil {
-						return err
-					}
+			res.Accepted = len(inserted)
+			res.Deduplicated = len(valid) - len(inserted)
+			if s.publisher != nil && len(inserted) > 0 {
+				if err := s.publisher.PublishEventsIngested(ctx, ingestedData(inserted)); err != nil {
+					return err
 				}
 			}
 		}
@@ -144,6 +142,26 @@ func (s *Service) IngestBatch(ctx context.Context, appID string, batch []domain.
 	return res, err
 }
 
+func ingestedData(events []domain.Event) []event.EventIngestedData {
+	out := make([]event.EventIngestedData, len(events))
+	for i, ev := range events {
+		out[i] = event.EventIngestedData{
+			EventID:     ev.EventID,
+			AppID:       ev.AppID,
+			Env:         ev.Env,
+			Name:        ev.Name,
+			SubjectID:   ev.SubjectID,
+			AnonymousID: ev.AnonymousID,
+			OrgID:       ev.OrgID,
+			Source:      ev.Source,
+			Value:       ev.Value,
+			Properties:  ev.Properties,
+			OccurredAt:  ev.OccurredAt,
+		}
+	}
+	return out
+}
+
 func (s *Service) makeIngestError(appID string, ev domain.Event, reason string, now time.Time) domain.IngestError {
 	id, _ := s.ids.Next()
 	payload, err := json.Marshal(ev.Properties)
@@ -153,9 +171,9 @@ func (s *Service) makeIngestError(appID string, ev domain.Event, reason string, 
 	return domain.IngestError{
 		ID:          id,
 		AppID:       appID,
-		EventID:     ev.EventID,
-		EventName:   ev.Name,
-		Reason:      reason,
+		EventID:     domain.StripNUL(ev.EventID),
+		EventName:   domain.StripNUL(ev.Name),
+		Reason:      domain.StripNUL(reason),
 		PayloadJSON: string(payload),
 		OccurredAt:  now,
 	}

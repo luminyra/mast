@@ -22,13 +22,14 @@ type Store interface {
 	ListSchemas(ctx context.Context, appID string) ([]domain.Schema, error)
 	DeleteSchema(ctx context.Context, appID, name string) (bool, error)
 
-	// InsertEvents inserts a batch of events, skipping duplicates on (app_id, event_id).
-	// Returns the count of newly inserted rows and deduplicated rows.
-	InsertEvents(ctx context.Context, batch []domain.Event) (accepted int, deduplicated int, err error)
+	// InsertEvents stores the events of batch whose app and event ID are
+	// not stored yet, and returns those.
+	InsertEvents(ctx context.Context, batch []domain.Event) ([]domain.Event, error)
 	RecordIngestErrors(ctx context.Context, errs []domain.IngestError) error
 
 	UpsertAlias(ctx context.Context, a domain.Alias) error
-	ResolveAlias(ctx context.Context, appID, anonymousID string) (string, bool, error)
+	// ResolveAliases returns the subject of each of anonymousIDs that has one.
+	ResolveAliases(ctx context.Context, appID string, anonymousIDs []string) (map[string]string, error)
 
 	ListRecentEvents(ctx context.Context, appID, env, name, subjectID string, limit int) ([]domain.Event, error)
 	ListIngestErrors(ctx context.Context, appID string, limit int) ([]domain.IngestError, error)
@@ -55,7 +56,7 @@ type RateLimiter interface {
 
 // Publisher forwards accepted, redacted events to NATS JetStream / webhooks.
 type Publisher interface {
-	PublishEventIngested(ctx context.Context, d event.EventIngestedData) error
+	PublishEventsIngested(ctx context.Context, batch []event.EventIngestedData) error
 }
 
 // IDGen issues unique time-ordered string IDs.

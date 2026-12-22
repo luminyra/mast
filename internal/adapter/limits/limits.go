@@ -16,7 +16,9 @@ type Limiter struct {
 
 var _ appevents.RateLimiter = (*Limiter)(nil)
 
-// New returns a shared ingest limiter counting against store.
+// New returns a shared ingest limiter counting against store. It books a
+// hundredth of the limit at a time, 100 events at most, rather than each event
+// on its own: a replica may leave up to that many unused in a window.
 func New(store resil.CounterStore, limit int, window time.Duration, onError func(error)) (*Limiter, error) {
 	if limit <= 0 || window <= 0 {
 		return nil, nil
@@ -24,6 +26,7 @@ func New(store resil.CounterStore, limit int, window time.Duration, onError func
 	sl, err := resil.NewSharedLimiter(store, "mast.ingest", resil.SharedLimiterConfig{
 		Limit:        limit,
 		Window:       window,
+		Batch:        min(limit/100, 100),
 		OnStoreError: onError,
 	})
 	if err != nil {

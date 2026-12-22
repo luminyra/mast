@@ -4,6 +4,7 @@
 package outbound
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -45,81 +46,84 @@ var (
 )
 
 func (p *Publisher) PublishRelease(ctx context.Context, d event.ReleasePublishedData) error {
-	return p.stage(ctx, d.AppID, d.Env, d.Env, event.ReleasePublished, d)
+	return p.stage(ctx, d.AppID, event.ReleasePublished, item{d.Env, d.Env, d})
 }
 
 func (p *Publisher) PublishFlagKilled(ctx context.Context, d event.FlagKilledData) error {
-	return p.stage(ctx, d.AppID, d.Env, d.FlagKey, event.FlagKilled, d)
+	return p.stage(ctx, d.AppID, event.FlagKilled, item{d.Env, d.FlagKey, d})
 }
 
 func (p *Publisher) PublishExperimentConcluded(ctx context.Context, d event.ExperimentConcludedData) error {
-	return p.stage(ctx, d.AppID, d.Env, d.ExperimentID, event.ExperimentConcluded, d)
+	return p.stage(ctx, d.AppID, event.ExperimentConcluded, item{d.Env, d.ExperimentID, d})
 }
 
-func (p *Publisher) PublishEventIngested(ctx context.Context, d event.EventIngestedData) error {
-	key := d.SubjectID
-	if key == "" {
-		key = d.AnonymousID
+// PublishEventsIngested stages batch, which is of one app.
+func (p *Publisher) PublishEventsIngested(ctx context.Context, batch []event.EventIngestedData) error {
+	if len(batch) == 0 {
+		return nil
 	}
-	return p.stage(ctx, d.AppID, d.Env, key, event.EventIngested, d)
+	items := make([]item, len(batch))
+	for i, d := range batch {
+		items[i] = item{d.Env, cmp.Or(d.SubjectID, d.AnonymousID), d}
+	}
+	return p.stage(ctx, batch[0].AppID, event.EventIngested, items...)
 }
 
-func (p *Publisher) stage(ctx context.Context, appID, env, key string, typ event.Type, data any) error {
+// item is an event to stage: its data, and the key that orders it among
+// others.
+type item struct {
+	env, key string
+	data     any
+}
+
+// stage writes the events of type typ that app gets to the outbox and to the
+// app's webhook queue, all at once.
+func (p *Publisher) stage(ctx context.Context, appID string, typ event.Type, items ...item) error {
+	toStream := p.Outbox != nil && p.DB != nil
+	toWebhook := p.Queue != nil && p.Accepts != nil && p.Accepts(appID, typ)
+	if !toStream && !toWebhook {
+		return nil
+	}
 	now := time.Now().UTC()
-	var id string
-	if p.IDs != nil {
-		var err error
-		id, err = p.IDs()
+	msgs := make([]dove.Message, 0, len(items))
+	hooks := make([]hail.Event, 0, len(items))
+	for _, it := range items {
+		var id string
+		if p.IDs != nil {
+			var err error
+			if id, err = p.IDs(); err != nil {
+				return err
+			}
+		}
+		payload, err := json.Marshal(event.Message[any]{Type: typ, AppID: appID, Timestamp: now, Data: it.data})
 		if err != nil {
 			return err
 		}
-	}
-	payload, err := json.Marshal(event.Message[any]{
-		Type:      typ,
-		AppID:     appID,
-		Timestamp: now,
-		Data:      data,
-	})
-	if err != nil {
-		return err
-	}
-	if p.Outbox != nil && p.DB != nil {
-		tx := p.DB.TxOf(ctx)
-		msg := dove.Message{
+		msgs = append(msgs, dove.Message{
 			ID:      id,
 			Topic:   event.Subject(p.Prefix, appID, typ),
-			Key:     appID + "\x00" + key,
+			Key:     appID + "\x00" + it.key,
 			Payload: payload,
 			Time:    now,
 			Headers: map[string]string{
 				dove.HeaderContentType: "application/json",
 				event.HeaderType:       string(typ),
 				event.HeaderApp:        appID,
-				event.HeaderEnv:        env,
+				event.HeaderEnv:        it.env,
 			},
-		}
-		if tx != nil {
-			if err := p.Outbox.Publisher(tx).Publish(ctx, msg); err != nil {
-				return err
-			}
+		})
+		hooks = append(hooks, hail.Event{ID: id, Tenant: appID, Key: it.key, Type: string(typ), Payload: payload})
+	}
+	if toStream {
+		if err := p.DB.Tx(ctx, func(ctx context.Context) error {
 			p.DB.AfterCommit(ctx, func(context.Context) { p.Outbox.Wake() })
-		} else {
-			if err := p.DB.Tx(ctx, func(ctx context.Context) error {
-				return p.Outbox.Publisher(p.DB.TxOf(ctx)).Publish(ctx, msg)
-			}); err != nil {
-				return err
-			}
-			p.Outbox.Wake()
+			return p.Outbox.Publisher(p.DB.TxOf(ctx)).Publish(ctx, msgs...)
+		}); err != nil {
+			return err
 		}
 	}
-	if p.Queue != nil && p.Accepts != nil && p.Accepts(appID, typ) {
-		return p.Queue.Enqueue(ctx, nil, hail.Event{
-			ID:      id,
-			Tenant:  appID,
-			Key:     key,
-			Type:    string(typ),
-			Payload: payload,
-		})
+	if toWebhook {
+		return p.Queue.Enqueue(ctx, nil, hooks...)
 	}
 	return nil
 }

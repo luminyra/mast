@@ -15,6 +15,7 @@ All notable changes to mast are documented in this file.
 - The web console is rebuilt to match ward's, quay's and weir's. It signs in at ward instead of taking a pasted key, and covers what the API offers: editing flags as a form or JSON, reviewing and discarding the draft, comparing and rolling back releases, trying flags out, creating, running and concluding experiments with guardrails and interval charts, event trends and schemas, rejected events, instances, the audit log and the service's settings. English and Chinese, light and dark, desktop and phone.
 
 - Metric series count only the hours that events reached since the last rollup, on one replica at a time, instead of the last two hours again every minute on each. With 1.2 million events in two hours a rollup takes 0.2 s instead of 9 to 12 s. Days are brought up to date every `rollup.day_every`, 15 minutes by default, so a chart by day may lag that much. `rollup.lookback` is gone; remove it from your configuration, and `GET /v1/apps/{app_id}/settings` answers `rollup.dayEvery` in its place.
+- Ingesting a batch takes a few round trips to PostgreSQL instead of three per event: 500 events take about 26 ms instead of 0.9 to 1.3 s, and 65 ms instead of over a second with `events.enabled`. Replicas book a hundredth of `limits.ingest_per_window` at a time, 100 events at most, so with several of them an app may be limited that much early.
 
 ### Fixed
 
@@ -23,4 +24,6 @@ All notable changes to mast are documented in this file.
 - `http.cors_origins` covers the management API as well as the edge endpoints, so a console on its own origin can call it, and trusts those origins to make changes. Wildcard origins can only read.
 - A day's metric bucket counts the whole day, from midnight UTC. The rollup overwrote it every minute with the last two hours alone, and cut the oldest hour short the same way.
 - An event that arrives late counts in the hour and the day it occurred in. Those older than two hours never reached the metric series.
+- An event sent twice is published once. A batch with anything new in it used to publish all of it again, under new message IDs.
+- An event that PostgreSQL cannot store is rejected on its own instead of failing its batch: a value that is not finite, an `event_id` over 256 characters, an exposure's flag over 512 bytes, or a NUL character in an identifier. NUL characters in properties are dropped.
 - The console kept its draft text at an empty document, so publishing from it could remove every flag; it also showed average metrics as percentages.

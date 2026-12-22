@@ -1,6 +1,7 @@
 package persistence
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -114,60 +115,92 @@ func (s *EventStore) DeleteSchema(ctx context.Context, appID, name string) (bool
 	return n > 0, err
 }
 
-func (s *EventStore) InsertEvents(ctx context.Context, batch []domain.Event) (int, int, error) {
-	accepted, deduplicated := 0, 0
-	for _, ev := range batch {
-		props := "{}"
-		if len(ev.Properties) > 0 {
-			b, err := json.Marshal(ev.Properties)
-			if err != nil {
-				return accepted, deduplicated, err
-			}
-			props = string(b)
-		}
-		var val sql.NullFloat64
-		if ev.Value != nil {
-			val = sql.NullFloat64{Float64: *ev.Value, Valid: true}
-		}
-		res, err := s.db.Exec(ctx, `
-			INSERT INTO events (app_id, event_id, env, name, subject_id, anonymous_id, org_id, source, value, properties_json, occurred_at, received_at)
-			VALUES (@app, @id, @env, @name, @subj, @anon, @org, @src, @val, @props::jsonb, @occ, @rec)
-			ON CONFLICT (app_id, event_id) DO NOTHING`,
-			cask.Args{
-				"app": ev.AppID, "id": ev.EventID, "env": ev.Env, "name": ev.Name,
-				"subj": ev.SubjectID, "anon": ev.AnonymousID, "org": ev.OrgID, "src": ev.Source,
-				"val": val, "props": props, "occ": ev.OccurredAt, "rec": ev.ReceivedAt,
-			})
-		if err != nil {
-			return accepted, deduplicated, err
-		}
-		n, err := res.RowsAffected()
-		if err != nil {
-			return accepted, deduplicated, err
-		}
-		if n == 1 {
-			accepted++
-		} else {
-			deduplicated++
+// newEvent is an event on its way into the events table.
+type newEvent struct {
+	EventID     string         `json:"event_id"`
+	AppID       string         `json:"app_id"`
+	Env         string         `json:"env"`
+	Name        string         `json:"name"`
+	SubjectID   string         `json:"subject_id"`
+	AnonymousID string         `json:"anonymous_id"`
+	OrgID       string         `json:"org_id"`
+	Source      string         `json:"source"`
+	Value       *float64       `json:"value"`
+	Properties  map[string]any `json:"properties_json"`
+	OccurredAt  time.Time      `json:"occurred_at"`
+	ReceivedAt  time.Time      `json:"received_at"`
+}
+
+// InsertEvents inserts batch in one statement. Rows go in by ID, so that two
+// transactions with the same events wait for each other in the same order.
+func (s *EventStore) InsertEvents(ctx context.Context, batch []domain.Event) ([]domain.Event, error) {
+	rows := make([]newEvent, len(batch))
+	for i, ev := range batch {
+		rows[i] = newEvent(ev)
+		if ev.Properties == nil {
+			rows[i].Properties = map[string]any{}
 		}
 	}
-	return accepted, deduplicated, nil
+	b, err := json.Marshal(rows)
+	if err != nil {
+		return nil, err
+	}
+	type key struct {
+		AppID   string `db:"app_id"`
+		EventID string `db:"event_id"`
+	}
+	inserted, err := s.db.List[key](ctx, `
+		INSERT INTO events (app_id, event_id, env, name, subject_id, anonymous_id, org_id, source, value, properties_json, occurred_at, received_at)
+		SELECT app_id, event_id, env, name, subject_id, anonymous_id, org_id, source, value, properties_json, occurred_at, received_at
+		FROM json_to_recordset(@rows::json) AS r (
+			app_id text, event_id text, env text, name text, subject_id text, anonymous_id text, org_id text, source text,
+			value double precision, properties_json jsonb, occurred_at timestamptz, received_at timestamptz)
+		ORDER BY app_id, event_id
+		ON CONFLICT (app_id, event_id) DO NOTHING
+		RETURNING app_id, event_id`,
+		cask.Args{"rows": string(b)})
+	if err != nil {
+		return nil, err
+	}
+	fresh := make(map[key]bool, len(inserted))
+	for _, k := range inserted {
+		fresh[k] = true
+	}
+	out := make([]domain.Event, 0, len(inserted))
+	for _, ev := range batch {
+		if k := (key{ev.AppID, ev.EventID}); fresh[k] {
+			delete(fresh, k) // a batch may hold an event twice
+			out = append(out, ev)
+		}
+	}
+	return out, nil
 }
 
 func (s *EventStore) RecordIngestErrors(ctx context.Context, errs []domain.IngestError) error {
-	for _, e := range errs {
-		payload := e.PayloadJSON
-		if payload == "" {
-			payload = "{}"
-		}
-		if _, err := s.db.Exec(ctx, `
-			INSERT INTO ingest_errors (id, app_id, event_id, event_name, reason, payload_json, occurred_at)
-			VALUES (@id, @app, @evid, @name, @reason, @payload::jsonb, @at)`,
-			cask.Args{"id": e.ID, "app": e.AppID, "evid": e.EventID, "name": e.EventName, "reason": e.Reason, "payload": payload, "at": e.OccurredAt}); err != nil {
-			return err
-		}
+	type row struct {
+		ID         string    `json:"id"`
+		AppID      string    `json:"app_id"`
+		EventID    string    `json:"event_id"`
+		EventName  string    `json:"event_name"`
+		Reason     string    `json:"reason"`
+		Payload    string    `json:"payload"`
+		OccurredAt time.Time `json:"occurred_at"`
 	}
-	return nil
+	rows := make([]row, len(errs))
+	for i, e := range errs {
+		rows[i] = row{e.ID, e.AppID, e.EventID, e.EventName, e.Reason, cmp.Or(e.PayloadJSON, "{}"), e.OccurredAt}
+	}
+	b, err := json.Marshal(rows)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(ctx, `
+		INSERT INTO ingest_errors (id, app_id, event_id, event_name, reason, payload_json, occurred_at)
+		SELECT id, app_id, event_id, event_name, reason, payload::jsonb, occurred_at
+		FROM json_to_recordset(@rows::json) AS r (
+			id text, app_id text, event_id text, event_name text, reason text, payload text, occurred_at timestamptz)`,
+		cask.Args{"rows": string(b)})
+	return err
 }
 
 func (s *EventStore) UpsertAlias(ctx context.Context, a domain.Alias) error {
@@ -179,20 +212,23 @@ func (s *EventStore) UpsertAlias(ctx context.Context, a domain.Alias) error {
 	return err
 }
 
-func (s *EventStore) ResolveAlias(ctx context.Context, appID, anonymousID string) (string, bool, error) {
+func (s *EventStore) ResolveAliases(ctx context.Context, appID string, anonymousIDs []string) (map[string]string, error) {
 	type row struct {
-		SubjectID string `db:"subject_id"`
+		AnonymousID string `db:"anonymous_id"`
+		SubjectID   string `db:"subject_id"`
 	}
-	r, err := s.db.Get[row](ctx, `
-		SELECT subject_id FROM identity_aliases WHERE app_id = @app AND anonymous_id = @anon`,
-		cask.Args{"app": appID, "anon": anonymousID})
-	if errors.Is(err, cask.ErrNotFound) {
-		return "", false, nil
-	}
+	rows, err := s.db.List[row](ctx, `
+		SELECT anonymous_id, subject_id FROM identity_aliases
+		WHERE app_id = @app AND anonymous_id IN (@anons)`,
+		cask.Args{"app": appID, "anons": anonymousIDs})
 	if err != nil {
-		return "", false, err
+		return nil, err
 	}
-	return r.SubjectID, true, nil
+	out := make(map[string]string, len(rows))
+	for _, r := range rows {
+		out[r.AnonymousID] = r.SubjectID
+	}
+	return out, nil
 }
 
 type eventRow struct {

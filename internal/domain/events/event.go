@@ -2,6 +2,7 @@ package events
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -41,9 +42,11 @@ func (e Event) EffectiveSubject() string {
 	return e.AnonymousID
 }
 
-// Validate checks envelope invariants of an Event.
+// Validate checks envelope invariants of an Event: whatever would make the
+// database refuse it, and with it the rest of its batch, is caught here.
 func (e Event) Validate() error {
 	if err := veto.All(
+		veto.Field("event_id", e.EventID, veto.MaxRunes(256)),
 		veto.Field("app_id", e.AppID, veto.Required, veto.MaxRunes(128)),
 		veto.Field("env", e.Env, veto.Required, veto.MaxRunes(64)),
 		veto.Field("name", e.Name, veto.Required, veto.MaxRunes(128)),
@@ -52,6 +55,15 @@ func (e Event) Validate() error {
 	}
 	if strings.TrimSpace(e.SubjectID) == "" && strings.TrimSpace(e.AnonymousID) == "" {
 		return ErrInvalid("either subject_id or anonymous_id is required", nil)
+	}
+	if strings.ContainsRune(e.EventID+e.Env+e.Name+e.SubjectID+e.AnonymousID+e.OrgID+e.Source, 0) {
+		return ErrInvalid("identifiers must not contain NUL characters", nil)
+	}
+	if e.Value != nil && (math.IsNaN(*e.Value) || math.IsInf(*e.Value, 0)) {
+		return ErrInvalid("value must be a finite number", nil)
+	}
+	if flag, _ := e.Properties["flag"].(string); e.Name == ExposureEventName && len(flag) > 512 {
+		return ErrInvalid("properties.flag must be at most 512 bytes", nil)
 	}
 	return nil
 }
