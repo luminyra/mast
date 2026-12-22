@@ -107,7 +107,7 @@ type ArchiveConfig struct {
 	Prefix    string            `toml:"prefix" env:"PREFIX"`
 	Every     time.Duration     `toml:"every" env:"EVERY" default:"10m"`
 	HotMaxAge time.Duration     `toml:"hot_max_age" env:"HOT_MAX_AGE" default:"720h"`
-	BatchSize int               `toml:"batch_size" env:"BATCH_SIZE" default:"1000"`
+	BatchSize int               `toml:"batch_size" env:"BATCH_SIZE" default:"10000"`
 }
 
 // SiloArchiveConfig holds optional S3/R2/MinIO credentials when archive.enabled is true.
@@ -170,7 +170,7 @@ func Defaults() Config {
 		Archive: ArchiveConfig{
 			Every:     10 * time.Minute,
 			HotMaxAge: 30 * 24 * time.Hour,
-			BatchSize: 1000,
+			BatchSize: 10000,
 		},
 		Rollup: RollupConfig{
 			Every:    time.Minute,

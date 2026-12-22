@@ -452,12 +452,23 @@ func (s *EventStore) QueryMetricSeries(ctx context.Context, appID, env, eventNam
 	return out, nil
 }
 
-func (s *EventStore) ListArchiveBatch(ctx context.Context, before time.Time, limit int) ([]domain.Event, error) {
+func (s *EventStore) StartArchive(ctx context.Context, before time.Time) error {
+	return s.setProgress(ctx, "archive", before)
+}
+
+func (s *EventStore) ListArchiveBatch(ctx context.Context, before time.Time, after domain.Event, limit int) ([]domain.Event, error) {
 	rows, err := s.db.List[eventRow](ctx, `
 		SELECT event_id, app_id, env, name, subject_id, anonymous_id, org_id, source, value, properties_json::text, occurred_at, received_at
-		FROM events WHERE occurred_at < @before
-		ORDER BY occurred_at ASC LIMIT @lim`,
-		cask.Args{"before": before, "lim": limit})
+		FROM events e
+		WHERE occurred_at < @before AND (occurred_at, app_id, event_id) > (@at, @app, @id)
+		  AND NOT EXISTS (
+			SELECT 1 FROM experiments x
+			WHERE x.app_id = e.app_id AND x.env = e.env AND x.state IN ('running', 'paused') AND x.started_at <= e.occurred_at
+			  AND (x.primary_json->>'eventName' = e.name
+			    OR x.guardrails_json @> jsonb_build_array(jsonb_build_object('eventName', e.name))
+			    OR (e.name = @exposure AND x.flag_key = e.properties_json->>'flag')))
+		ORDER BY occurred_at, app_id, event_id LIMIT @lim`,
+		cask.Args{"before": before, "at": after.OccurredAt, "app": after.AppID, "id": after.EventID, "exposure": domain.ExposureEventName, "lim": limit})
 	if err != nil {
 		return nil, err
 	}
@@ -473,13 +484,15 @@ func (s *EventStore) ListArchiveBatch(ctx context.Context, before time.Time, lim
 }
 
 func (s *EventStore) DeleteArchivedEvents(ctx context.Context, appID string, eventIDs []string) error {
-	for _, id := range eventIDs {
-		if _, err := s.db.Exec(ctx, `DELETE FROM events WHERE app_id = @app AND event_id = @id`,
-			cask.Args{"app": appID, "id": id}); err != nil {
-			return err
-		}
+	ids, err := json.Marshal(eventIDs)
+	if err != nil {
+		return err
 	}
-	return nil
+	_, err = s.db.Exec(ctx, `
+		DELETE FROM events WHERE app_id = @app
+		  AND event_id = ANY (ARRAY(SELECT json_array_elements_text(@ids::json)))`,
+		cask.Args{"app": appID, "ids": string(ids)})
+	return err
 }
 
 // ListExposures reads $mast.exposure events for flagKey, resolving anonymous IDs via identity_aliases.

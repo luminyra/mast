@@ -64,7 +64,7 @@ enabled = false
 dir = "./tmp/archive"
 every = "10m"
 hot_max_age = "720h"
-batch_size = 1000
+batch_size = 10000
 
 [limits]
 ingest_per_window = 10000

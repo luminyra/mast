@@ -56,7 +56,8 @@ func jobs(cfg Config, db *cask.DB, events *appevents.Service, counters *resil.SQ
 		list = append(list, tick.Job{
 			Name: "archive", Schedule: tick.Every(cfg.Archive.Every), Timeout: time.Hour,
 			Run: func(ctx context.Context) error {
-				n, err := events.ArchiveBefore(ctx, time.Now().UTC().Add(-cfg.Archive.HotMaxAge), cfg.Archive.BatchSize)
+				// An hour more, for the last count of a day to be over.
+				n, err := events.ArchiveBefore(ctx, time.Now().Add(-cfg.Archive.HotMaxAge-time.Hour), cfg.Archive.BatchSize)
 				if n > 0 {
 					logger.InfoContext(ctx, "archived cold events", slog.Int("count", n))
 				}

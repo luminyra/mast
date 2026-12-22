@@ -9,6 +9,7 @@ import (
 
 	"github.com/luminyra/cask"
 	"github.com/luminyra/dove/outbox"
+	"github.com/luminyra/mast/internal/adapter/archive"
 	"github.com/luminyra/mast/internal/adapter/ids"
 	"github.com/luminyra/mast/internal/adapter/limits"
 	"github.com/luminyra/mast/internal/adapter/outbound"
@@ -177,5 +178,26 @@ func BenchmarkRollUp(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+// BenchmarkArchive moves 100,000 events to a directory.
+func BenchmarkArchive(b *testing.B) {
+	db := open(b)
+	app := testApp(b, db)
+	svc := appevents.New(persistence.NewEventStore(db), archive.Dir(b.TempDir()), nil, nil, nil)
+	for b.Loop() {
+		b.StopTimer()
+		if _, err := db.Exec(b.Context(), `
+			INSERT INTO events (app_id, event_id, env, name, subject_id, properties_json, occurred_at, received_at)
+			SELECT @app, 'a' || i, 'prod', 'viewed', 'u' || i, '{"plan":"pro","page":"/pricing"}', at, at
+			FROM generate_series(1, 100000) i, LATERAL (SELECT now() - interval '60 days' - i * interval '1 second' AS at)`,
+			cask.Args{"app": app}); err != nil {
+			b.Fatal(err)
+		}
+		b.StartTimer()
+		if n, err := svc.ArchiveBefore(b.Context(), time.Now().Add(-30*24*time.Hour), 10000); err != nil || n != 100000 {
+			b.Fatal(n, err)
+		}
 	}
 }

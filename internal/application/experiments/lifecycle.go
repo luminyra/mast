@@ -128,7 +128,7 @@ func (s *Service) Pause(ctx context.Context, appID, env, id string, actor Actor)
 	return exp, err
 }
 
-// Conclude marks an experiment concluded and emits an integration event.
+// Conclude marks an experiment concluded, saves its results for good and emits an integration event.
 func (s *Service) Conclude(ctx context.Context, appID, env, id, winningVariant, conclusion string, actor Actor) (domain.Experiment, error) {
 	var exp domain.Experiment
 	err := s.store.Tx(ctx, func(ctx context.Context) error {
@@ -142,6 +142,14 @@ func (s *Service) Conclude(ctx context.Context, appID, env, id, winningVariant, 
 			return domain.ErrNotFound("experiment not found")
 		}
 		if err := exp.Conclude(winningVariant, conclusion, s.now()); err != nil {
+			return err
+		}
+		// The events this is worked out from are archived from now on.
+		res, err := s.compute(ctx, exp)
+		if err != nil {
+			return err
+		}
+		if err := s.store.SaveResults(ctx, appID, env, res); err != nil {
 			return err
 		}
 		if err := s.store.UpdateExperiment(ctx, exp); err != nil {

@@ -2,6 +2,8 @@ package events
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"math"
 	"slices"
@@ -20,6 +22,8 @@ type memEventStore struct {
 	seen    map[string]struct{}
 	errors  []domain.IngestError
 	aliases map[string]string
+	// deleteErr fails the next deletion.
+	deleteErr error
 }
 
 func newMemEventStore() *memEventStore {
@@ -144,7 +148,9 @@ func (m *memEventStore) QueryMetricSeries(_ context.Context, _, _, _ string, _ d
 	return nil, nil
 }
 
-func (m *memEventStore) ListArchiveBatch(_ context.Context, before time.Time, limit int) ([]domain.Event, error) {
+func (m *memEventStore) StartArchive(context.Context, time.Time) error { return nil }
+
+func (m *memEventStore) ListArchiveBatch(_ context.Context, before time.Time, _ domain.Event, limit int) ([]domain.Event, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []domain.Event
@@ -159,6 +165,10 @@ func (m *memEventStore) ListArchiveBatch(_ context.Context, before time.Time, li
 func (m *memEventStore) DeleteArchivedEvents(_ context.Context, appID string, eventIDs []string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if err := m.deleteErr; err != nil {
+		m.deleteErr = nil
+		return err
+	}
 	del := map[string]struct{}{}
 	for _, id := range eventIDs {
 		del[id] = struct{}{}
@@ -259,7 +269,7 @@ func TestIngestSchemaAliasAndArchive(t *testing.T) {
 		t.Fatalf("expected 1 ingest error, got %+v", errs)
 	}
 
-	n, err := svc.ArchiveBefore(ctx, now.Add(-24*time.Hour), 100)
+	n, err := svc.ArchiveBefore(ctx, now, 100)
 	if err != nil || n != 1 || len(arch.objects) != 1 {
 		t.Fatalf("ArchiveBefore = (%d, %v), objects=%d", n, err, len(arch.objects))
 	}
@@ -297,5 +307,27 @@ func TestIngestPublishesNewEventsAlone(t *testing.T) {
 	}
 	if !slices.Equal(pub.ids, []string{"1", "2"}) {
 		t.Errorf("published %v, want 1 and 2 once each", pub.ids)
+	}
+}
+
+// Events that were written to the archive but not deleted go to the same
+// object the next time.
+func TestArchiveAgainAfterFailure(t *testing.T) {
+	old := time.Now().Add(-72 * time.Hour).UTC().Truncate(24 * time.Hour)
+	store := newMemEventStore()
+	arch := &memArchive{}
+	svc := New(store, arch, nil, nil, nil)
+	for i := range 5 {
+		store.events = append(store.events, domain.Event{EventID: fmt.Sprint(i), AppID: "shop", Name: "viewed", OccurredAt: old})
+	}
+	store.deleteErr = errors.New("connection lost")
+	if n, err := svc.ArchiveBefore(t.Context(), time.Now(), 3); err == nil || n != 0 {
+		t.Fatalf("ArchiveBefore = %d, %v, want the failure", n, err)
+	}
+	if n, err := svc.ArchiveBefore(t.Context(), time.Now(), 3); err != nil || n != 5 {
+		t.Fatalf("ArchiveBefore = %d, %v, want all 5", n, err)
+	}
+	if len(arch.objects) != 2 {
+		t.Errorf("%d objects, want one for each batch", len(arch.objects))
 	}
 }

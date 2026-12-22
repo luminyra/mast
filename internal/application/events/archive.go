@@ -4,62 +4,79 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
-	"fmt"
+	"io"
 	"time"
 
 	domain "github.com/luminyra/mast/internal/domain/events"
 )
 
-// ArchiveBefore exports raw events older than before as gzipped JSONL files
-// partitioned by app and date (`<app>/dt=<YYYY-MM-DD>/<ts>.jsonl.gz`) to silo
-// and prunes the archived rows from PostgreSQL.
+// ArchiveBefore moves raw events that occurred before the UTC day of before
+// from PostgreSQL to the archive, except those that an experiment which has
+// not ended is measured by. They are written batchSize at a time as gzipped
+// JSON lines, one object for each app and day of a batch:
+// `events/<app>/dt=<YYYY-MM-DD>/<digest>.jsonl.gz`.
 func (s *Service) ArchiveBefore(ctx context.Context, before time.Time, batchSize int) (int, error) {
 	if s.archive == nil {
 		return 0, nil
 	}
-	if batchSize <= 0 {
-		batchSize = 1000
-	}
-	rows, err := s.store.ListArchiveBatch(ctx, before, batchSize)
-	if err != nil || len(rows) == 0 {
+	// Whole days, so that a day's metrics are never counted again from what
+	// is left of it.
+	before = before.UTC().Truncate(24 * time.Hour)
+	if err := s.store.StartArchive(ctx, before); err != nil {
 		return 0, err
 	}
-
-	type groupKey struct {
-		app  string
-		date string
-	}
-	groups := map[groupKey][]domain.Event{}
-	for _, ev := range rows {
-		gk := groupKey{app: ev.AppID, date: ev.OccurredAt.UTC().Format("2006-01-02")}
-		groups[gk] = append(groups[gk], ev)
-	}
-
 	archived := 0
-	for gk, list := range groups {
-		var buf bytes.Buffer
-		gz := gzip.NewWriter(&buf)
-		enc := json.NewEncoder(gz)
-		ids := make([]string, 0, len(list))
-		for _, ev := range list {
-			if err := enc.Encode(ev); err != nil {
-				_ = gz.Close()
+	var last domain.Event
+	for {
+		batch, err := s.store.ListArchiveBatch(ctx, before, last, batchSize)
+		if err != nil || len(batch) == 0 {
+			return archived, err
+		}
+		last = batch[len(batch)-1]
+
+		type partition struct{ app, day string }
+		parts := map[partition][]domain.Event{}
+		for _, ev := range batch {
+			p := partition{app: ev.AppID, day: ev.OccurredAt.UTC().Format(time.DateOnly)}
+			parts[p] = append(parts[p], ev)
+		}
+		for p, list := range parts {
+			if err := s.archivePart(ctx, p.app, p.day, list); err != nil {
 				return archived, err
 			}
-			ids = append(ids, ev.EventID)
+			archived += len(list)
 		}
-		if err := gz.Close(); err != nil {
-			return archived, err
+		if len(batch) < batchSize {
+			return archived, nil
 		}
-		key := fmt.Sprintf("events/%s/dt=%s/%d.jsonl.gz", gk.app, gk.date, s.now().UnixNano())
-		if err := s.archive.PutObject(ctx, key, "application/gzip", bytes.NewReader(buf.Bytes()), int64(buf.Len())); err != nil {
-			return archived, err
-		}
-		if err := s.store.DeleteArchivedEvents(ctx, gk.app, ids); err != nil {
-			return archived, err
-		}
-		archived += len(ids)
 	}
-	return archived, nil
+}
+
+// archivePart writes list, then deletes it. The object is named after the
+// events in it, so when they could not be deleted the next run writes the
+// same one again rather than another copy.
+func (s *Service) archivePart(ctx context.Context, app, day string, list []domain.Event) error {
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	enc := json.NewEncoder(gz)
+	digest := sha256.New()
+	ids := make([]string, 0, len(list))
+	for _, ev := range list {
+		if err := enc.Encode(ev); err != nil {
+			return err
+		}
+		_, _ = io.WriteString(digest, ev.EventID+"\n")
+		ids = append(ids, ev.EventID)
+	}
+	if err := gz.Close(); err != nil {
+		return err
+	}
+	key := "events/" + app + "/dt=" + day + "/" + hex.EncodeToString(digest.Sum(nil)[:16]) + ".jsonl.gz"
+	if err := s.archive.PutObject(ctx, key, "application/gzip", &buf, int64(buf.Len())); err != nil {
+		return err
+	}
+	return s.store.DeleteArchivedEvents(ctx, app, ids)
 }

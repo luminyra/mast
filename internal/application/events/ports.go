@@ -39,8 +39,12 @@ type Store interface {
 	RollUp(ctx context.Context, g domain.Granularity, now time.Time) (int, error)
 	QueryMetricSeries(ctx context.Context, appID, env, eventName string, g domain.Granularity, start, end time.Time) ([]domain.MetricPoint, error)
 
-	// ListArchiveBatch returns events older than before for cold archival, ordered by occurred_at.
-	ListArchiveBatch(ctx context.Context, before time.Time, limit int) ([]domain.Event, error)
+	// StartArchive notes that events before a time are being archived, so
+	// that metrics are no longer counted from what is left of them.
+	StartArchive(ctx context.Context, before time.Time) error
+	// ListArchiveBatch returns the next events after the given one that
+	// occurred before a time and that no running or paused experiment needs.
+	ListArchiveBatch(ctx context.Context, before time.Time, after domain.Event, limit int) ([]domain.Event, error)
 	DeleteArchivedEvents(ctx context.Context, appID string, eventIDs []string) error
 }
 

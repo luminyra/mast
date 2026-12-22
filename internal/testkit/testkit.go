@@ -347,7 +347,8 @@ func (m *memEventStore) RollUp(context.Context, evdomain.Granularity, time.Time)
 func (m *memEventStore) QueryMetricSeries(_ context.Context, _, _, _ string, _ evdomain.Granularity, _, _ time.Time) ([]evdomain.MetricPoint, error) {
 	return nil, nil
 }
-func (m *memEventStore) ListArchiveBatch(_ context.Context, _ time.Time, _ int) ([]evdomain.Event, error) {
+func (m *memEventStore) StartArchive(_ context.Context, _ time.Time) error { return nil }
+func (m *memEventStore) ListArchiveBatch(_ context.Context, _ time.Time, _ evdomain.Event, _ int) ([]evdomain.Event, error) {
 	return nil, nil
 }
 func (m *memEventStore) DeleteArchivedEvents(_ context.Context, _ string, _ []string) error {
