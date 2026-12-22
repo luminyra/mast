@@ -8,8 +8,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
-	"sync/atomic"
 	"time"
 
 	"github.com/luminyra/cask"
@@ -20,8 +18,6 @@ import (
 	appevents "github.com/luminyra/mast/internal/application/events"
 	appexp "github.com/luminyra/mast/internal/application/experiments"
 	appflags "github.com/luminyra/mast/internal/application/flags"
-	"github.com/nats-io/nats.go"
-	"github.com/nats-io/nats.go/jetstream"
 )
 
 // Enqueuer abstracts *hail.Queue for transactional webhook staging.
@@ -126,47 +122,4 @@ func (p *Publisher) stage(ctx context.Context, appID string, typ event.Type, ite
 		return p.Queue.Enqueue(ctx, nil, hooks...)
 	}
 	return nil
-}
-
-// StreamPublisher ensures the JetStream stream exists before publishing.
-type StreamPublisher struct {
-	Next   dove.Publisher
-	Ensure func(context.Context) error
-	ready  atomic.Bool
-}
-
-func (p *StreamPublisher) Publish(ctx context.Context, msgs ...dove.Message) error {
-	if !p.ready.Load() {
-		if err := p.Ensure(ctx); err != nil {
-			return err
-		}
-		p.ready.Store(true)
-	}
-	err := p.Next.Publish(ctx, msgs...)
-	if errors.Is(err, jetstream.ErrNoStreamResponse) || errors.Is(err, nats.ErrNoResponders) {
-		p.ready.Store(false)
-	}
-	return err
-}
-
-func (p *StreamPublisher) System() string { return "nats" }
-
-// EnsureStream creates mast's JetStream stream if absent.
-func EnsureStream(ctx context.Context, js jetstream.JetStream, name, prefix string, maxAge time.Duration) error {
-	_, err := js.Stream(ctx, name)
-	if !errors.Is(err, jetstream.ErrStreamNotFound) {
-		return err
-	}
-	_, err = js.CreateStream(ctx, jetstream.StreamConfig{
-		Name:        name,
-		Description: "mast events: flag releases, kill switches, experiment conclusions, and ingested events",
-		Subjects:    []string{prefix + ".>"},
-		MaxAge:      maxAge,
-		Storage:     jetstream.FileStorage,
-		Duplicates:  2 * time.Minute,
-	})
-	if errors.Is(err, jetstream.ErrStreamNameAlreadyInUse) {
-		return nil
-	}
-	return err
 }

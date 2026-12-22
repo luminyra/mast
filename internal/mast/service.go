@@ -18,7 +18,6 @@ import (
 	"github.com/luminyra/hail"
 	"github.com/luminyra/ioc"
 	mastv1 "github.com/luminyra/mast/api/gen/go/mast/v1"
-	"github.com/luminyra/mast/internal/adapter/outbound"
 	"github.com/luminyra/mast/internal/adapter/persistence"
 	"github.com/luminyra/mast/internal/adapter/persistence/migrations"
 	appevents "github.com/luminyra/mast/internal/application/events"
@@ -144,15 +143,12 @@ func registerService(c *ioc.Container) {
 			lifecycle.Add(srv.Serve("events-relay", newEventRelay(c)))
 		}
 		for _, src := range cfg.Platform {
-			consumer := &platform.Consumer{
-				JS:         c.Need[jetstream.JetStream](),
-				Config:     src,
-				Events:     eventsSvc,
-				Apps:       cfg.AppIDs(),
-				Middleware: []dove.Middleware{oteldove.Middleware(c.Need[*telemetry.Instruments]())},
-				Logger:     logger,
+			consumer, err := platform.NewConsumer(c.Need[jetstream.JetStream](), src, eventsSvc, cfg.AppIDs(),
+				[]dove.Middleware{oteldove.Middleware(c.Need[*telemetry.Instruments]())}, logger)
+			if err != nil {
+				return nil, err
 			}
-			lifecycle.Add(srv.Worker("platform-"+src.Name, consumer.Run))
+			lifecycle.Add(srv.Serve("platform-"+src.Name, consumer))
 		}
 
 		lifecycle.Add(srv.Serve("server", server))
@@ -282,13 +278,7 @@ func newConsole(c *ioc.Container, auth *rpc.Auth) *console.Handler {
 
 func newEventRelay(c *ioc.Container) *outbox.Relay {
 	cfg, box := c.Need[Config](), c.Need[*outbox.Outbox]()
-	js := c.Need[jetstream.JetStream]()
-	pub := &outbound.StreamPublisher{
-		Next: dovenats.NewPublisher(js),
-		Ensure: func(ctx context.Context) error {
-			return outbound.EnsureStream(ctx, js, cfg.Events.Stream, cfg.Events.SubjectPrefix, cfg.Events.MaxAge)
-		},
-	}
+	pub := dovenats.NewStreamPublisher(c.Need[jetstream.JetStream](), eventStream(cfg.Events))
 	return box.Relay(pub, outbox.RelayConfig{
 		Interval:    cfg.Events.Interval,
 		Concurrency: cfg.Events.Concurrency,
@@ -297,6 +287,20 @@ func newEventRelay(c *ioc.Container) *outbox.Relay {
 		Claimer:     box.Claimer(),
 		Logger:      c.Need[baseLogger]().Logger,
 	})
+}
+
+// eventStream is the stream of mast's events, over every subject under the
+// prefix, kept for MaxAge. It describes the one that mast creates: an
+// existing stream is left as its owner configured it.
+func eventStream(cfg EventsConfig) jetstream.StreamConfig {
+	return jetstream.StreamConfig{
+		Name:        cfg.Stream,
+		Description: "mast events: flag releases, kill switches, experiment conclusions, and ingested events",
+		Subjects:    []string{cfg.SubjectPrefix + ".>"},
+		MaxAge:      cfg.MaxAge,
+		Storage:     jetstream.FileStorage,
+		Duplicates:  2 * time.Minute,
+	}
 }
 
 func newDispatcher(c *ioc.Container) (*hail.Dispatcher, error) {
