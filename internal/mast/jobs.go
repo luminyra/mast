@@ -9,6 +9,7 @@ import (
 	"github.com/luminyra/cask"
 	"github.com/luminyra/dove/outbox"
 	appevents "github.com/luminyra/mast/internal/application/events"
+	appflags "github.com/luminyra/mast/internal/application/flags"
 	domain "github.com/luminyra/mast/internal/domain/events"
 	"github.com/luminyra/resil"
 	"github.com/luminyra/tick"
@@ -31,7 +32,7 @@ func newScheduler(box *outbox.Outbox, logger *slog.Logger, jobs []tick.Job) *tic
 
 // jobs are what mast does on a schedule. Every job has a timeout: it is how
 // long the job stays with a replica that crashed.
-func jobs(cfg Config, db *cask.DB, events *appevents.Service, counters *resil.SQLCounterStore, logger *slog.Logger) []tick.Job {
+func jobs(cfg Config, db *cask.DB, flags *appflags.Service, events *appevents.Service, counters *resil.SQLCounterStore, logger *slog.Logger) []tick.Job {
 	list := []tick.Job{
 		{
 			Name: "rollup.hour", Schedule: tick.Every(cfg.Rollup.Every), Timeout: 5 * time.Minute,
@@ -48,7 +49,7 @@ func jobs(cfg Config, db *cask.DB, events *appevents.Service, counters *resil.SQ
 				// The event relay removes old claims too, but runs only with
 				// events.enabled.
 				_, claims := db.Exec(ctx, `DELETE FROM `+outboxTable+`_dedup WHERE expires <= @now`, cask.Args{"now": time.Now().UnixNano()})
-				return errors.Join(err, claims)
+				return errors.Join(err, claims, flags.ExpireInstances(ctx), events.ForgetIngestErrors(ctx, cfg.Retention.RejectedEvents))
 			},
 		},
 	}

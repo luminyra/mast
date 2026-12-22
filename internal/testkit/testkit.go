@@ -61,7 +61,7 @@ func Start() (*Harness, error) {
 	xStore := newMemExpStore()
 
 	fSvc := appflags.New(fStore, aud, nil, appflags.NewHub())
-	eSvc := appevents.New(eStore, nil, nil, nil, nil)
+	eSvc := appevents.New(eStore, nil, nil, nil, nil, aud)
 	xSvc := appexp.New(xStore, eStore, aud, nil, nil)
 
 	auth := rpc.NewAuth([]string{appID}, map[string][]string{appID: {appKey}}, map[string]string{"ops": opKey}, nil, false)
@@ -190,13 +190,15 @@ func (m *memFlagStore) GetRelease(_ context.Context, app, env string, v int64) (
 	}
 	return flagdomain.Release{}, false, nil
 }
-func (m *memFlagStore) ListReleases(_ context.Context, app, env string, limit int) ([]flagdomain.Release, error) {
+func (m *memFlagStore) ListReleases(_ context.Context, app, env string, before int64, limit int) ([]flagdomain.Release, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	l := m.releases[app+":"+env]
 	out := make([]flagdomain.Release, 0, min(len(l), limit))
 	for i := len(l) - 1; i >= 0 && len(out) < limit; i-- {
-		out = append(out, l[i])
+		if l[i].Version < before {
+			out = append(out, l[i])
+		}
 	}
 	return out, nil
 }
@@ -212,17 +214,18 @@ func (m *memFlagStore) UpsertInstance(_ context.Context, st flagdomain.InstanceS
 	m.instances[st.AppID+":"+st.Env+":"+st.InstanceID] = st
 	return nil
 }
-func (m *memFlagStore) ListInstances(_ context.Context, app, env string) ([]flagdomain.InstanceStatus, error) {
+func (m *memFlagStore) ListInstances(_ context.Context, app, env string, since time.Time) ([]flagdomain.InstanceStatus, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []flagdomain.InstanceStatus
 	for _, st := range m.instances {
-		if st.AppID == app && st.Env == env {
+		if st.AppID == app && st.Env == env && !st.LastSeenAt.Before(since) {
 			out = append(out, st)
 		}
 	}
 	return out, nil
 }
+func (m *memFlagStore) DeleteInstances(context.Context, time.Time) error { return nil }
 
 type memEventStore struct {
 	mu      sync.Mutex
@@ -312,7 +315,7 @@ func (m *memEventStore) ResolveAliases(_ context.Context, appID string, anonymou
 	return out, nil
 }
 
-func (m *memEventStore) ListRecentEvents(_ context.Context, app, env, name, subj string, limit int) ([]evdomain.Event, error) {
+func (m *memEventStore) ListRecentEvents(_ context.Context, app, env, name, subj string, _ appevents.Position, limit int) ([]evdomain.Event, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []evdomain.Event
@@ -334,7 +337,7 @@ func (m *memEventStore) ListRecentEvents(_ context.Context, app, env, name, subj
 	}
 	return out, nil
 }
-func (m *memEventStore) ListIngestErrors(_ context.Context, app string, limit int) ([]evdomain.IngestError, error) {
+func (m *memEventStore) ListIngestErrors(_ context.Context, app string, _ appevents.Position, limit int) ([]evdomain.IngestError, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []evdomain.IngestError
@@ -345,6 +348,7 @@ func (m *memEventStore) ListIngestErrors(_ context.Context, app string, limit in
 	}
 	return out, nil
 }
+func (m *memEventStore) DeleteIngestErrors(context.Context, time.Time) error { return nil }
 func (m *memEventStore) RollUp(context.Context, evdomain.Granularity, time.Time) (int, error) {
 	return 0, nil
 }

@@ -188,20 +188,30 @@ message ListRecentEventsRequest {
   string env = 2;
   string name = 3;
   string subject_id = 4;
+  // 50 by default, 200 at most.
   int32 limit = 5;
+  // The next_page_token of the page before; empty for the newest.
+  string page_token = 6;
 }
 
 message ListRecentEventsResponse {
   repeated StoredEvent events = 1;
+  // Empty on the last page.
+  string next_page_token = 2;
 }
 
 message ListIngestErrorsRequest {
   string app_id = 1;
+  // 50 by default, 200 at most.
   int32 limit = 2;
+  // The next_page_token of the page before; empty for the newest.
+  string page_token = 3;
 }
 
 message ListIngestErrorsResponse {
   repeated IngestErrorRecord errors = 1;
+  // Empty on the last page.
+  string next_page_token = 2;
 }
 
 message QueryMetricSeriesRequest {

@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Search } from "lucide-react";
 import { useState } from "react";
@@ -21,19 +21,19 @@ import { When } from "@/components/when";
 import { useEventNames } from "@/features/experiments/new-experiment";
 import type { StoredEvent } from "@/lib/api";
 import { bucketLabel, count, time } from "@/lib/format";
-import { eventsQuery, granularityOf, type Range, ranges, seriesQuery } from "@/lib/queries";
+import { eventPagesQuery, eventsQuery, granularityOf, type Range, ranges, seriesQuery } from "@/lib/queries";
 import { useScope } from "@/lib/scope";
 
 const every = "*";
 
 // Events is what the apps report: how often an event happens, and the
-// last hundred to arrive, by name and by whom they are about.
+// ones that happened last, by name and by whom they are about.
 export function Events() {
   const { t } = useTranslation();
   const scope = useScope();
   const navigate = useNavigate();
   const { name = "", subject = "" } = useSearch({ strict: false });
-  const list = useQuery(eventsQuery(scope, { name, subject }));
+  const list = useInfiniteQuery(eventPagesQuery(scope, { name, subject }));
   const recent = useQuery(eventsQuery(scope)).data ?? [];
   const known = useEventNames();
   const names = [...new Set([...known, ...(name ? [name] : [])])].sort();
@@ -75,12 +75,13 @@ export function Events() {
       <ErrorAlert error={list.error} className="mb-4" />
       <div className="flex flex-col gap-6">
         <Series name={name || top} />
-        <Section flush title={t("events.recent")} description={t("events.recentHint")}>
+        <Section flush title={t("events.recent")}>
           <DataTable
             key={`${name} ${subject}`}
             columns={cols}
             rowId={(e) => e.eventId}
-            data={list.data}
+            pageSize={50}
+            cursor={{ pages: list.data?.pages.map((p) => p.items) ?? [], hasMore: list.hasNextPage, loading: list.isFetchingNextPage, load: list.fetchNextPage }}
             loading={list.isPending}
             empty={name || subject ? t("events.noMatches") : t("events.empty")}
             toolbar={

@@ -84,13 +84,15 @@ func (m *memStore) GetRelease(_ context.Context, appID, env string, version int6
 	return domain.Release{}, false, nil
 }
 
-func (m *memStore) ListReleases(_ context.Context, appID, env string, limit int) ([]domain.Release, error) {
+func (m *memStore) ListReleases(_ context.Context, appID, env string, before int64, limit int) ([]domain.Release, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	list := m.releases[appID+":"+env]
 	out := make([]domain.Release, 0, min(len(list), limit))
 	for i := len(list) - 1; i >= 0 && len(out) < limit; i-- {
-		out = append(out, list[i])
+		if list[i].Version < before {
+			out = append(out, list[i])
+		}
 	}
 	return out, nil
 }
@@ -110,7 +112,9 @@ func (m *memStore) UpsertInstance(_ context.Context, st domain.InstanceStatus) e
 	return nil
 }
 
-func (m *memStore) ListInstances(_ context.Context, appID, env string) ([]domain.InstanceStatus, error) {
+func (m *memStore) DeleteInstances(context.Context, time.Time) error { return nil }
+
+func (m *memStore) ListInstances(_ context.Context, appID, env string, _ time.Time) ([]domain.InstanceStatus, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []domain.InstanceStatus

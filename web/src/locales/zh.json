@@ -99,7 +99,8 @@
     "clear": "取消选择",
     "selectPage": "选择本页",
     "selectRow": "选择这一行",
-    "clearFilters": "清除筛选"
+    "clearFilters": "清除筛选",
+    "loadOlder": "加载更早的"
   },
   "notFound": {
     "title": "页面不存在",
@@ -344,7 +345,6 @@
     "at": "发布时间",
     "search": "搜索发布记录",
     "empty": "这个环境还没有发布过版本。",
-    "limited": "仅列出最近 100 个版本。",
     "about": "基本信息",
     "compare": "对比",
     "previous": "上一版本",
@@ -395,7 +395,7 @@
     }
   },
   "instances": {
-    "description": "通过 SDK 同步开关的后端，以及各自使用的版本。实例只在更新版本时上报，平时不上报。",
+    "description": "通过 SDK 同步开关的后端，以及各自使用的版本。一段时间没有上报的实例不再列出。",
     "instance": "实例",
     "service": "服务",
     "applied": "运行版本",
@@ -495,7 +495,6 @@
     "occurred": "发生时间",
     "received": "接收时间",
     "recent": "最新事件",
-    "recentHint": "符合筛选条件的最近 100 条。",
     "all": "全部事件",
     "bySubject": "按用户 ID 筛选",
     "noMatches": "没有符合筛选条件的事件。",
@@ -535,7 +534,7 @@
     "empty": "还没有规定事件格式，所有事件都会直接接收。"
   },
   "rejected": {
-    "description": "最近 100 条不符合格式或内容有误的事件。",
+    "description": "不符合格式或内容有误的事件，最新的在前，过期的会自动删除。",
     "reason": "原因",
     "unnamed": "未命名事件",
     "search": "搜索被拒事件",
@@ -556,7 +555,9 @@
       "flag_count_other": "{{count}} 个开关",
       "base_version": "基于 v{{value}}",
       "target_version": "回到 v{{value}}",
-      "winning_variant": "{{value}} 胜出"
+      "winning_variant": "{{value}} 胜出",
+      "field_count_one": "{{count}} 个属性",
+      "field_count_other": "{{count}} 个属性"
     },
     "actions": {
       "flag_draft_updated": "保存草稿",
@@ -567,7 +568,9 @@
       "experiment_created": "创建实验",
       "experiment_started": "开始实验",
       "experiment_paused": "暂停实验",
-      "experiment_concluded": "结束实验"
+      "experiment_concluded": "结束实验",
+      "schema_registered": "保存事件格式",
+      "schema_deleted": "删除事件格式"
     }
   },
   "settings": {

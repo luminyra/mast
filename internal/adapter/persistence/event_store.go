@@ -274,7 +274,7 @@ func (r eventRow) toDomain() (domain.Event, error) {
 	}, nil
 }
 
-func (s *EventStore) ListRecentEvents(ctx context.Context, appID, env, name, subjectID string, limit int) ([]domain.Event, error) {
+func (s *EventStore) ListRecentEvents(ctx context.Context, appID, env, name, subjectID string, before appevents.Position, limit int) ([]domain.Event, error) {
 	rows, err := s.db.List[eventRow](ctx, `
 		SELECT event_id, app_id, env, name, subject_id, anonymous_id, org_id, source, value, properties_json::text, occurred_at, received_at
 		FROM events
@@ -282,8 +282,9 @@ func (s *EventStore) ListRecentEvents(ctx context.Context, appID, env, name, sub
 		  AND (@env = '' OR env = @env)
 		  AND (@name = '' OR name = @name)
 		  AND (@subj = '' OR subject_id = @subj OR anonymous_id = @subj)
-		ORDER BY occurred_at DESC LIMIT @lim`,
-		cask.Args{"app": appID, "env": env, "name": name, "subj": subjectID, "lim": limit})
+		  AND (occurred_at, event_id) < (@at, @id)
+		ORDER BY occurred_at DESC, event_id DESC LIMIT @lim`,
+		cask.Args{"at": before.At, "id": before.ID, "app": appID, "env": env, "name": name, "subj": subjectID, "lim": limit})
 	if err != nil {
 		return nil, err
 	}
@@ -308,12 +309,12 @@ type ingestErrRow struct {
 	OccurredAt  time.Time `db:"occurred_at"`
 }
 
-func (s *EventStore) ListIngestErrors(ctx context.Context, appID string, limit int) ([]domain.IngestError, error) {
+func (s *EventStore) ListIngestErrors(ctx context.Context, appID string, before appevents.Position, limit int) ([]domain.IngestError, error) {
 	rows, err := s.db.List[ingestErrRow](ctx, `
 		SELECT id, app_id, event_id, event_name, reason, payload_json::text, occurred_at
-		FROM ingest_errors WHERE app_id = @app
-		ORDER BY occurred_at DESC LIMIT @lim`,
-		cask.Args{"app": appID, "lim": limit})
+		FROM ingest_errors WHERE app_id = @app AND (occurred_at, id) < (@at, @id)
+		ORDER BY occurred_at DESC, id DESC LIMIT @lim`,
+		cask.Args{"at": before.At, "id": before.ID, "app": appID, "lim": limit})
 	if err != nil {
 		return nil, err
 	}
@@ -330,6 +331,11 @@ func (s *EventStore) ListIngestErrors(ctx context.Context, appID string, limit i
 		})
 	}
 	return out, nil
+}
+
+func (s *EventStore) DeleteIngestErrors(ctx context.Context, before time.Time) error {
+	_, err := s.db.Exec(ctx, `DELETE FROM ingest_errors WHERE occurred_at < @before`, cask.Args{"before": before})
+	return err
 }
 
 // rollupOverlap is how far before the last rollup's start the next one looks

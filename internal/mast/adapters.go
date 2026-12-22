@@ -218,7 +218,9 @@ func registerAdapters(c *ioc.Container) {
 
 	// Application services.
 	c.Provide(func(c *ioc.Container) (*appflags.Service, error) {
-		return appflags.New(c.Need[*persistence.FlagStore](), c.Need[appflags.Audit](), c.Need[*outbound.Publisher](), appflags.NewHub()), nil
+		s := appflags.New(c.Need[*persistence.FlagStore](), c.Need[appflags.Audit](), c.Need[*outbound.Publisher](), appflags.NewHub())
+		s.InstanceTTL = c.Need[Config]().Retention.Instances
+		return s, nil
 	})
 	c.Provide(func(c *ioc.Container) (*appevents.Service, error) {
 		return appevents.New(
@@ -227,6 +229,7 @@ func registerAdapters(c *ioc.Container) {
 			c.Need[*limits.Limiter](),
 			c.Need[*outbound.Publisher](),
 			c.Need[eventIDGen](),
+			c.Need[appflags.Audit](),
 		), nil
 	})
 	c.Provide(func(c *ioc.Container) (*appexp.Service, error) {

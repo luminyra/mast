@@ -135,11 +135,11 @@ func (s *Flags) ListReleases(ctx context.Context, r *mastv1.ListReleasesRequest)
 	if _, err := s.Auth.RequireApp(ctx, r.GetAppId(), "viewer"); err != nil {
 		return nil, err
 	}
-	list, err := s.Service.ListReleases(ctx, r.GetAppId(), r.GetEnv(), int(r.GetLimit()))
+	list, next, err := s.Service.ListReleases(ctx, r.GetAppId(), r.GetEnv(), r.GetPageToken(), int(r.GetLimit()))
 	if err != nil {
 		return nil, err
 	}
-	out := &mastv1.ListReleasesResponse{}
+	out := &mastv1.ListReleasesResponse{NextPageToken: next}
 	for _, rel := range list {
 		out.Releases = append(out.Releases, releaseToPB(rel))
 	}
@@ -282,7 +282,8 @@ type Events struct {
 }
 
 func (s *Events) RegisterSchema(ctx context.Context, r *mastv1.RegisterSchemaRequest) (*mastv1.EventSchema, error) {
-	if _, err := s.Auth.RequireApp(ctx, r.GetAppId(), "editor"); err != nil {
+	actor, err := s.Auth.RequireApp(ctx, r.GetAppId(), "editor")
+	if err != nil {
 		return nil, err
 	}
 	fields := make([]evdomain.Field, 0, len(r.GetFields()))
@@ -300,7 +301,7 @@ func (s *Events) RegisterSchema(ctx context.Context, r *mastv1.RegisterSchemaReq
 		Description: r.GetDescription(),
 		Strict:      r.GetStrict(),
 		Fields:      fields,
-	})
+	}, actor)
 	if err != nil {
 		return nil, err
 	}
@@ -323,10 +324,11 @@ func (s *Events) ListSchemas(ctx context.Context, r *mastv1.ListSchemasRequest) 
 }
 
 func (s *Events) DeleteSchema(ctx context.Context, r *mastv1.DeleteSchemaRequest) (*mastv1.DeleteSchemaResponse, error) {
-	if _, err := s.Auth.RequireApp(ctx, r.GetAppId(), "editor"); err != nil {
+	actor, err := s.Auth.RequireApp(ctx, r.GetAppId(), "editor")
+	if err != nil {
 		return nil, err
 	}
-	deleted, err := s.Service.DeleteSchema(ctx, r.GetAppId(), r.GetName())
+	deleted, err := s.Service.DeleteSchema(ctx, r.GetAppId(), r.GetName(), actor)
 	if err != nil {
 		return nil, err
 	}
@@ -397,11 +399,11 @@ func (s *Events) ListRecentEvents(ctx context.Context, r *mastv1.ListRecentEvent
 	if _, err := s.Auth.RequireApp(ctx, r.GetAppId(), "viewer"); err != nil {
 		return nil, err
 	}
-	list, err := s.Service.ListRecentEvents(ctx, r.GetAppId(), r.GetEnv(), r.GetName(), r.GetSubjectId(), int(r.GetLimit()))
+	list, next, err := s.Service.ListRecentEvents(ctx, r.GetAppId(), r.GetEnv(), r.GetName(), r.GetSubjectId(), r.GetPageToken(), int(r.GetLimit()))
 	if err != nil {
 		return nil, err
 	}
-	out := &mastv1.ListRecentEventsResponse{}
+	out := &mastv1.ListRecentEventsResponse{NextPageToken: next}
 	for _, ev := range list {
 		props, err := json.Marshal(ev.Properties)
 		if err != nil {
@@ -436,11 +438,11 @@ func (s *Events) ListIngestErrors(ctx context.Context, r *mastv1.ListIngestError
 	if _, err := s.Auth.RequireApp(ctx, r.GetAppId(), "viewer"); err != nil {
 		return nil, err
 	}
-	list, err := s.Service.ListIngestErrors(ctx, r.GetAppId(), int(r.GetLimit()))
+	list, next, err := s.Service.ListIngestErrors(ctx, r.GetAppId(), r.GetPageToken(), int(r.GetLimit()))
 	if err != nil {
 		return nil, err
 	}
-	out := &mastv1.ListIngestErrorsResponse{}
+	out := &mastv1.ListIngestErrorsResponse{NextPageToken: next}
 	for _, e := range list {
 		out.Errors = append(out.Errors, &mastv1.IngestErrorRecord{
 			Id:          e.ID,

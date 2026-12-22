@@ -150,7 +150,7 @@ func exec(t *testing.T, db *cask.DB, query, app string) {
 func TestIngestOnPostgres(t *testing.T) {
 	db := open(t)
 	store, app := persistence.NewEventStore(db), testApp(t, db)
-	svc := appevents.New(store, nil, nil, nil, nil)
+	svc := appevents.New(store, nil, nil, nil, nil, nil)
 	ctx := t.Context()
 	if err := svc.AliasIdentity(ctx, app, "anon", "ann"); err != nil {
 		t.Fatal(err)
@@ -169,7 +169,7 @@ func TestIngestOnPostgres(t *testing.T) {
 	if err != nil || res.Accepted != 2 || res.Deduplicated != 2 || res.Rejected != 1 {
 		t.Fatalf("IngestBatch = %+v, %v", res, err)
 	}
-	list, err := store.ListRecentEvents(ctx, app, "", "", "ann", 10)
+	list, _, err := svc.ListRecentEvents(ctx, app, "", "", "ann", "", 10)
 	if err != nil || len(list) != 1 {
 		t.Fatalf("ListRecentEvents = %+v, %v", list, err)
 	}
@@ -178,7 +178,7 @@ func TestIngestOnPostgres(t *testing.T) {
 		got.Properties["plan"] != "pro" || got.Properties["nested"].(map[string]any)["n"] != 1.5 {
 		t.Errorf("stored %+v", got)
 	}
-	if errs, err := store.ListIngestErrors(ctx, app, 10); err != nil || len(errs) != 1 || errs[0].EventID != "bad" || errs[0].PayloadJSON != `{"why": "nul"}` {
+	if errs, _, err := svc.ListIngestErrors(ctx, app, "", 10); err != nil || len(errs) != 1 || errs[0].EventID != "bad" || errs[0].PayloadJSON != `{"why": "nul"}` {
 		t.Errorf("ListIngestErrors = %+v, %v", errs, err)
 	}
 }

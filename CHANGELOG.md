@@ -9,6 +9,9 @@ All notable changes to mast are documented in this file.
 - Initial mast service: multi-app feature flag & experiment control plane (`vane`), event ingestion with schema validation (`veto`) and PII redaction, experiment attribution and statistical analysis (two-proportion z-test, Welch's t-test, SRM chi-square check), PostgreSQL persistence (`cask`), audit trail (`wake`), NATS/Webhook outbound (`dove`/`hail`), S3/R2/MinIO archival (`silo`), edge HTTP endpoints (`/v1/snapshot`, `/v1/events`), Luminyra platform NATS event consumers, Go SDK (`mast/sdk`), and web console (`mast/web`).
 - Console endpoints: `GET /v1/login` names the ward that signs operators in, `GET /v1/me` the caller, their role and apps, and `GET /v1/apps/{app_id}/settings` how the service is set up, without secrets.
 - `auth.console_app`: the ward app of the web console. Its `viewer`, `editor` and `publisher` roles hold in every app mast serves.
+- `page_token` and `next_page_token` on the lists of releases, events and rejected events, and the pages of the console that show them.
+- `[retention]`: `instances` (2 minutes) is how long a backend is listed after its last report, `rejected_events` (7 days) how long the record of an event that mast did not take is kept. Both were kept for good.
+- Registering and deleting an event schema is in the audit log.
 
 ### Changed
 
@@ -25,6 +28,7 @@ All notable changes to mast are documented in this file.
 - `mast/sdk`: `Reporter.Observe` reports a user's variant of a flag once every `ExposureInterval`, an hour by default, instead of on every evaluation. An experiment counts users from the first exposure after it starts, so one just reported joins it up to that much later. An evaluation takes about 0.17 µs of reporting instead of 1 µs.
 - `mast/sdk`: a full buffer drops the event that finds no room rather than the oldest, and is also bounded to 32 MiB. `Reporter.Dropped` counts what was lost, and `Run` logs it.
 - Each replica keeps the latest release of an environment compiled, and asks the database only for its version. With 200 flags a snapshot takes 0.14 ms instead of 3 to 4 ms, an evaluation 0.08 ms instead of 2 ms, and each look of a waiting `PollRelease` 0.08 ms instead of 1.5 ms.
+- The SDK reports its instance with every poll, not only when it takes a release. Instances with an older SDK are no longer listed two minutes after they took one.
 
 ### Fixed
 

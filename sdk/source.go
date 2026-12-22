@@ -34,7 +34,8 @@ type cachedRelease struct {
 
 // Syncer long-polls mast for flag releases, updates a local *vane.Flags
 // atomically, persists a disk cache for offline startup, and reports applied
-// or rejected versions back to mast.
+// or rejected versions back to mast, also with each poll that brings nothing
+// new, for mast to know that the instance is there.
 type Syncer struct {
 	client  *Client
 	flags   *vane.Flags
@@ -133,10 +134,16 @@ func (s *Syncer) Run(ctx context.Context) error {
 		log = slog.Default()
 	}
 	for {
-		if _, err := s.SyncOnce(ctx); err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
+		changed, err := s.SyncOnce(ctx)
+		if ctx.Err() != nil {
+			return nil
+		}
+		switch {
+		case err == nil && !changed:
+			// mast lists the instances it hears from, so this one says that
+			// it is still there. A release that it took it has reported.
+			s.report(ctx, s.version.Load(), 0, "")
+		case err != nil:
 			log.WarnContext(ctx, "mast flag sync failed; retrying", slog.Any("error", err))
 			select {
 			case <-ctx.Done():

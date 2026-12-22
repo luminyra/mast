@@ -113,7 +113,7 @@ func (m *memEventStore) ResolveAliases(_ context.Context, appID string, anonymou
 	return out, nil
 }
 
-func (m *memEventStore) ListRecentEvents(_ context.Context, appID, _, _, _ string, limit int) ([]domain.Event, error) {
+func (m *memEventStore) ListRecentEvents(_ context.Context, appID, _, _, _ string, _ Position, limit int) ([]domain.Event, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []domain.Event
@@ -128,7 +128,9 @@ func (m *memEventStore) ListRecentEvents(_ context.Context, appID, _, _, _ strin
 	return out, nil
 }
 
-func (m *memEventStore) ListIngestErrors(_ context.Context, appID string, _ int) ([]domain.IngestError, error) {
+func (m *memEventStore) DeleteIngestErrors(context.Context, time.Time) error { return nil }
+
+func (m *memEventStore) ListIngestErrors(_ context.Context, appID string, _ Position, _ int) ([]domain.IngestError, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []domain.IngestError
@@ -209,7 +211,7 @@ func TestIngestSchemaAliasAndArchive(t *testing.T) {
 	ctx := context.Background()
 	store := newMemEventStore()
 	arch := &memArchive{}
-	svc := New(store, arch, nil, nil, nil)
+	svc := New(store, arch, nil, nil, nil, nil)
 	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
 	svc.SetClock(func() time.Time { return now })
 
@@ -221,7 +223,7 @@ func TestIngestSchemaAliasAndArchive(t *testing.T) {
 			{Name: "plan", Type: domain.FieldString, Required: true},
 			{Name: "secret", Type: domain.FieldString},
 		},
-	})
+	}, Actor{})
 	if err != nil {
 		t.Fatalf("RegisterSchema: %v", err)
 	}
@@ -260,11 +262,11 @@ func TestIngestSchemaAliasAndArchive(t *testing.T) {
 		t.Fatalf("expected deduplication: %+v, err=%v", resDup, err)
 	}
 
-	recent, _ := svc.ListRecentEvents(ctx, "app1", "", "", "", 10)
+	recent, _, _ := svc.ListRecentEvents(ctx, "app1", "", "", "", "", 10)
 	if len(recent) != 1 || recent[0].SubjectID != "user-42" || recent[0].Properties["secret"] != domain.RedactedValue {
 		t.Fatalf("alias resolution or redaction failed: %+v", recent)
 	}
-	errs, _ := svc.ListIngestErrors(ctx, "app1", 10)
+	errs, _, _ := svc.ListIngestErrors(ctx, "app1", "", 10)
 	if len(errs) != 1 || errs[0].EventID != "e2" {
 		t.Fatalf("expected 1 ingest error, got %+v", errs)
 	}
@@ -288,7 +290,7 @@ func (p *published) PublishEventsIngested(_ context.Context, batch []event.Event
 // the database would refuse does not take the others with it.
 func TestIngestPublishesNewEventsAlone(t *testing.T) {
 	pub := &published{}
-	svc := New(newMemEventStore(), nil, nil, pub, nil)
+	svc := New(newMemEventStore(), nil, nil, pub, nil, nil)
 	ev := func(id string) domain.Event { return domain.Event{EventID: id, Name: "signup", SubjectID: "u"} }
 	nan := math.NaN()
 	bad := ev("bad")
@@ -316,7 +318,7 @@ func TestArchiveAgainAfterFailure(t *testing.T) {
 	old := time.Now().Add(-72 * time.Hour).UTC().Truncate(24 * time.Hour)
 	store := newMemEventStore()
 	arch := &memArchive{}
-	svc := New(store, arch, nil, nil, nil)
+	svc := New(store, arch, nil, nil, nil, nil)
 	for i := range 5 {
 		store.events = append(store.events, domain.Event{EventID: fmt.Sprint(i), AppID: "shop", Name: "viewed", OccurredAt: old})
 	}

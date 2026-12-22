@@ -2,6 +2,8 @@ package flags
 
 import (
 	"context"
+	"math"
+	"strconv"
 	"sync"
 	"time"
 
@@ -10,8 +12,15 @@ import (
 	"github.com/luminyra/wake"
 )
 
+// DefaultInstanceTTL is the InstanceTTL of a new Service.
+const DefaultInstanceTTL = 2 * time.Minute
+
 // Service orchestrates flag control-plane use cases.
 type Service struct {
+	// InstanceTTL is how long after its last report an instance is still
+	// listed. The SDK reports with every poll, which takes up to 55 seconds.
+	InstanceTTL time.Duration
+
 	store     Store
 	audit     Audit
 	publisher Publisher
@@ -28,12 +37,13 @@ func New(store Store, audit Audit, publisher Publisher, hub *Hub) *Service {
 		hub = NewHub()
 	}
 	return &Service{
-		store:     store,
-		audit:     audit,
-		publisher: publisher,
-		hub:       hub,
-		live:      map[string]live{},
-		now:       func() time.Time { return time.Now().UTC() },
+		InstanceTTL: DefaultInstanceTTL,
+		store:       store,
+		audit:       audit,
+		publisher:   publisher,
+		hub:         hub,
+		live:        map[string]live{},
+		now:         func() time.Time { return time.Now().UTC() },
 	}
 }
 
@@ -105,15 +115,30 @@ func (s *Service) latest(ctx context.Context, appID, env string) (live, error) {
 	return l, nil
 }
 
-// ListReleases lists recent releases newest first.
-func (s *Service) ListReleases(ctx context.Context, appID, env string, limit int) ([]domain.Release, error) {
+// ListReleases returns a page of releases, the newest first, and the token
+// of the next page, empty on the last.
+func (s *Service) ListReleases(ctx context.Context, appID, env, pageToken string, limit int) ([]domain.Release, string, error) {
 	if err := domain.ValidateEnv(env); err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	if limit <= 0 || limit > 100 {
+	before := int64(math.MaxInt64)
+	if pageToken != "" {
+		var err error
+		if before, err = strconv.ParseInt(pageToken, 10, 64); err != nil {
+			return nil, "", domain.ErrInvalid("invalid page_token", nil)
+		}
+	}
+	if limit <= 0 {
 		limit = 20
 	}
-	return s.store.ListReleases(ctx, appID, env, limit)
+	limit = min(limit, 100)
+	// One more tells whether there is another page.
+	list, err := s.store.ListReleases(ctx, appID, env, before, limit+1)
+	if err != nil || len(list) <= limit {
+		return list, "", err
+	}
+	list = list[:limit]
+	return list, strconv.FormatInt(list[limit-1].Version, 10), nil
 }
 
 // ListAudit queries the app's wake audit trail.

@@ -74,10 +74,16 @@ func (s *Service) ReportInstance(ctx context.Context, st domain.InstanceStatus) 
 	return st, nil
 }
 
-// ListInstances returns connected backend replicas for (appID, env).
+// ExpireInstances deletes the instances that stopped reporting.
+func (s *Service) ExpireInstances(ctx context.Context) error {
+	return s.store.DeleteInstances(ctx, s.now().Add(-s.InstanceTTL))
+}
+
+// ListInstances returns the backend replicas of (appID, env) that still
+// report.
 func (s *Service) ListInstances(ctx context.Context, appID, env string) ([]domain.InstanceStatus, error) {
 	if err := domain.ValidateEnv(env); err != nil {
 		return nil, err
 	}
-	return s.store.ListInstances(ctx, appID, env)
+	return s.store.ListInstances(ctx, appID, env, s.now().Add(-s.InstanceTTL))
 }

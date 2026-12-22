@@ -27,6 +27,7 @@ import (
 	dovenats "github.com/luminyra/dove/nats"
 	"github.com/luminyra/hail"
 	"github.com/luminyra/mast/api/event"
+	appflags "github.com/luminyra/mast/internal/application/flags"
 	flagdomain "github.com/luminyra/mast/internal/domain/flags"
 	"github.com/luminyra/mast/internal/port/platform"
 	"github.com/luminyra/obs/telemetry"
@@ -52,6 +53,7 @@ type Config struct {
 	Webhooks  WebhooksConfig          `toml:"webhooks" env:"WEBHOOKS" reload:"restart"`
 	Archive   ArchiveConfig           `toml:"archive" env:"ARCHIVE" reload:"restart"`
 	Rollup    RollupConfig            `toml:"rollup" env:"ROLLUP" reload:"restart"`
+	Retention RetentionConfig         `toml:"retention" env:"RETENTION" reload:"restart"`
 	Limits    LimitsConfig            `toml:"limits" env:"LIMITS" reload:"restart"`
 	NodeID    int64                   `toml:"node_id" env:"NODE_ID" default:"1" reload:"restart"`
 	HTTP      HTTPConfig              `toml:"http" env:"HTTP" reload:"restart"`
@@ -137,6 +139,15 @@ type RollupConfig struct {
 	DayEvery time.Duration `toml:"day_every" env:"DAY_EVERY" default:"15m"`
 }
 
+// RetentionConfig controls how long things that nobody deletes are kept.
+type RetentionConfig struct {
+	// Instances is how long a backend is listed after its last report.
+	Instances time.Duration `toml:"instances" env:"INSTANCES" default:"2m"`
+	// RejectedEvents is how long the record of an event that mast did not
+	// take is kept.
+	RejectedEvents time.Duration `toml:"rejected_events" env:"REJECTED_EVENTS" default:"168h"`
+}
+
 // LimitsConfig caps event ingest throughput per app.
 type LimitsConfig struct {
 	IngestPerWindow int           `toml:"ingest_per_window" env:"INGEST_PER_WINDOW" default:"10000"`
@@ -185,6 +196,10 @@ func Defaults() Config {
 		Rollup: RollupConfig{
 			Every:    time.Minute,
 			DayEvery: 15 * time.Minute,
+		},
+		Retention: RetentionConfig{
+			Instances:      appflags.DefaultInstanceTTL,
+			RejectedEvents: 7 * 24 * time.Hour,
 		},
 		Limits: LimitsConfig{
 			IngestPerWindow: 10000,
@@ -242,6 +257,10 @@ func (c Config) Validate() error {
 	p.positive("webhooks.timeout", c.Webhooks.Timeout)
 	p.positive("rollup.every", c.Rollup.Every)
 	p.positive("rollup.day_every", c.Rollup.DayEvery)
+	if c.Retention.Instances < time.Minute {
+		p.add("retention.instances", "must be at least 1m: backends report about that often")
+	}
+	p.positive("retention.rejected_events", c.Retention.RejectedEvents)
 	if c.Limits.IngestPerWindow < 0 {
 		p.add("limits.ingest_per_window", "must not be negative; 0 sets no limit")
 	}

@@ -65,6 +65,12 @@ every = "10m"
 hot_max_age = "720h"
 batch_size = 10000
 
+[retention]
+# How long a backend is listed after its last report, and an event that mast
+# did not take is kept.
+instances = "2m"
+rejected_events = "168h"
+
 [limits]
 ingest_per_window = 10000
 window = "1m"

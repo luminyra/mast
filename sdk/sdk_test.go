@@ -3,9 +3,11 @@ package mast_test
 import (
 	"context"
 	"net"
+	"os"
 	"path/filepath"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	mastv1 "github.com/luminyra/mast/api/gen/go/mast/v1"
@@ -124,4 +126,51 @@ func TestSyncerCacheAndReporterObserve(t *testing.T) {
 	if !freshFlags.Bool(evalCtx, "new-ui", false) {
 		t.Fatalf("expected new-ui=true loaded from disk cache")
 	}
+}
+
+// quietFlags has no release newer than the one an instance runs.
+type quietFlags struct {
+	mastv1.FlagServiceClient
+	reports []*mastv1.ReportInstanceRequest
+}
+
+func (*quietFlags) PollRelease(ctx context.Context, r *mastv1.PollReleaseRequest, _ ...grpc.CallOption) (*mastv1.PollReleaseResponse, error) {
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-time.After(time.Duration(r.GetWaitSeconds()) * time.Second):
+		return &mastv1.PollReleaseResponse{}, nil
+	}
+}
+
+func (f *quietFlags) ReportInstance(_ context.Context, r *mastv1.ReportInstanceRequest, _ ...grpc.CallOption) (*mastv1.InstanceStatus, error) {
+	f.reports = append(f.reports, r)
+	return &mastv1.InstanceStatus{}, nil
+}
+
+// An instance that no release reaches is still there, and says so.
+func TestSyncerReportsWithEveryPoll(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cache := filepath.Join(t.TempDir(), "flags.json")
+		if err := os.WriteFile(cache, []byte(`{"version":7,"document_json":"{\"flags\":{}}"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		flags, err := vane.New(vane.Document{}, vane.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		quiet := &quietFlags{}
+		ctx, cancel := context.WithTimeout(t.Context(), 105*time.Second)
+		defer cancel()
+		syncer := mast.NewSyncer(&mast.Client{Flags: quiet}, flags, mast.SyncConfig{AppID: "demo", InstanceID: "a", CachePath: cache})
+		if err := syncer.Run(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if len(quiet.reports) < 4 {
+			t.Fatalf("%d reports in 105 seconds, want one with each poll of 25", len(quiet.reports))
+		}
+		if r := quiet.reports[0]; r.GetAppliedVersion() != 7 || r.GetRejectedVersion() != 0 {
+			t.Errorf("reported %v, want version 7 of the cache", r)
+		}
+	})
 }

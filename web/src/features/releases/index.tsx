@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
@@ -6,22 +6,23 @@ import { Actor } from "@/components/actor";
 import { DataTable } from "@/components/data-table/data-table";
 import { columns } from "@/components/data-table/features";
 import { ErrorAlert } from "@/components/error-alert";
+import { LoadOlder } from "@/components/load-older";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { When } from "@/components/when";
 import type { Release } from "@/lib/api";
 import { shortSHA } from "@/lib/format";
-import { releasesQuery } from "@/lib/queries";
+import { releasePagesQuery } from "@/lib/queries";
 import { useScope } from "@/lib/scope";
 
-// Releases lists what was published, newest first. mast answers with the
-// last hundred.
+// Releases lists what was published, newest first.
 export function Releases() {
   const { t } = useTranslation();
   const scope = useScope();
-  const list = useQuery(releasesQuery(scope));
-  const active = list.data?.[0]?.version;
+  const list = useInfiniteQuery(releasePagesQuery(scope));
+  const releases = list.data?.pages.flatMap((p) => p.items);
+  const active = releases?.[0]?.version;
   const col = columns<Release>();
   const cols = col.columns([
     col.display({
@@ -46,9 +47,9 @@ export function Releases() {
       <PageHeader title={t("nav.pages.releases")} description={t("releases.description")} />
       <ErrorAlert error={list.error} className="mb-4" />
       <Card className="py-0">
-        <DataTable columns={cols} rowId={(r) => r.version} data={list.data} loading={list.isPending} search={list.data?.length ? t("releases.search") : undefined} empty={t("releases.empty")} />
+        <DataTable columns={cols} rowId={(r) => r.version} data={releases} loading={list.isPending} search={releases?.length ? t("releases.search") : undefined} empty={t("releases.empty")} />
       </Card>
-      {list.data?.length === 100 && <p className="mt-3 text-sm text-muted-foreground">{t("releases.limited")}</p>}
+      <LoadOlder list={list} />
     </>
   );
 }

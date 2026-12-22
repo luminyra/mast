@@ -99,7 +99,8 @@
     "clear": "Clear",
     "selectPage": "Select this page",
     "selectRow": "Select row",
-    "clearFilters": "Clear filters"
+    "clearFilters": "Clear filters",
+    "loadOlder": "Load older"
   },
   "notFound": {
     "title": "Page not found",
@@ -344,7 +345,6 @@
     "at": "Published",
     "search": "Search releases",
     "empty": "Nothing has been published to this environment yet.",
-    "limited": "Only the last 100 releases are listed.",
     "about": "About",
     "compare": "Compare with",
     "previous": "The one before",
@@ -395,7 +395,7 @@
     }
   },
   "instances": {
-    "description": "The backends that sync flags through the SDK, and the release each has taken. They report when they take a release, not in between.",
+    "description": "The backends that sync flags through the SDK, and the release each has taken. One that has not reported for a while is no longer listed.",
     "instance": "Instance",
     "service": "Service",
     "applied": "Runs",
@@ -495,7 +495,6 @@
     "occurred": "Happened",
     "received": "Received",
     "recent": "Latest events",
-    "recentHint": "The last 100 to arrive that fit the filters.",
     "all": "All events",
     "bySubject": "Filter by user ID",
     "noMatches": "No events fit these filters.",
@@ -535,7 +534,7 @@
     "empty": "No schemas yet. Every event is taken as it comes."
   },
   "rejected": {
-    "description": "The last 100 events that did not fit their schema or were malformed.",
+    "description": "Events that did not fit their schema or were malformed, newest first. Old ones are deleted.",
     "reason": "Why",
     "unnamed": "Unnamed event",
     "search": "Search rejected events",
@@ -556,7 +555,9 @@
       "flag_count_other": "{{count}} flags",
       "base_version": "based on v{{value}}",
       "target_version": "back to v{{value}}",
-      "winning_variant": "{{value}} won"
+      "winning_variant": "{{value}} won",
+      "field_count_one": "{{count}} property",
+      "field_count_other": "{{count}} properties"
     },
     "actions": {
       "flag_draft_updated": "Draft saved",
@@ -567,7 +568,9 @@
       "experiment_created": "Experiment created",
       "experiment_started": "Experiment started",
       "experiment_paused": "Experiment paused",
-      "experiment_concluded": "Experiment concluded"
+      "experiment_concluded": "Experiment concluded",
+      "schema_registered": "Schema saved",
+      "schema_deleted": "Schema deleted"
     }
   },
   "settings": {

@@ -26,6 +26,8 @@ const actions = {
   "experiment.started": "success",
   "experiment.paused": "warning",
   "experiment.concluded": "outline",
+  "schema.registered": "outline",
+  "schema.deleted": "destructive",
 } as const;
 type Action = keyof typeof actions;
 const known = (a: string): a is Action => Object.hasOwn(actions, a);
@@ -39,7 +41,7 @@ const attrs = (e: AuditEntry): Record<string, unknown> => {
 };
 
 // The details worth a line of their own; the rest shows on hover.
-const facts = ["name", "flag_count", "base_version", "target_version", "winning_variant"] as const;
+const facts = ["name", "flag_count", "base_version", "target_version", "winning_variant", "field_count"] as const;
 
 const summary = (a: Record<string, unknown>, t: TFunction) =>
   facts
@@ -107,7 +109,7 @@ function Target({ entry: e, app }: { entry: AuditEntry; app: string }) {
   const env = String(a.env ?? (e.resourceType === "env" ? e.resourceId : ""));
   const version = a.version ?? a.new_version;
   const page = e.resourceType === "flag" ? `flags/${encodeURIComponent(e.resourceId)}` : e.resourceType === "experiment" ? `experiments/${encodeURIComponent(e.resourceId)}` : version ? `releases/${String(version)}` : "";
-  const label = e.resourceType === "flag" ? e.resourceId : e.resourceType === "experiment" ? String(a.name ?? a.flag_key ?? e.resourceId) : version ? `v${String(version)}` : "";
+  const label = e.resourceType === "flag" || e.resourceType === "schema" ? e.resourceId : e.resourceType === "experiment" ? String(a.name ?? a.flag_key ?? e.resourceId) : version ? `v${String(version)}` : "";
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
       {label &&

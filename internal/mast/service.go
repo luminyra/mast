@@ -127,7 +127,7 @@ func registerService(c *ioc.Container) {
 				return nil
 			}, nil),
 			srv.Serve("webhooks", dispatcher),
-			srv.Serve("jobs", newScheduler(box, logger, jobs(cfg, db, eventsSvc, counters, logger))),
+			srv.Serve("jobs", newScheduler(box, logger, jobs(cfg, db, c.Need[*appflags.Service](), eventsSvc, counters, logger))),
 		)
 
 		needNATS := cfg.Events.Enabled || len(cfg.Platform) > 0

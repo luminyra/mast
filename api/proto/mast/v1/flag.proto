@@ -238,11 +238,16 @@ message GetReleaseRequest {
 message ListReleasesRequest {
   string app_id = 1;
   string env = 2;
+  // 20 by default, 100 at most.
   int32 limit = 3;
+  // The next_page_token of the page before; empty for the newest.
+  string page_token = 4;
 }
 
 message ListReleasesResponse {
   repeated Release releases = 1;
+  // Empty on the last page.
+  string next_page_token = 2;
 }
 
 message EvaluateRequest {

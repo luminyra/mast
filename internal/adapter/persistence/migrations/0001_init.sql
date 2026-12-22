@@ -83,7 +83,8 @@ CREATE TABLE ingest_errors (
     payload_json JSONB NOT NULL DEFAULT '{}',
     occurred_at  TIMESTAMPTZ NOT NULL
 );
-CREATE INDEX ingest_errors_app_time_idx ON ingest_errors (app_id, occurred_at DESC);
+CREATE INDEX ingest_errors_app_time_idx ON ingest_errors (app_id, occurred_at, id);
+CREATE INDEX ingest_errors_time_idx ON ingest_errors (occurred_at);
 
 -- Pre-login anonymous_id -> authenticated ward subject_id links.
 CREATE TABLE identity_aliases (

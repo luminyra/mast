@@ -59,15 +59,17 @@ func TestConfigRefuses(t *testing.T) {
 		"archive.silo.access_key_id": func(c *Config) {
 			c.Archive.Enabled, c.Archive.Silo.Bucket, c.Archive.Silo.SecretAccessKey = true, "cold", "s"
 		},
-		"archive.hot_max_age":      func(c *Config) { c.Archive.Enabled, c.Archive.Dir, c.Archive.HotMaxAge = true, "/srv", 0 },
-		"archive.batch_size":       func(c *Config) { c.Archive.Enabled, c.Archive.Dir, c.Archive.BatchSize = true, "/srv", -1 },
-		"rollup.every":             func(c *Config) { c.Rollup.Every = 0 },
-		"limits.ingest_per_window": func(c *Config) { c.Limits.IngestPerWindow = -1 },
-		"limits.window":            func(c *Config) { c.Limits.Window = 0 },
-		"node_id":                  func(c *Config) { c.NodeID = 1024 },
-		"http.addr":                func(c *Config) { c.HTTP.Addr = "8080" },
-		"grpc.addr":                func(c *Config) { c.GRPC.Addr = "" },
-		"internal.addr":            func(c *Config) { c.Internal.Addr = "" },
+		"archive.hot_max_age":       func(c *Config) { c.Archive.Enabled, c.Archive.Dir, c.Archive.HotMaxAge = true, "/srv", 0 },
+		"archive.batch_size":        func(c *Config) { c.Archive.Enabled, c.Archive.Dir, c.Archive.BatchSize = true, "/srv", -1 },
+		"rollup.every":              func(c *Config) { c.Rollup.Every = 0 },
+		"limits.ingest_per_window":  func(c *Config) { c.Limits.IngestPerWindow = -1 },
+		"retention.instances":       func(c *Config) { c.Retention.Instances = 30 * time.Second },
+		"retention.rejected_events": func(c *Config) { c.Retention.RejectedEvents = 0 },
+		"limits.window":             func(c *Config) { c.Limits.Window = 0 },
+		"node_id":                   func(c *Config) { c.NodeID = 1024 },
+		"http.addr":                 func(c *Config) { c.HTTP.Addr = "8080" },
+		"grpc.addr":                 func(c *Config) { c.GRPC.Addr = "" },
+		"internal.addr":             func(c *Config) { c.Internal.Addr = "" },
 	} {
 		c := validConfig()
 		change(&c)

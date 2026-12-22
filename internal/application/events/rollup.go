@@ -31,19 +31,3 @@ func (s *Service) QueryMetricSeries(ctx context.Context, appID, env, eventName, 
 	}
 	return s.store.QueryMetricSeries(ctx, appID, env, eventName, g, start, end)
 }
-
-// ListRecentEvents returns recent stored events for live inspection.
-func (s *Service) ListRecentEvents(ctx context.Context, appID, env, name, subjectID string, limit int) ([]domain.Event, error) {
-	if limit <= 0 || limit > 200 {
-		limit = 50
-	}
-	return s.store.ListRecentEvents(ctx, appID, env, name, subjectID, limit)
-}
-
-// ListIngestErrors returns recent schema/validation failures for governance debugging.
-func (s *Service) ListIngestErrors(ctx context.Context, appID string, limit int) ([]domain.IngestError, error) {
-	if limit <= 0 || limit > 200 {
-		limit = 50
-	}
-	return s.store.ListIngestErrors(ctx, appID, limit)
-}

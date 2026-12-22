@@ -47,7 +47,7 @@ func BenchmarkIngest(b *testing.B) {
 			if outboxed {
 				pub.Outbox = newOutbox(b, db)
 			}
-			svc := appevents.New(persistence.NewEventStore(db), nil, limiter, pub, gen)
+			svc := appevents.New(persistence.NewEventStore(db), nil, limiter, pub, gen, nil)
 			app := testApp(b, db)
 			n := 0
 			for b.Loop() {
@@ -185,7 +185,7 @@ func BenchmarkRollUp(b *testing.B) {
 func BenchmarkArchive(b *testing.B) {
 	db := open(b)
 	app := testApp(b, db)
-	svc := appevents.New(persistence.NewEventStore(db), archive.Dir(b.TempDir()), nil, nil, nil)
+	svc := appevents.New(persistence.NewEventStore(db), archive.Dir(b.TempDir()), nil, nil, nil, nil)
 	for b.Loop() {
 		b.StopTimer()
 		if _, err := db.Exec(b.Context(), `

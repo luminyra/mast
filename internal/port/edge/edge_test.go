@@ -51,7 +51,7 @@ func TestStatusOfFailures(t *testing.T) {
 	} {
 		h := &Handler{Flags: appflags.New(downFlags{}, nil, nil, nil), AllowedApps: []string{"shop"}}
 		mux := http.NewServeMux()
-		h.Register(mux, &Ingester{Events: appevents.New(downEvents{}, nil, tt.limiter, nil, nil), Base: h})
+		h.Register(mux, &Ingester{Events: appevents.New(downEvents{}, nil, tt.limiter, nil, nil, nil), Base: h})
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), tt.method, tt.path, strings.NewReader(tt.body)))
 		var out struct{ Error string }

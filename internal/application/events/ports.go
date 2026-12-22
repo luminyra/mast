@@ -9,7 +9,22 @@ import (
 	"time"
 
 	"github.com/luminyra/mast/api/event"
+	appflags "github.com/luminyra/mast/internal/application/flags"
 	domain "github.com/luminyra/mast/internal/domain/events"
+)
+
+// Position is a place in a list that runs from the newest: an item's time
+// and, among those of the same time, its ID.
+type Position struct {
+	At time.Time
+	ID string
+}
+
+// Audit reuses the flags audit port for unified wake logging.
+type (
+	Audit      = appflags.Audit
+	AuditEvent = appflags.AuditEvent
+	Actor      = appflags.Actor
 )
 
 // Store persists schemas, raw events, ingest error records, identity aliases,
@@ -27,12 +42,15 @@ type Store interface {
 	InsertEvents(ctx context.Context, batch []domain.Event) ([]domain.Event, error)
 	RecordIngestErrors(ctx context.Context, errs []domain.IngestError) error
 
+	// DeleteIngestErrors deletes those recorded before a time.
+	DeleteIngestErrors(ctx context.Context, before time.Time) error
+
 	UpsertAlias(ctx context.Context, a domain.Alias) error
 	// ResolveAliases returns the subject of each of anonymousIDs that has one.
 	ResolveAliases(ctx context.Context, appID string, anonymousIDs []string) (map[string]string, error)
 
-	ListRecentEvents(ctx context.Context, appID, env, name, subjectID string, limit int) ([]domain.Event, error)
-	ListIngestErrors(ctx context.Context, appID string, limit int) ([]domain.IngestError, error)
+	ListRecentEvents(ctx context.Context, appID, env, name, subjectID string, before Position, limit int) ([]domain.Event, error)
+	ListIngestErrors(ctx context.Context, appID string, before Position, limit int) ([]domain.IngestError, error)
 
 	// RollUp counts the buckets of g that events reached since the last
 	// RollUp, whenever the events occurred, and returns how many there were.

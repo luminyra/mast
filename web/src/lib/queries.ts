@@ -1,4 +1,4 @@
-import { queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import i18next from "i18next";
 
 import { api, ApiError, appPath, type Draft, enc, envPath, type Experiment, type IngestError, type Instance, isConflict, type MetricPoint, type Release, type Results, type Schema, type Scope, type Settings, type StoredEvent } from "@/lib/api";
@@ -109,6 +109,30 @@ export async function editDraft(scope: Scope, edit: (doc: Doc) => Doc): Promise<
   }
 }
 
+// paged is how a list that goes on is read: a page at a time, from the
+// newest. The first page keeps itself fresh; further ones hold still for
+// whoever reads them.
+const paged = <T>(queryKey: string[], read: (page: { limit: number; pageToken: string }) => Promise<Page<T>>, limit = 50) =>
+  infiniteQueryOptions({
+    queryKey,
+    queryFn: ({ pageParam }) => read({ limit, pageToken: pageParam }),
+    initialPageParam: "",
+    getNextPageParam: (last) => last.next || undefined,
+    refetchInterval: (query) => ((query.state.data?.pages.length ?? 0) > 1 ? false : 15_000),
+  });
+
+interface Page<T> {
+  items: T[];
+  next: string;
+}
+
+export const releasePagesQuery = (scope: Scope) =>
+  paged(
+    ["releases", scope.app, scope.env, "pages"],
+    (page) => api.get<{ releases: Release[]; nextPageToken: string }>(envPath(scope, "/releases"), page).then((r) => ({ items: r.releases ?? [], next: r.nextPageToken })),
+    100,
+  );
+
 export const releasesQuery = (scope: Scope) =>
   queryOptions({
     queryKey: ["releases", scope.app, scope.env],
@@ -161,19 +185,25 @@ export interface EventFilter {
   subject?: string;
 }
 
-export const eventsQuery = ({ app, env }: Scope, { name, subject }: EventFilter = {}) =>
+// eventsQuery is the last hundred events, for what has been seen lately.
+export const eventsQuery = ({ app, env }: Scope) =>
   queryOptions({
-    queryKey: ["events", app, env, name ?? "", subject ?? ""],
-    queryFn: () => api.get<{ events: StoredEvent[] }>(appPath(app, "/events"), { env, name, subjectId: subject, limit: 100 }).then((r) => r.events ?? []),
+    queryKey: ["events", app, env],
+    queryFn: () => api.get<{ events: StoredEvent[] }>(appPath(app, "/events"), { env, limit: 100 }).then((r) => r.events ?? []),
     refetchInterval: 15_000,
   });
 
-export const rejectedQuery = (app: string) =>
-  queryOptions({
-    queryKey: ["rejected", app],
-    queryFn: () => api.get<{ errors: IngestError[] }>(appPath(app, "/events:errors"), { limit: 100 }).then((r) => r.errors ?? []),
-    refetchInterval: 15_000,
-  });
+export const eventPagesQuery = ({ app, env }: Scope, { name, subject }: EventFilter) =>
+  paged(["events", app, env, name ?? "", subject ?? "", "pages"], (page) =>
+    api.get<{ events: StoredEvent[]; nextPageToken: string }>(appPath(app, "/events"), { env, name, subjectId: subject, ...page }).then((r) => ({ items: r.events ?? [], next: r.nextPageToken })),
+  );
+
+export const rejectedPagesQuery = (app: string) =>
+  paged(
+    ["rejected", app],
+    (page) => api.get<{ errors: IngestError[]; nextPageToken: string }>(appPath(app, "/events:errors"), page).then((r) => ({ items: r.errors ?? [], next: r.nextPageToken })),
+    100,
+  );
 
 export type Range = "24h" | "7d" | "30d";
 export const ranges: Range[] = ["24h", "7d", "30d"];

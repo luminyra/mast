@@ -175,12 +175,12 @@ func (s *FlagStore) GetRelease(ctx context.Context, appID, env string, version i
 	return rel, err == nil, err
 }
 
-func (s *FlagStore) ListReleases(ctx context.Context, appID, env string, limit int) ([]domain.Release, error) {
+func (s *FlagStore) ListReleases(ctx context.Context, appID, env string, before int64, limit int) ([]domain.Release, error) {
 	rows, err := s.db.List[releaseRow](ctx, `
 		SELECT app_id, env, version, document_json::text, sha256, comment, published_by, published_at
-		FROM flag_releases WHERE app_id = @app AND env = @env
+		FROM flag_releases WHERE app_id = @app AND env = @env AND version < @before
 		ORDER BY version DESC LIMIT @lim`,
-		cask.Args{"app": appID, "env": env, "lim": limit})
+		cask.Args{"before": before, "app": appID, "env": env, "lim": limit})
 	if err != nil {
 		return nil, err
 	}
@@ -225,12 +225,17 @@ func (s *FlagStore) UpsertInstance(ctx context.Context, st domain.InstanceStatus
 	return err
 }
 
-func (s *FlagStore) ListInstances(ctx context.Context, appID, env string) ([]domain.InstanceStatus, error) {
+func (s *FlagStore) DeleteInstances(ctx context.Context, before time.Time) error {
+	_, err := s.db.Exec(ctx, `DELETE FROM flag_instances WHERE last_seen_at < @before`, cask.Args{"before": before})
+	return err
+}
+
+func (s *FlagStore) ListInstances(ctx context.Context, appID, env string, since time.Time) ([]domain.InstanceStatus, error) {
 	rows, err := s.db.List[instanceRow](ctx, `
 		SELECT app_id, env, instance_id, service, applied_version, rejected_version, reject_reason, sdk_version, last_seen_at
-		FROM flag_instances WHERE app_id = @app AND env = @env
+		FROM flag_instances WHERE app_id = @app AND env = @env AND last_seen_at >= @since
 		ORDER BY last_seen_at DESC`,
-		cask.Args{"app": appID, "env": env})
+		cask.Args{"since": since, "app": appID, "env": env})
 	if err != nil {
 		return nil, err
 	}

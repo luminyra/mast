@@ -29,11 +29,15 @@ type Store interface {
 	LatestVersion(ctx context.Context, appID, env string) (int64, error)
 	LatestRelease(ctx context.Context, appID, env string) (domain.Release, bool, error)
 	GetRelease(ctx context.Context, appID, env string, version int64) (domain.Release, bool, error)
-	ListReleases(ctx context.Context, appID, env string, limit int) ([]domain.Release, error)
+	// ListReleases returns the releases before a version, the newest first.
+	ListReleases(ctx context.Context, appID, env string, before int64, limit int) ([]domain.Release, error)
 	CreateRelease(ctx context.Context, r domain.Release) error
 
 	UpsertInstance(ctx context.Context, st domain.InstanceStatus) error
-	ListInstances(ctx context.Context, appID, env string) ([]domain.InstanceStatus, error)
+	// ListInstances returns the instances heard of since a time, and
+	// DeleteInstances removes those that were not.
+	ListInstances(ctx context.Context, appID, env string, since time.Time) ([]domain.InstanceStatus, error)
+	DeleteInstances(ctx context.Context, before time.Time) error
 }
 
 // AuditEvent is written to the tamper-evident wake audit trail.

@@ -29,7 +29,7 @@ func TestArchiveSparesExperiments(t *testing.T) {
 	ctx := t.Context()
 	store := persistence.NewEventStore(db)
 	dir := t.TempDir()
-	svc := appevents.New(store, archive.Dir(dir), nil, nil, nil)
+	svc := appevents.New(store, archive.Dir(dir), nil, nil, nil, nil)
 	exps := appexp.New(persistence.NewExperimentStore(db), store, nil, nil, nil)
 
 	now := time.Now().UTC()
