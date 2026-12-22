@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -49,6 +50,9 @@ func TestFirstReleaseOfAnEnvironment(t *testing.T) {
 	}
 	if rel, err := svc.PublishRelease(ctx, app, "prod", "first", `{"flags":{}}`, appflags.Actor{}); err != nil || rel.Version != 1 {
 		t.Fatalf("PublishRelease = %+v, %v", rel, err)
+	}
+	if envs, err := store.ListEnvs(ctx, app); err != nil || !slices.Equal(envs, []string{"prod"}) {
+		t.Errorf("ListEnvs = %v, %v", envs, err)
 	}
 	if _, ok, err := persistence.NewEventStore(db).GetSchema(ctx, app, "none"); ok || err != nil {
 		t.Errorf("GetSchema = %v, %v", ok, err)

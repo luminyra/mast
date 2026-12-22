@@ -19,10 +19,12 @@ import (
 	"github.com/luminyra/ioc"
 	mastv1 "github.com/luminyra/mast/api/gen/go/mast/v1"
 	"github.com/luminyra/mast/internal/adapter/outbound"
+	"github.com/luminyra/mast/internal/adapter/persistence"
 	"github.com/luminyra/mast/internal/adapter/persistence/migrations"
 	appevents "github.com/luminyra/mast/internal/application/events"
 	appexp "github.com/luminyra/mast/internal/application/experiments"
 	appflags "github.com/luminyra/mast/internal/application/flags"
+	"github.com/luminyra/mast/internal/port/console"
 	"github.com/luminyra/mast/internal/port/edge"
 	"github.com/luminyra/mast/internal/port/platform"
 	"github.com/luminyra/mast/internal/port/rpc"
@@ -33,6 +35,7 @@ import (
 	"github.com/luminyra/obs/telemetry"
 	"github.com/luminyra/resil"
 	"github.com/luminyra/srv"
+	"github.com/luminyra/trans"
 	"github.com/luminyra/trans/rest"
 	"github.com/luminyra/trans/rpc/mw"
 	"github.com/luminyra/wake"
@@ -201,6 +204,7 @@ func newServer(c *ioc.Container, lifecycle *srv.App) (*rest.Server, error) {
 	cfg, logger := c.Need[Config](), c.Need[*slog.Logger]()
 	verifier := c.Need[*wardsdk.Verifier]()
 	auth := rpc.NewAuth(cfg.AppIDs(), cfg.AppKeys(), cfg.Operators, verifier, len(cfg.Auth.GatewaySecrets) > 0)
+	auth.ConsoleApp = cfg.Auth.ConsoleApp
 	id := c.Need[membership]().identity
 	middleware := rpc.Middleware(auth, logger)
 
@@ -217,6 +221,7 @@ func newServer(c *ioc.Container, lifecycle *srv.App) (*rest.Server, error) {
 	edgeMux := http.NewServeMux()
 	edgeHandler.Register(edgeMux, edgeIngester)
 
+	consoleHandler := newConsole(c, auth)
 	httpMiddleware := []func(http.Handler) http.Handler{
 		// Route /v1/edge/... directly to the lightweight edge handler before trans gateway auth.
 		func(next http.Handler) http.Handler {
@@ -229,6 +234,16 @@ func newServer(c *ioc.Container, lifecycle *srv.App) (*rest.Server, error) {
 			})
 		},
 	}
+	// The web console calls the management API from its own origin.
+	if len(cfg.HTTP.CORSOrigins) > 0 {
+		httpMiddleware = append(httpMiddleware, trans.CORS(trans.CORSConfig{
+			AllowedOrigins: cfg.HTTP.CORSOrigins,
+			AllowedMethods: []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete},
+			AllowedHeaders: []string{"Authorization", "Content-Type", "Accept-Language"},
+			MaxAge:         time.Hour,
+		}))
+	}
+	httpMiddleware = append(httpMiddleware, consoleHandler.Wrap)
 	if id != nil {
 		middleware = append([]mw.Server{mw.Workload(id.Authenticate)}, middleware...)
 		httpMiddleware = append([]func(http.Handler) http.Handler{id.HTTP}, httpMiddleware...)
@@ -258,6 +273,20 @@ func newServer(c *ioc.Container, lifecycle *srv.App) (*rest.Server, error) {
 		return nil, err
 	}
 	return server, nil
+}
+
+func newConsole(c *ioc.Container, auth *rpc.Auth) *console.Handler {
+	cfg := c.Need[Config]()
+	h := &console.Handler{
+		Auth:     auth,
+		Settings: cfg.consoleSettings,
+		Envs:     c.Need[*persistence.FlagStore]().ListEnvs,
+		Logger:   c.Need[*slog.Logger](),
+	}
+	if cfg.Auth.ConsoleApp != "" {
+		h.Login = &console.Login{Issuer: cfg.Auth.Issuer, ClientID: cfg.Auth.ConsoleApp}
+	}
+	return h
 }
 
 func newEventRelay(c *ioc.Container) *outbox.Relay {

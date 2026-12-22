@@ -3,6 +3,7 @@
 package rpc
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -27,6 +28,7 @@ const ErrorDomain trans.Domain = "mast.luminyra.dev"
 var (
 	errUnauthenticated = ErrorDomain.Error(trans.Unauthenticated, "MAST_UNAUTHENTICATED", "Valid credentials are required.")
 	errForbidden       = ErrorDomain.Error(trans.PermissionDenied, "MAST_FORBIDDEN", "You do not have permission for this app or action.")
+	errNoRole          = ErrorDomain.Error(trans.PermissionDenied, "MAST_NO_ROLE", "Your ward account has none of the roles viewer, editor and publisher in this app.")
 )
 
 var statusMap = map[string]trans.Code{
@@ -61,17 +63,42 @@ type principalKey struct{}
 type Principal struct {
 	Kind     string // "operator", "app_key", "user"
 	ID       string
+	Name     string // what to call a ward user: their username or email
 	AppID    string
 	Roles    []string
 	Operator bool
 }
 
+func userPrincipal(id ward.Identity) Principal {
+	return Principal{
+		Kind:  "user",
+		ID:    id.UserID,
+		Name:  cmp.Or(id.Username, id.Email, id.UserID),
+		AppID: id.AppID,
+		Roles: id.Roles,
+	}
+}
+
+// Caller is who a console session belongs to: their name, their strongest
+// console role, and the apps it holds in.
+type Caller struct {
+	ID   string
+	Name string
+	Role string // "viewer", "editor" or "publisher"
+	Via  string // "ward" or "key"
+	Apps []string
+}
+
 // Auth authenticates operator keys (mo_), app backend keys (mk_), ward JWTs,
 // and quay-signed Identity-* headers.
 type Auth struct {
-	Apps      []string
-	Verifier  *ward.Verifier
-	Gateway   bool
+	Apps     []string
+	Verifier *ward.Verifier
+	Gateway  bool
+	// ConsoleApp is the ward app of the web console. The console roles its
+	// users hold in it count in every app mast serves.
+	ConsoleApp string
+
 	appHashes map[[sha256.Size]byte]string
 	opHashes  map[[sha256.Size]byte]string
 }
@@ -136,12 +163,7 @@ func (a *Auth) Authenticate(ctx context.Context, authorization string) (context.
 		}
 		p := id.Pass()
 		ctx = pass.WithIdentity(seal.WithClaims(ctx, p.Claims()), p)
-		return context.WithValue(ctx, principalKey{}, Principal{
-			Kind:  "user",
-			ID:    id.UserID,
-			AppID: id.AppID,
-			Roles: id.Roles,
-		}), nil
+		return context.WithValue(ctx, principalKey{}, userPrincipal(id)), nil
 	}
 
 	ctx, err := a.Verifier.Authenticate(ctx, authorization)
@@ -149,12 +171,7 @@ func (a *Auth) Authenticate(ctx context.Context, authorization string) (context.
 		return ctx, err
 	}
 	if id, ok := ward.FromContext(ctx); ok {
-		return context.WithValue(ctx, principalKey{}, Principal{
-			Kind:  "user",
-			ID:    id.UserID,
-			AppID: id.AppID,
-			Roles: id.Roles,
-		}), nil
+		return context.WithValue(ctx, principalKey{}, userPrincipal(id)), nil
 	}
 	return ctx, errUnauthenticated
 }
@@ -182,13 +199,45 @@ func (a *Auth) RequireApp(ctx context.Context, appID string, writeRole string) (
 		return appflags.Actor{Kind: "service", ID: p.ID}, nil
 	}
 	// Ward user.
-	if p.AppID != "" && p.AppID != appID && !slices.Contains(p.Roles, "operator") {
+	console := a.ConsoleApp != "" && p.AppID == a.ConsoleApp
+	if p.AppID != "" && p.AppID != appID && !console && !slices.Contains(p.Roles, "operator") {
 		return appflags.Actor{}, errForbidden
+	}
+	if writeRole == "" && console && p.AppID != appID {
+		// The console signs its users in for its own app, so signing in
+		// alone says nothing about another app.
+		writeRole = "viewer"
 	}
 	if writeRole != "" && !hasConsoleRole(p.Roles, writeRole) {
 		return appflags.Actor{}, errForbidden
 	}
 	return appflags.Actor{Kind: "user", ID: p.ID}, nil
+}
+
+// Caller returns who sent the request of ctx and what they may do. A ward
+// user without a console role is refused.
+func (a *Auth) Caller(ctx context.Context) (Caller, error) {
+	p, ok := ctx.Value(principalKey{}).(Principal)
+	if !ok {
+		return Caller{}, errUnauthenticated
+	}
+	switch p.Kind {
+	case "operator":
+		return Caller{ID: p.ID, Name: p.ID, Role: "publisher", Via: "key", Apps: slices.Clone(a.Apps)}, nil
+	case "app_key":
+		return Caller{ID: p.ID, Name: p.ID, Role: "publisher", Via: "key", Apps: []string{p.AppID}}, nil
+	}
+	c := Caller{ID: p.ID, Name: p.Name, Via: "ward", Apps: []string{p.AppID}}
+	if p.AppID == a.ConsoleApp || slices.Contains(p.Roles, "operator") {
+		c.Apps = slices.Clone(a.Apps)
+	}
+	for _, role := range []string{"publisher", "editor", "viewer"} {
+		if hasConsoleRole(p.Roles, role) {
+			c.Role = role
+			return c, nil
+		}
+	}
+	return Caller{}, errNoRole
 }
 
 func hasConsoleRole(roles []string, needed string) bool {

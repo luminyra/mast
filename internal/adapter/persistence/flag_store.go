@@ -234,3 +234,27 @@ func (s *FlagStore) ListInstances(ctx context.Context, appID, env string) ([]dom
 	}
 	return out, nil
 }
+
+type envRow struct {
+	Env string `db:"env"`
+}
+
+// ListEnvs returns the environments appID has releases, drafts, instances or
+// experiments in, by name.
+func (s *FlagStore) ListEnvs(ctx context.Context, appID string) ([]string, error) {
+	rows, err := s.db.List[envRow](ctx, `
+		SELECT env FROM flag_releases WHERE app_id = @app
+		UNION SELECT env FROM flag_drafts WHERE app_id = @app
+		UNION SELECT env FROM flag_instances WHERE app_id = @app
+		UNION SELECT env FROM experiments WHERE app_id = @app
+		ORDER BY env`,
+		cask.Args{"app": appID})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, r.Env)
+	}
+	return out, nil
+}

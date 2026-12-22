@@ -26,6 +26,7 @@ import (
 	"github.com/luminyra/seal/workload"
 	"github.com/luminyra/sl"
 	"github.com/luminyra/srv"
+	"github.com/luminyra/trans"
 	"github.com/luminyra/veto"
 )
 
@@ -74,6 +75,10 @@ type Auth struct {
 	JWKS           seal.JWKSConfig `toml:"jwks" env:"JWKS"`
 	Leeway         time.Duration   `toml:"leeway" env:"LEEWAY"`
 	GatewaySecrets []string        `toml:"gateway_secrets" secret:"true"`
+	// ConsoleApp is the ID of the ward app that the web console signs in
+	// to. Its users' roles viewer, editor and publisher count in every app
+	// listed here. Empty leaves the console without a sign-in.
+	ConsoleApp string `toml:"console_app" env:"CONSOLE_APP"`
 }
 
 // EventsConfig controls mast's outbound JetStream event publishing.
@@ -182,6 +187,12 @@ func Defaults() Config {
 
 // Validate checks configuration invariants.
 func (c Config) Validate() error {
+	if c.Auth.ConsoleApp != "" && c.Auth.Issuer == "" {
+		return errors.New("auth.console_app needs auth.issuer, the ward that signs its users in")
+	}
+	if err := (trans.CORSConfig{AllowedOrigins: c.HTTP.CORSOrigins}).Validate(); err != nil {
+		return fmt.Errorf("http.cors_origins: %w", err)
+	}
 	return veto.All(
 		veto.Field("database.url", c.Database.URL, veto.Required),
 		veto.Field("http.addr", c.HTTP.Addr, veto.Required),
@@ -193,6 +204,16 @@ func (c Config) AppIDs() []string {
 	out := make([]string, 0, len(c.Apps))
 	for _, a := range c.Apps {
 		out = append(out, a.ID)
+	}
+	return out
+}
+
+// TokenApps returns the ward apps whose access tokens are accepted: those
+// served, and the web console's.
+func (c Config) TokenApps() []string {
+	out := c.AppIDs()
+	if a := c.Auth.ConsoleApp; a != "" && !slices.Contains(out, a) {
+		out = append(out, a)
 	}
 	return out
 }

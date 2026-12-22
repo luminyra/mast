@@ -187,7 +187,7 @@ func registerAdapters(c *ioc.Container) {
 		}
 		v, err := wardsdk.NewVerifier(wardsdk.VerifierConfig{
 			Issuer:         cfg.Auth.Issuer,
-			Apps:           cfg.AppIDs(),
+			Apps:           cfg.TokenApps(),
 			JWKSURL:        cfg.Auth.JWKSURL,
 			JWKS:           jwks,
 			Leeway:         cfg.Auth.Leeway,
