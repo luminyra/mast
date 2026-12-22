@@ -1,0 +1,128 @@
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { useState } from "react";
+import type { TFunction } from "i18next";
+import { useTranslation } from "react-i18next";
+
+import { Actor } from "@/components/actor";
+import { DataTable } from "@/components/data-table/data-table";
+import { columns } from "@/components/data-table/features";
+import { ErrorAlert } from "@/components/error-alert";
+import { PageHeader } from "@/components/page-header";
+import { SelectDropdown } from "@/components/select-dropdown";
+import { Badge } from "@/components/ui/badge";
+import { Card } from "@/components/ui/card";
+import { Hint, When } from "@/components/when";
+import { api, appPath, type AuditEntry } from "@/lib/api";
+import { scopePath, useScope } from "@/lib/scope";
+
+const actions = {
+  "flag.draft.updated": "outline",
+  "flag.draft.discarded": "destructive",
+  "flag.release.published": "success",
+  "flag.release.rollback": "warning",
+  "flag.killed": "destructive",
+  "experiment.created": "outline",
+  "experiment.started": "success",
+  "experiment.paused": "warning",
+  "experiment.concluded": "outline",
+} as const;
+type Action = keyof typeof actions;
+const known = (a: string): a is Action => Object.hasOwn(actions, a);
+
+const attrs = (e: AuditEntry): Record<string, unknown> => {
+  try {
+    return JSON.parse(e.attrsJson || "{}") ?? {};
+  } catch {
+    return {};
+  }
+};
+
+// The details worth a line of their own; the rest shows on hover.
+const facts = ["name", "flag_count", "base_version", "target_version", "winning_variant"] as const;
+
+const summary = (a: Record<string, unknown>, t: TFunction) =>
+  facts
+    .filter((k) => a[k] !== undefined && a[k] !== "")
+    .map((k) => t(`audit.attrs.${k}`, { value: String(a[k]), count: Number(a[k]) || 0 }))
+    .join(" · ");
+
+// Audit pages through every change made to the app, newest first.
+export function Audit() {
+  const { t } = useTranslation();
+  const { app } = useScope();
+  const [action, setAction] = useState("");
+  const log = useInfiniteQuery({
+    queryKey: ["audit", app, action],
+    queryFn: ({ pageParam }) => api.get<{ entries: AuditEntry[]; nextPageToken: string }>(appPath(app, "/audit"), { action, pageSize: 50, pageToken: pageParam }),
+    initialPageParam: "",
+    getNextPageParam: (page) => page.nextPageToken || undefined,
+  });
+  const name = (e: AuditEntry) => {
+    if (!known(e.action)) return e.action;
+    // One action is recorded for the switch either way.
+    return e.action === "flag.killed" && attrs(e).killed === false ? t("audit.restored") : t(`audit.actions.${e.action.replaceAll(".", "_") as "flag_killed"}`);
+  };
+  const col = columns<AuditEntry>();
+  const cols = col.columns([
+    col.display({ id: "action", header: t("audit.action"), cell: ({ row: { original: e } }) => <Badge variant={e.action === "flag.killed" && attrs(e).killed === false ? "success" : known(e.action) ? actions[e.action] : "outline"} className="h-6 px-2.5">{name(e)}</Badge> }),
+    col.display({ id: "target", header: t("audit.target"), cell: ({ row: { original: e } }) => <Target entry={e} app={app} /> }),
+    col.display({ id: "who", header: t("audit.actor"), cell: ({ row: { original: e } }) => <Actor id={e.actorId} kind={e.actorKind} /> }),
+    col.display({
+      id: "detail",
+      header: t("audit.detail"),
+      meta: { className: "max-w-xs max-md:hidden" },
+      cell: ({ row: { original: e } }) => (
+        <Hint content={<pre className="font-mono text-xs">{JSON.stringify(attrs(e), null, 2)}</pre>}>
+          <span className="line-clamp-2 break-words text-muted-foreground">{e.reason || summary(attrs(e), t) || "—"}</span>
+        </Hint>
+      ),
+    }),
+    col.display({ id: "time", header: t("common.time"), cell: ({ row }) => <When value={row.original.occurredAt} /> }),
+  ]);
+  return (
+    <>
+      <PageHeader wide title={t("nav.pages.audit")} description={t("audit.description")} />
+      <ErrorAlert error={log.error} className="mb-4" />
+      <Card className="py-0">
+        <DataTable
+          key={`${app} ${action}`}
+          columns={cols}
+          rowId={(e) => e.id}
+          loading={log.isPending}
+          empty={action ? t("common.noMatches") : t("audit.empty")}
+          pageSize={50}
+          toolbar={<SelectDropdown size="sm" className="w-52" aria-label={t("audit.action")} value={action || "*"} onChange={(v) => setAction(v === "*" ? "" : v)} items={[{ value: "*", label: t("audit.all") }, ...Object.keys(actions).map((a) => ({ value: a, label: t(`audit.actions.${a.replaceAll(".", "_") as "flag_killed"}`) }))]} />}
+          cursor={{ pages: log.data?.pages.map((p) => p.entries ?? []) ?? [], hasMore: log.hasNextPage, loading: log.isFetchingNextPage, load: log.fetchNextPage }}
+        />
+      </Card>
+    </>
+  );
+}
+
+// Target is what was changed, with a way to it, and the environment it is
+// in: the log is the whole app's.
+function Target({ entry: e, app }: { entry: AuditEntry; app: string }) {
+  const a = attrs(e);
+  const env = String(a.env ?? (e.resourceType === "env" ? e.resourceId : ""));
+  const version = a.version ?? a.new_version;
+  const page = e.resourceType === "flag" ? `flags/${encodeURIComponent(e.resourceId)}` : e.resourceType === "experiment" ? `experiments/${encodeURIComponent(e.resourceId)}` : version ? `releases/${String(version)}` : "";
+  const label = e.resourceType === "flag" ? e.resourceId : e.resourceType === "experiment" ? String(a.name ?? a.flag_key ?? e.resourceId) : version ? `v${String(version)}` : "";
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      {label &&
+        (env && page ? (
+          <Link to={scopePath({ app, env }, page) as "/"} className="font-mono text-[13px] break-all text-link">
+            {label}
+          </Link>
+        ) : (
+          <span className="font-mono text-[13px] break-all">{label}</span>
+        ))}
+      {env && (
+        <Badge variant="outline" className="font-mono">
+          {env}
+        </Badge>
+      )}
+    </span>
+  );
+}
