@@ -11,7 +11,6 @@ import (
 
 	appevents "github.com/luminyra/mast/internal/application/events"
 	appflags "github.com/luminyra/mast/internal/application/flags"
-	flagdomain "github.com/luminyra/mast/internal/domain/flags"
 )
 
 var errDown = errors.New("dial tcp 10.0.0.5:5432: connection refused")
@@ -24,8 +23,8 @@ func (downEvents) ResolveAliases(context.Context, string, []string) (map[string]
 
 type downFlags struct{ appflags.Store }
 
-func (downFlags) LatestRelease(context.Context, string, string) (flagdomain.Release, bool, error) {
-	return flagdomain.Release{}, false, errDown
+func (downFlags) LatestVersion(context.Context, string, string) (int64, error) {
+	return 0, errDown
 }
 
 type fullLimiter struct{}
