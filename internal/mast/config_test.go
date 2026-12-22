@@ -9,14 +9,22 @@ import (
 	"testing"
 	"time"
 
+	"github.com/luminyra/conf"
 	"github.com/luminyra/mast/internal/port/platform"
 	"github.com/luminyra/veto"
 )
 
 const testSecret = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
 
+// defaults returns the configuration of the default tags alone, which Load
+// returns with the error that it lacks a database and apps.
+func defaults() Config {
+	c, _ := conf.Load[Config]()
+	return c
+}
+
 func validConfig() Config {
-	c := Defaults()
+	c := defaults()
 	c.Database.URL = "postgres://localhost/mast"
 	c.NATS.URL = "nats://127.0.0.1:4222"
 	c.Apps = []App{{ID: "shop", Keys: []string{"mk_1"}, Webhook: &Webhook{URL: "https://hooks.example.com/in", Secret: testSecret, Events: []string{"flag.*"}}}, {ID: "blog", Keys: []string{"mk_2"}}}

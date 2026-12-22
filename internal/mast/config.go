@@ -4,19 +4,13 @@
 package mast
 
 import (
-	"encoding/base64"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"maps"
-	"net"
 	"net/netip"
-	"net/url"
 	"os"
-	"regexp"
 	"slices"
-	"strings"
 	"syscall"
 	"time"
 
@@ -27,18 +21,12 @@ import (
 	dovenats "github.com/luminyra/dove/nats"
 	"github.com/luminyra/hail"
 	"github.com/luminyra/mast/event"
-	appflags "github.com/luminyra/mast/internal/application/flags"
-	flagdomain "github.com/luminyra/mast/internal/domain/flags"
 	"github.com/luminyra/mast/internal/port/platform"
 	"github.com/luminyra/obs/telemetry"
-	"github.com/luminyra/ordo"
 	"github.com/luminyra/seal"
-	"github.com/luminyra/seal/pass"
 	"github.com/luminyra/seal/workload"
 	"github.com/luminyra/sl"
 	"github.com/luminyra/srv"
-	"github.com/luminyra/trans"
-	"github.com/luminyra/veto"
 )
 
 // Config holds the full mast service configuration.
@@ -170,254 +158,6 @@ type GRPCConfig struct {
 type InternalConfig struct {
 	Addr     string `toml:"addr" env:"ADDR" default:":9100"`
 	Disabled bool   `toml:"disabled" env:"DISABLED"`
-}
-
-// Defaults returns the baseline configuration before file and env overrides.
-func Defaults() Config {
-	return Config{
-		NodeID: 1,
-		Events: EventsConfig{
-			Stream:        "MAST_EVENTS",
-			SubjectPrefix: event.DefaultSubjectPrefix,
-			MaxAge:        7 * 24 * time.Hour,
-			Interval:      time.Second,
-			Concurrency:   4,
-			Retention:     24 * time.Hour,
-		},
-		Webhooks: WebhooksConfig{
-			Lifetime: 24 * time.Hour,
-			Timeout:  10 * time.Second,
-		},
-		Archive: ArchiveConfig{
-			Every:     10 * time.Minute,
-			HotMaxAge: 30 * 24 * time.Hour,
-			BatchSize: 10000,
-		},
-		Rollup: RollupConfig{
-			Every:    time.Minute,
-			DayEvery: 15 * time.Minute,
-		},
-		Retention: RetentionConfig{
-			Instances:      appflags.DefaultInstanceTTL,
-			RejectedEvents: 7 * 24 * time.Hour,
-		},
-		Limits: LimitsConfig{
-			IngestPerWindow: 10000,
-			Window:          time.Minute,
-		},
-		HTTP:     HTTPConfig{Addr: ":8080"},
-		GRPC:     GRPCConfig{Addr: ":9090"},
-		Internal: InternalConfig{Addr: ":9100"},
-	}
-}
-
-var appPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
-
-type problems struct{ list []veto.Violation }
-
-func (p *problems) add(field, format string, args ...any) {
-	p.list = append(p.list, veto.Violation{Field: field, Reason: "INVALID", Message: fmt.Sprintf(format, args...)})
-}
-
-func (p *problems) address(field, addr string) {
-	if _, _, err := net.SplitHostPort(addr); err != nil {
-		p.add(field, "must be host:port, such as :8080")
-	}
-}
-
-func (p *problems) positive(field string, d time.Duration) {
-	if d <= 0 {
-		p.add(field, "must be positive")
-	}
-}
-
-func (p *problems) httpURL(field, raw string) {
-	if u, err := url.Parse(raw); err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" {
-		p.add(field, "must be an http or https URL")
-	}
-}
-
-func at(list string, i int) string { return fmt.Sprintf("%s[%d]", list, i) }
-
-// Validate reports every invalid setting at once, as a *veto.Error. That
-// includes those that mast could run with while something the operator asked
-// for is quietly off, such as a key that no request can match.
-func (c Config) Validate() error {
-	var p problems
-	if c.Database.URL == "" {
-		p.add("database.url", "is required")
-	}
-	c.validateApps(&p)
-	c.validateAuth(&p)
-	c.validateNATS(&p)
-	if c.Archive.Enabled {
-		c.Archive.validate(&p)
-	}
-	p.positive("webhooks.lifetime", c.Webhooks.Lifetime)
-	p.positive("webhooks.timeout", c.Webhooks.Timeout)
-	p.positive("rollup.every", c.Rollup.Every)
-	p.positive("rollup.day_every", c.Rollup.DayEvery)
-	if c.Retention.Instances < time.Minute {
-		p.add("retention.instances", "must be at least 1m: backends report about that often")
-	}
-	p.positive("retention.rejected_events", c.Retention.RejectedEvents)
-	if c.Limits.IngestPerWindow < 0 {
-		p.add("limits.ingest_per_window", "must not be negative; 0 sets no limit")
-	}
-	if c.Limits.IngestPerWindow > 0 {
-		p.positive("limits.window", c.Limits.Window)
-	}
-	if most := (ordo.Layout{}).MaxNode(); c.NodeID < 0 || c.NodeID > most {
-		p.add("node_id", "must be 0 to %d, and different on each replica", most)
-	}
-	p.address("http.addr", c.HTTP.Addr)
-	p.address("grpc.addr", c.GRPC.Addr)
-	if !c.Internal.Disabled {
-		p.address("internal.addr", c.Internal.Addr)
-	}
-	if err := (trans.CORSConfig{AllowedOrigins: c.HTTP.CORSOrigins}).Validate(); err != nil {
-		p.add("http.cors_origins", "%s", err)
-	}
-	if len(p.list) > 0 {
-		return &veto.Error{Violations: p.list}
-	}
-	return nil
-}
-
-func (c Config) validateApps(p *problems) {
-	if len(c.Apps) == 0 {
-		p.add("apps", "must list at least one app")
-	}
-	seen, keys := map[string]bool{}, map[string]bool{}
-	for i, a := range c.Apps {
-		field := at("apps", i)
-		switch {
-		case !appPattern.MatchString(a.ID):
-			p.add(field+".id", "must be 1 to 64 letters, digits and ._-")
-		case seen[a.ID]:
-			p.add(field+".id", "is listed twice")
-		}
-		seen[a.ID] = true
-		for j, k := range a.Keys {
-			switch {
-			case !strings.HasPrefix(k, "mk_"):
-				p.add(at(field+".keys", j), "must be an app key, mk_; mast key makes one")
-			case keys[k]:
-				p.add(at(field+".keys", j), "is used twice")
-			}
-			keys[k] = true
-		}
-		if a.Webhook == nil {
-			continue
-		}
-		p.httpURL(field+".webhook.url", a.Webhook.URL)
-		if _, err := hail.ParseSecret(a.Webhook.Secret); err != nil {
-			p.add(field+".webhook.secret", "must be a webhook secret, whsec_ and base64 of at least %d bytes", hail.MinSecretLen)
-		}
-		for j, pattern := range a.Webhook.Events {
-			if !slices.ContainsFunc(event.Types, func(t event.Type) bool { return t.Matches(pattern) }) {
-				p.add(at(field+".webhook.events", j), "matches no event type")
-			}
-		}
-	}
-	for _, name := range slices.Sorted(maps.Keys(c.Operators)) {
-		switch k := c.Operators[name]; {
-		case !strings.HasPrefix(k, "mo_"):
-			p.add("operators."+name, "must be an operator key, mo_; mast key -operator makes one")
-		case keys[k]:
-			p.add("operators."+name, "is used twice")
-		default:
-			keys[k] = true
-		}
-	}
-}
-
-func (c Config) validateAuth(p *problems) {
-	a := c.Auth
-	if a.Issuer == "" {
-		if a.ConsoleApp != "" || a.JWKSURL != "" || len(a.GatewaySecrets) > 0 {
-			p.add("auth.issuer", "is required with console_app, jwks_url or gateway_secrets")
-		}
-		return
-	}
-	p.httpURL("auth.issuer", a.Issuer)
-	if a.JWKSURL != "" {
-		p.httpURL("auth.jwks_url", a.JWKSURL)
-	}
-	if a.Leeway < 0 {
-		p.add("auth.leeway", "must not be negative")
-	}
-	for i, s := range a.GatewaySecrets {
-		// Base64, standard or URL-safe, padded or not, as ward's sdk reads it.
-		s = strings.NewReplacer("-", "+", "_", "/").Replace(strings.TrimRight(strings.TrimSpace(s), "="))
-		if b, err := base64.RawStdEncoding.DecodeString(s); err != nil || len(b) < pass.MinSecretSize {
-			p.add(at("auth.gateway_secrets", i), "must be base64 of at least %d bytes", pass.MinSecretSize)
-		}
-	}
-}
-
-func (c Config) validateNATS(p *problems) {
-	if (c.Events.Enabled || len(c.Platform) > 0) && c.NATS.URL == "" {
-		p.add("nats.url", "is required with events.enabled and platform")
-	}
-	if e := c.Events; e.Enabled {
-		if e.Stream == "" {
-			p.add("events.stream", "is required")
-		}
-		if e.SubjectPrefix == "" {
-			p.add("events.subject_prefix", "is required")
-		}
-		if e.Concurrency <= 0 {
-			p.add("events.concurrency", "must be positive")
-		}
-		p.positive("events.max_age", e.MaxAge)
-		p.positive("events.interval", e.Interval)
-		p.positive("events.retention", e.Retention)
-	}
-	seen := map[[2]string]bool{}
-	for i, src := range c.Platform {
-		field := at("platform", i)
-		if !slices.Contains(platform.Sources(), src.Name) {
-			p.add(field+".name", "must be one of %s", strings.Join(platform.Sources(), ", "))
-		}
-		if src.Stream == "" {
-			p.add(field+".stream", "is required")
-		}
-		if src.Env != "" && flagdomain.ValidateEnv(src.Env) != nil {
-			p.add(field+".env", "must be an environment: lowercase letters, digits, - and _")
-		}
-		if src.Concurrency < 0 {
-			p.add(field+".concurrency", "must not be negative")
-		}
-		// Two readers of a stream would share its events out between them.
-		if at := [2]string{src.Name, src.Stream}; seen[at] {
-			p.add(field, "reads the same stream as another")
-		} else {
-			seen[at] = true
-		}
-	}
-}
-
-func (a ArchiveConfig) validate(p *problems) {
-	p.positive("archive.every", a.Every)
-	p.positive("archive.hot_max_age", a.HotMaxAge)
-	if a.BatchSize <= 0 {
-		p.add("archive.batch_size", "must be positive")
-	}
-	switch {
-	case a.Dir != "" && a.Silo != (SiloArchiveConfig{}):
-		p.add("archive.dir", "cannot be set with archive.silo")
-	case a.Dir != "":
-	case a.Silo.Bucket == "":
-		p.add("archive", "needs dir or silo.bucket")
-	default:
-		if a.Silo.AccessKeyID == "" {
-			p.add("archive.silo.access_key_id", "is required")
-		}
-		if a.Silo.SecretAccessKey == "" {
-			p.add("archive.silo.secret_access_key", "is required")
-		}
-	}
 }
 
 // AppIDs returns every configured app ID.

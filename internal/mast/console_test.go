@@ -10,7 +10,7 @@ import (
 )
 
 func TestConsoleSettingsHoldNoSecret(t *testing.T) {
-	c := Defaults()
+	c := defaults()
 	c.Apps = []App{
 		{ID: "shop", Webhook: &Webhook{URL: "https://hooks.example.com/in?token=sekret", Secret: "not a secret key: sekret"}},
 		{ID: "blog"},
@@ -32,7 +32,7 @@ func TestConsoleSettingsHoldNoSecret(t *testing.T) {
 }
 
 func TestConsoleAppNeedsIssuer(t *testing.T) {
-	c := Defaults()
+	c := defaults()
 	c.Database.URL = "postgres://localhost/mast"
 	c.Apps = []App{{ID: "shop"}}
 	c.Auth.ConsoleApp = "console"
