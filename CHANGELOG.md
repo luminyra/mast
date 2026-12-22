@@ -11,3 +11,4 @@ All notable changes to mast are documented in this file.
 ### Fixed
 
 - An environment without a release or a draft reads as empty on PostgreSQL instead of failing with 404, so the first release can be published. Set `MAST_TEST_DATABASE_URL` to run the persistence tests against a disposable database.
+- The webhook queue, event outbox and rate limit tables are created at startup. Without them every ingest counted as unlimited and publishing for an app with a webhook failed.

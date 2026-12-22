@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -99,13 +100,28 @@ func registerService(c *ioc.Container) {
 		wakeStore := c.Need[*wake.SQL]()
 		eventsSvc := c.Need[*appevents.Service]()
 		counters := c.Need[*resil.SQLCounterStore]()
+		queue, box := c.Need[*hail.Queue](), c.Need[*outbox.Outbox]()
 
 		lifecycle.Add(
 			srv.Hook("migrations", func(ctx context.Context) error {
 				if err := db.Migrate(ctx, migrations.FS); err != nil {
 					return err
 				}
-				return wakeStore.CreateTables(ctx)
+				if err := wakeStore.CreateTables(ctx); err != nil {
+					return err
+				}
+				if err := queue.CreateTables(ctx); err != nil {
+					return err
+				}
+				if err := counters.CreateTable(ctx); err != nil {
+					return err
+				}
+				for _, stmt := range box.Schema() {
+					if _, err := db.Exec(ctx, stmt); err != nil {
+						return fmt.Errorf("events outbox: %w", err)
+					}
+				}
+				return nil
 			}, nil),
 			srv.Serve("webhooks", dispatcher),
 			srv.Worker("rollup", func(ctx context.Context) error {
