@@ -1,0 +1,68 @@
+package mast
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"time"
+
+	"github.com/luminyra/cask"
+	"github.com/luminyra/dove/outbox"
+	appevents "github.com/luminyra/mast/internal/application/events"
+	domain "github.com/luminyra/mast/internal/domain/events"
+	"github.com/luminyra/resil"
+	"github.com/luminyra/tick"
+)
+
+// outboxTable holds the events to publish, and in its _dedup table which
+// replica runs a scheduled job.
+const outboxTable = "mast_events_outbox"
+
+// newScheduler runs jobs, each occurrence on one replica alone and none
+// while the one before it still runs on any.
+func newScheduler(box *outbox.Outbox, logger *slog.Logger, jobs []tick.Job) *tick.Scheduler {
+	s := &tick.Scheduler{Location: time.UTC, Claimer: box.Claimer(), Logger: logger}
+	for _, job := range jobs {
+		job.Overlap = tick.Skip
+		s.Add(job)
+	}
+	return s
+}
+
+// jobs are what mast does on a schedule. Every job has a timeout: it is how
+// long the job stays with a replica that crashed.
+func jobs(cfg Config, db *cask.DB, events *appevents.Service, counters *resil.SQLCounterStore, logger *slog.Logger) []tick.Job {
+	list := []tick.Job{
+		{
+			Name: "rollup.hour", Schedule: tick.Every(cfg.Rollup.Every), Timeout: 5 * time.Minute,
+			Run: func(ctx context.Context) error { return events.RollUp(ctx, domain.GranularityHour) },
+		},
+		{
+			Name: "rollup.day", Schedule: tick.Every(cfg.Rollup.DayEvery), Timeout: 15 * time.Minute,
+			Run: func(ctx context.Context) error { return events.RollUp(ctx, domain.GranularityDay) },
+		},
+		{
+			Name: "cleanup", Schedule: tick.Every(10 * time.Minute), Timeout: 5 * time.Minute,
+			Run: func(ctx context.Context) error {
+				_, err := counters.DeleteExpired(ctx)
+				// The event relay removes old claims too, but runs only with
+				// events.enabled.
+				_, claims := db.Exec(ctx, `DELETE FROM `+outboxTable+`_dedup WHERE expires <= @now`, cask.Args{"now": time.Now().UnixNano()})
+				return errors.Join(err, claims)
+			},
+		},
+	}
+	if cfg.Archive.Enabled {
+		list = append(list, tick.Job{
+			Name: "archive", Schedule: tick.Every(cfg.Archive.Every), Timeout: time.Hour,
+			Run: func(ctx context.Context) error {
+				n, err := events.ArchiveBefore(ctx, time.Now().UTC().Add(-cfg.Archive.HotMaxAge), cfg.Archive.BatchSize)
+				if n > 0 {
+					logger.InfoContext(ctx, "archived cold events", slog.Int("count", n))
+				}
+				return err
+			},
+		})
+	}
+	return list
+}

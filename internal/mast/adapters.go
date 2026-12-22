@@ -101,7 +101,7 @@ func registerAdapters(c *ioc.Container) {
 		return persistence.NewExperimentStore(c.Need[*cask.DB]()), nil
 	})
 	c.Provide(func(c *ioc.Container) (*outbox.Outbox, error) {
-		return outbox.New(c.Need[*cask.DB]().Pool(), outbox.Config{Table: "mast_events_outbox", Dialect: outbox.Postgres})
+		return outbox.New(c.Need[*cask.DB]().Pool(), outbox.Config{Table: outboxTable, Dialect: outbox.Postgres})
 	})
 	c.Provide(func(c *ioc.Container) (*hail.Queue, error) {
 		db := c.Need[*cask.DB]()

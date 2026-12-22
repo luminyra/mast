@@ -127,29 +127,8 @@ func registerService(c *ioc.Container) {
 				return nil
 			}, nil),
 			srv.Serve("webhooks", dispatcher),
-			srv.Worker("rollup", func(ctx context.Context) error {
-				return every(ctx, cfg.Rollup.Every, func(ctx context.Context) {
-					now := time.Now().UTC()
-					if _, err := eventsSvc.RollupMetrics(ctx, now.Add(-cfg.Rollup.Lookback), now); err != nil {
-						logger.WarnContext(ctx, "metric rollup failed", slog.Any("error", err))
-					}
-					_, _ = counters.DeleteExpired(ctx)
-				})
-			}),
+			srv.Serve("jobs", newScheduler(box, logger, jobs(cfg, db, eventsSvc, counters, logger))),
 		)
-
-		if cfg.Archive.Enabled {
-			lifecycle.Add(srv.Worker("archive", func(ctx context.Context) error {
-				return every(ctx, cfg.Archive.Every, func(ctx context.Context) {
-					cutoff := time.Now().UTC().Add(-cfg.Archive.HotMaxAge)
-					if n, err := eventsSvc.ArchiveBefore(ctx, cutoff, cfg.Archive.BatchSize); err != nil {
-						logger.WarnContext(ctx, "event archive failed", slog.Any("error", err))
-					} else if n > 0 {
-						logger.InfoContext(ctx, "archived cold events", slog.Int("count", n))
-					}
-				})
-			}))
-		}
 
 		needNATS := cfg.Events.Enabled || len(cfg.Platform) > 0
 		if needNATS {
@@ -351,20 +330,4 @@ func newDispatcher(c *ioc.Container) (*hail.Dispatcher, error) {
 		Middleware: []hail.Middleware{otelhail.Middleware(ins)},
 		Extract:    otelhail.Extract(ins),
 	})
-}
-
-func every(ctx context.Context, d time.Duration, fn func(context.Context)) error {
-	if d <= 0 {
-		d = time.Minute
-	}
-	ticker := time.NewTicker(d)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-ticker.C:
-			fn(ctx)
-		}
-	}
 }

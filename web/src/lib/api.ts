@@ -142,7 +142,7 @@ export interface Settings {
   webhook?: { host: string; events: string[] | null; usable: boolean };
   platforms: { name: string; stream: string; subjectPrefix: string; env: string }[] | null;
   archive: { enabled: boolean; kind: "dir" | "bucket"; location: string; every: string; hotMaxAge: string };
-  rollup: { every: string; lookback: string };
+  rollup: { every: string; dayEvery: string };
   limits: { ingestPerWindow: number; window: string };
 }
 

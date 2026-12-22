@@ -68,6 +68,8 @@ CREATE INDEX events_app_env_name_time_idx ON events (app_id, env, name, occurred
 CREATE INDEX events_exposure_flag_idx ON events (app_id, env, (properties_json->>'flag'), occurred_at)
     WHERE name = '$mast.exposure';
 CREATE INDEX events_occurred_at_idx ON events (occurred_at);
+-- The rollup looks for what arrived last; rows are written in this order.
+CREATE INDEX events_received_at_idx ON events USING brin (received_at) WITH (pages_per_range = 32, autosummarize = on);
 
 -- Schema/envelope validation failures retained for governance visibility.
 CREATE TABLE ingest_errors (
@@ -101,6 +103,12 @@ CREATE TABLE metric_rollups (
     unique_subjects BIGINT NOT NULL DEFAULT 0,
     value_sum       DOUBLE PRECISION NOT NULL DEFAULT 0,
     PRIMARY KEY (app_id, env, event_name, granularity, bucket)
+);
+
+-- How far the rollups and the archive got.
+CREATE TABLE job_progress (
+    job     TEXT PRIMARY KEY,
+    done_to TIMESTAMPTZ NOT NULL
 );
 
 -- A/B experiment definitions bound to vane split flags.

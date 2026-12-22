@@ -129,7 +129,9 @@ func (m *memEventStore) ListIngestErrors(_ context.Context, appID string, _ int)
 	return out, nil
 }
 
-func (m *memEventStore) RollupRange(_ context.Context, _, _ time.Time) (int64, error) { return 1, nil }
+func (m *memEventStore) RollUp(context.Context, domain.Granularity, time.Time) (int, error) {
+	return 0, nil
+}
 
 func (m *memEventStore) QueryMetricSeries(_ context.Context, _, _, _ string, _ domain.Granularity, _, _ time.Time) ([]domain.MetricPoint, error) {
 	return nil, nil

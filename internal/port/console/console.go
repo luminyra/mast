@@ -78,10 +78,10 @@ type Archive struct {
 	HotMaxAge string `json:"hotMaxAge"`
 }
 
-// Rollup is how often metric series are aggregated, and how far back.
+// Rollup is how often the hours and the days of metric series are counted.
 type Rollup struct {
 	Every    string `json:"every"`
-	Lookback string `json:"lookback"`
+	DayEvery string `json:"dayEvery"`
 }
 
 // Limits is how many events an app may send in a window.

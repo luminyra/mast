@@ -599,7 +599,7 @@
     "limitValue": "{{events}} events per {{window}}",
     "noLimit": "None",
     "rollup": "Charts",
-    "rollupValue": "Every {{every}}, looking back {{lookback}}",
+    "rollupValue": "Hours every {{every}}, days every {{dayEvery}}",
     "archive": "Archive",
     "archiveValue": "Events older than {{age}}",
     "bucket": "Bucket",

@@ -33,8 +33,9 @@ type Store interface {
 	ListRecentEvents(ctx context.Context, appID, env, name, subjectID string, limit int) ([]domain.Event, error)
 	ListIngestErrors(ctx context.Context, appID string, limit int) ([]domain.IngestError, error)
 
-	// RollupRange aggregates raw events in [from, to) into pre-aggregated rollup buckets.
-	RollupRange(ctx context.Context, from, to time.Time) (int64, error)
+	// RollUp counts the buckets of g that events reached since the last
+	// RollUp, whenever the events occurred, and returns how many there were.
+	RollUp(ctx context.Context, g domain.Granularity, now time.Time) (int, error)
 	QueryMetricSeries(ctx context.Context, appID, env, eventName string, g domain.Granularity, start, end time.Time) ([]domain.MetricPoint, error)
 
 	// ListArchiveBatch returns events older than before for cold archival, ordered by occurred_at.

@@ -296,43 +296,94 @@ func (s *EventStore) ListIngestErrors(ctx context.Context, appID string, limit i
 	return out, nil
 }
 
-// RollupRange aggregates the events of [from, to) by hour and by day. It
-// starts at the beginning of from's bucket: a bucket is written whole, so
-// one counted in part would lose what came before from.
-func (s *EventStore) RollupRange(ctx context.Context, from, to time.Time) (int64, error) {
-	var total int64
-	for _, g := range []domain.Granularity{domain.GranularityHour, domain.GranularityDay} {
-		trunc, start := "hour", from.UTC().Truncate(time.Hour)
-		if g == domain.GranularityDay {
-			trunc, start = "day", from.UTC().Truncate(24*time.Hour)
+// rollupOverlap is how far before the last rollup's start the next one looks
+// for events, for those whose transaction was still open or whose replica's
+// clock was behind.
+const rollupOverlap = 2 * time.Minute
+
+type bucketRow struct {
+	AppID  string    `db:"app_id"`
+	Env    string    `db:"env"`
+	Name   string    `db:"name"`
+	Bucket time.Time `db:"bucket"`
+}
+
+// RollUp counts the buckets of g that events reached since the last RollUp,
+// each of them whole, and returns how many there were. Buckets are cut in
+// UTC. One that began before the archived events is left as it is, since its
+// events may be gone.
+func (s *EventStore) RollUp(ctx context.Context, g domain.Granularity, now time.Time) (int, error) {
+	unit, length := "hour", time.Hour
+	if g == domain.GranularityDay {
+		unit, length = "day", 24*time.Hour
+	}
+	job := "rollup." + unit
+	since, err := s.progress(ctx, job)
+	if err != nil {
+		return 0, err
+	}
+	buckets, err := s.db.List[bucketRow](ctx, `
+		SELECT DISTINCT app_id, env, name, date_trunc(@unit, occurred_at, 'UTC') AS bucket
+		FROM events WHERE received_at >= @since`,
+		cask.Args{"unit": unit, "since": since.Add(-rollupOverlap)})
+	if err != nil {
+		return 0, err
+	}
+	for _, b := range buckets {
+		if err := s.rollUpBucket(ctx, g, b, length); err != nil {
+			return 0, err
 		}
-		res, err := s.db.Exec(ctx, `
+	}
+	return len(buckets), s.setProgress(ctx, job, now)
+}
+
+// rollUpBucket counts one bucket. Grouping by person before counting takes a
+// hash table, where COUNT(DISTINCT) sorts every event.
+func (s *EventStore) rollUpBucket(ctx context.Context, g domain.Granularity, b bucketRow, length time.Duration) error {
+	return s.db.Tx(ctx, func(ctx context.Context) error {
+		if _, err := s.db.Exec(ctx, `SET LOCAL work_mem = '64MB'`); err != nil {
+			return err
+		}
+		_, err := s.db.Exec(ctx, `
 			INSERT INTO metric_rollups (app_id, env, event_name, granularity, bucket, event_count, unique_subjects, value_sum)
-			SELECT
-				e.app_id,
-				e.env,
-				e.name,
-				@gran,
-				date_trunc('`+trunc+`', e.occurred_at, 'UTC'),
-				COUNT(*),
-				COUNT(DISTINCT COALESCE(NULLIF(e.subject_id, ''), a.subject_id, e.anonymous_id)),
-				COALESCE(SUM(e.value), 0)
-			FROM events e
-			LEFT JOIN identity_aliases a ON a.app_id = e.app_id AND a.anonymous_id = e.anonymous_id
-			WHERE e.occurred_at >= @from AND e.occurred_at < @to
-			GROUP BY e.app_id, e.env, e.name, date_trunc('`+trunc+`', e.occurred_at, 'UTC')
+			SELECT @app, @env, @name, @gran, @from, SUM(p.events), COUNT(*), COALESCE(SUM(p.value), 0)
+			FROM (
+				SELECT COUNT(*) AS events, SUM(e.value) AS value
+				FROM events e
+				LEFT JOIN identity_aliases a ON a.app_id = e.app_id AND a.anonymous_id = e.anonymous_id
+				WHERE e.app_id = @app AND e.env = @env AND e.name = @name
+				  AND e.occurred_at >= @from AND e.occurred_at < @to
+				  AND NOT EXISTS (SELECT 1 FROM job_progress WHERE job = 'archive' AND done_to > @from)
+				GROUP BY COALESCE(NULLIF(e.subject_id, ''), a.subject_id, e.anonymous_id)
+			) p
+			HAVING COUNT(*) > 0
 			ON CONFLICT (app_id, env, event_name, granularity, bucket) DO UPDATE SET
 				event_count = EXCLUDED.event_count,
 				unique_subjects = EXCLUDED.unique_subjects,
 				value_sum = EXCLUDED.value_sum`,
-			cask.Args{"gran": string(g), "from": start, "to": to})
-		if err != nil {
-			return total, err
-		}
-		n, _ := res.RowsAffected()
-		total += n
+			cask.Args{"app": b.AppID, "env": b.Env, "name": b.Name, "gran": string(g), "from": b.Bucket, "to": b.Bucket.Add(length)})
+		return err
+	})
+}
+
+// progress returns how far job got, or the zero time before its first run.
+func (s *EventStore) progress(ctx context.Context, job string) (time.Time, error) {
+	type row struct {
+		DoneTo time.Time `db:"done_to"`
 	}
-	return total, nil
+	r, err := s.db.Get[row](ctx, `SELECT done_to FROM job_progress WHERE job = @job`, cask.Args{"job": job})
+	if errors.Is(err, cask.ErrNotFound) {
+		return time.Time{}, nil
+	}
+	return r.DoneTo, err
+}
+
+func (s *EventStore) setProgress(ctx context.Context, job string, to time.Time) error {
+	_, err := s.db.Exec(ctx, `
+		INSERT INTO job_progress (job, done_to) VALUES (@job, @to)
+		ON CONFLICT (job) DO UPDATE SET done_to = GREATEST(job_progress.done_to, EXCLUDED.done_to)`,
+		cask.Args{"job": job, "to": to})
+	return err
 }
 
 type metricRow struct {

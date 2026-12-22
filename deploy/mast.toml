@@ -57,7 +57,7 @@ retention = "24h"
 
 [rollup]
 every = "1m"
-lookback = "2h"
+day_every = "15m"
 
 [archive]
 enabled = false

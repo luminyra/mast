@@ -7,15 +7,10 @@ import (
 	domain "github.com/luminyra/mast/internal/domain/events"
 )
 
-// RollupMetrics aggregates raw events in [from, to) into hourly and daily rollup tables.
-func (s *Service) RollupMetrics(ctx context.Context, from, to time.Time) (int64, error) {
-	if to.IsZero() {
-		to = s.now()
-	}
-	if from.IsZero() {
-		from = to.Add(-2 * time.Hour)
-	}
-	return s.store.RollupRange(ctx, from, to)
+// RollUp brings the hourly or daily series up to date.
+func (s *Service) RollUp(ctx context.Context, g domain.Granularity) error {
+	_, err := s.store.RollUp(ctx, g, s.now())
+	return err
 }
 
 // QueryMetricSeries returns time-series points from pre-aggregated rollups.

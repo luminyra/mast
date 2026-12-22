@@ -23,7 +23,7 @@ func (c Config) consoleSettings(app string) console.Settings {
 			Every:     c.Archive.Every.String(),
 			HotMaxAge: c.Archive.HotMaxAge.String(),
 		},
-		Rollup: console.Rollup{Every: c.Rollup.Every.String(), Lookback: c.Rollup.Lookback.String()},
+		Rollup: console.Rollup{Every: c.Rollup.Every.String(), DayEvery: c.Rollup.DayEvery.String()},
 		Limits: console.Limits{IngestPerWindow: c.Limits.IngestPerWindow, Window: c.Limits.Window.String()},
 	}
 	if c.Archive.Dir != "" {

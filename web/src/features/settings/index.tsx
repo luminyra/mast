@@ -99,7 +99,7 @@ export function SettingsPage() {
               <Facts
                 items={[
                   { key: "limit", label: t("settings.limit"), value: d.limits.ingestPerWindow > 0 ? t("settings.limitValue", { events: d.limits.ingestPerWindow.toLocaleString(), window: goDuration(d.limits.window) }) : t("settings.noLimit") },
-                  { key: "rollup", label: t("settings.rollup"), value: t("settings.rollupValue", { every: goDuration(d.rollup.every), lookback: goDuration(d.rollup.lookback) }) },
+                  { key: "rollup", label: t("settings.rollup"), value: t("settings.rollupValue", { every: goDuration(d.rollup.every), dayEvery: goDuration(d.rollup.dayEvery) }) },
                   { key: "archive", label: t("settings.archive"), value: d.archive.enabled ? t("settings.archiveValue", { age: goDuration(d.archive.hotMaxAge) }) : <OnOff on={false} /> },
                   ...(d.archive.enabled ? [{ key: "where", label: d.archive.kind === "bucket" ? t("settings.bucket") : t("settings.directory"), value: <Mono>{d.archive.location}</Mono> }] : []),
                 ]}

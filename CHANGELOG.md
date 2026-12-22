@@ -14,10 +14,13 @@ All notable changes to mast are documented in this file.
 
 - The web console is rebuilt to match ward's, quay's and weir's. It signs in at ward instead of taking a pasted key, and covers what the API offers: editing flags as a form or JSON, reviewing and discarding the draft, comparing and rolling back releases, trying flags out, creating, running and concluding experiments with guardrails and interval charts, event trends and schemas, rejected events, instances, the audit log and the service's settings. English and Chinese, light and dark, desktop and phone.
 
+- Metric series count only the hours that events reached since the last rollup, on one replica at a time, instead of the last two hours again every minute on each. With 1.2 million events in two hours a rollup takes 0.2 s instead of 9 to 12 s. Days are brought up to date every `rollup.day_every`, 15 minutes by default, so a chart by day may lag that much. `rollup.lookback` is gone; remove it from your configuration, and `GET /v1/apps/{app_id}/settings` answers `rollup.dayEvery` in its place.
+
 ### Fixed
 
 - An environment without a release or a draft reads as empty on PostgreSQL instead of failing with 404, so the first release can be published. Set `MAST_TEST_DATABASE_URL` to run the persistence tests against a disposable database.
 - The webhook queue, event outbox and rate limit tables are created at startup. Without them each process limited ingestion on its own rather than sharing `limits.ingest_per_window`, and publishing for an app with a webhook failed.
 - `http.cors_origins` covers the management API as well as the edge endpoints, so a console on its own origin can call it, and trusts those origins to make changes. Wildcard origins can only read.
-- A day's metric bucket counts the whole day. The rollup overwrote it every minute with the events of the last `rollup.lookback` alone, and cut the oldest hour short the same way. Buckets are cut in UTC whatever the database's time zone.
+- A day's metric bucket counts the whole day, from midnight UTC. The rollup overwrote it every minute with the last two hours alone, and cut the oldest hour short the same way.
+- An event that arrives late counts in the hour and the day it occurred in. Those older than two hours never reached the metric series.
 - The console kept its draft text at an empty document, so publishing from it could remove every flag; it also showed average metrics as percentages.

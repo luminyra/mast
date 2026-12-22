@@ -18,7 +18,7 @@ import (
 
 // open returns PostgreSQL at MAST_TEST_DATABASE_URL, a database that tests
 // may write to, or skips the test.
-func open(t *testing.T) *cask.DB {
+func open(t testing.TB) *cask.DB {
 	t.Helper()
 	url := os.Getenv("MAST_TEST_DATABASE_URL")
 	if url == "" {
@@ -67,44 +67,76 @@ func TestFirstReleaseOfAnEnvironment(t *testing.T) {
 	}
 }
 
-// The rollup looks a few hours back at a time; a day's count must still
-// hold the whole day.
-func TestRollupKeepsTheWholeDay(t *testing.T) {
-	db := open(t)
-	ctx := t.Context()
-	store := persistence.NewEventStore(db)
-	app := fmt.Sprintf("test-%d", time.Now().UnixNano())
-	t.Cleanup(func() {
-		for _, table := range []string{"events", "metric_rollups"} {
-			_, _ = db.Exec(context.WithoutCancel(ctx), `DELETE FROM `+table+` WHERE app_id = @app`, cask.Args{"app": app})
+// arrived returns a signup of subject that occurred at and reached mast now.
+func arrived(app, id, subject string, at time.Time) events.Event {
+	return events.Event{EventID: id, AppID: app, Env: "prod", Name: "signup", SubjectID: subject, OccurredAt: at, ReceivedAt: time.Now().UTC()}
+}
+
+func insert(t *testing.T, store *persistence.EventStore, batch ...events.Event) {
+	t.Helper()
+	if _, _, err := store.InsertEvents(t.Context(), batch); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// rollUp brings both series up to date and returns their counts of signups
+// and of people, bucket by bucket.
+func rollUp(t *testing.T, store *persistence.EventStore, app string) (hours, days [][2]int64) {
+	t.Helper()
+	series := map[events.Granularity][][2]int64{}
+	for _, g := range []events.Granularity{events.GranularityHour, events.GranularityDay} {
+		now := time.Now().UTC()
+		if _, err := store.RollUp(t.Context(), g, now); err != nil {
+			t.Fatal(err)
 		}
-	})
-	day := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
-	var batch []events.Event
-	for i, at := range []time.Duration{time.Hour, 9*time.Hour + 5*time.Minute, 9*time.Hour + 50*time.Minute, 11 * time.Hour} {
-		batch = append(batch, events.Event{
-			EventID: fmt.Sprintf("%s-%d", app, i), AppID: app, Env: "prod", Name: "signup", SubjectID: "u",
-			OccurredAt: day.Add(at), ReceivedAt: day.Add(at),
-		})
-	}
-	if _, _, err := store.InsertEvents(ctx, batch); err != nil {
-		t.Fatal(err)
-	}
-	now := day.Add(11*time.Hour + 30*time.Minute)
-	if _, err := store.RollupRange(ctx, now.Add(-2*time.Hour), now); err != nil {
-		t.Fatal(err)
-	}
-	for g, want := range map[events.Granularity][]int64{events.GranularityDay: {4}, events.GranularityHour: {2, 1}} {
-		points, err := store.QueryMetricSeries(ctx, app, "prod", "signup", g, day, day.Add(24*time.Hour))
+		points, err := store.QueryMetricSeries(t.Context(), app, "prod", "signup", g, now.AddDate(0, 0, -20), now)
 		if err != nil {
 			t.Fatal(err)
 		}
-		var got []int64
 		for _, p := range points {
-			got = append(got, p.Count)
+			series[g] = append(series[g], [2]int64{p.Count, p.UniqueSubjects})
 		}
-		if !slices.Equal(got, want) {
-			t.Errorf("%s = %v, want %v", g, got, want)
-		}
+	}
+	return series[events.GranularityHour], series[events.GranularityDay]
+}
+
+// An event counts in the hour and the day it occurred in, however late it
+// arrives, and a day is always counted from midnight. Hours that nothing
+// reached are left alone.
+func TestRollUpFollowsArrivals(t *testing.T) {
+	db := open(t)
+	store, app := persistence.NewEventStore(db), testApp(t, db)
+	day := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -5)
+	insert(t, store,
+		arrived(app, "1", "ann", day.Add(time.Hour)),
+		arrived(app, "2", "ann", day.Add(9*time.Hour+5*time.Minute)),
+		arrived(app, "3", "bob", day.Add(9*time.Hour+50*time.Minute)),
+		arrived(app, "4", "bob", day.Add(9*time.Hour+55*time.Minute)),
+	)
+	hours, days := rollUp(t, store, app)
+	if want := [][2]int64{{1, 1}, {3, 2}}; !slices.Equal(hours, want) {
+		t.Errorf("hours = %v, want %v", hours, want)
+	}
+	if want := [][2]int64{{4, 2}}; !slices.Equal(days, want) {
+		t.Errorf("days = %v, want %v", days, want)
+	}
+
+	// The first batch arrived long ago; only what it touched since counts.
+	exec(t, db, `UPDATE events SET received_at = received_at - interval '1 hour' WHERE app_id = @app`, app)
+	exec(t, db, `UPDATE metric_rollups SET event_count = 100 WHERE app_id = @app AND granularity = 'hour'`, app)
+	insert(t, store, arrived(app, "5", "cat", day.Add(9*time.Hour)))
+	hours, days = rollUp(t, store, app)
+	if want := [][2]int64{{100, 1}, {4, 3}}; !slices.Equal(hours, want) {
+		t.Errorf("hours after a late event = %v, want the second alone counted again: %v", hours, want)
+	}
+	if want := [][2]int64{{5, 3}}; !slices.Equal(days, want) {
+		t.Errorf("days after a late event = %v, want %v", days, want)
+	}
+}
+
+func exec(t *testing.T, db *cask.DB, query, app string) {
+	t.Helper()
+	if _, err := db.Exec(t.Context(), query, cask.Args{"app": app}); err != nil {
+		t.Fatal(err)
 	}
 }

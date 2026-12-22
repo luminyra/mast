@@ -120,10 +120,11 @@ type SiloArchiveConfig struct {
 	PathStyle       bool   `toml:"path_style" env:"PATH_STYLE"`
 }
 
-// RollupConfig controls periodic hourly/daily metric pre-aggregation.
+// RollupConfig controls how often the metric series are brought up to date:
+// the hours every Every, the days, which take longer to count, every DayEvery.
 type RollupConfig struct {
 	Every    time.Duration `toml:"every" env:"EVERY" default:"1m"`
-	Lookback time.Duration `toml:"lookback" env:"LOOKBACK" default:"2h"`
+	DayEvery time.Duration `toml:"day_every" env:"DAY_EVERY" default:"15m"`
 }
 
 // LimitsConfig caps event ingest throughput per app.
@@ -173,7 +174,7 @@ func Defaults() Config {
 		},
 		Rollup: RollupConfig{
 			Every:    time.Minute,
-			Lookback: 2 * time.Hour,
+			DayEvery: 15 * time.Minute,
 		},
 		Limits: LimitsConfig{
 			IngestPerWindow: 10000,

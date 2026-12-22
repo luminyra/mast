@@ -599,7 +599,7 @@
     "limitValue": "每 {{window}} {{events}} 条",
     "noLimit": "不限制",
     "rollup": "图表数据",
-    "rollupValue": "每 {{every}} 汇总一次，回溯 {{lookback}}",
+    "rollupValue": "小时数据每 {{every}} 汇总一次，日数据每 {{dayEvery}} 汇总一次",
     "archive": "归档",
     "archiveValue": "归档超过 {{age}} 的事件",
     "bucket": "存储桶",

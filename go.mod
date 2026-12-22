@@ -28,6 +28,7 @@ require (
 	github.com/luminyra/silo v0.2.1
 	github.com/luminyra/sl v0.7.1
 	github.com/luminyra/srv v0.8.2
+	github.com/luminyra/tick v0.3.1
 	github.com/luminyra/trans v0.7.1
 	github.com/luminyra/trans/rest v0.6.1
 	github.com/luminyra/trans/rpc v0.7.1
@@ -60,7 +61,6 @@ require (
 	github.com/luminyra/mint v0.2.0 // indirect
 	github.com/luminyra/obs v0.1.3 // indirect
 	github.com/luminyra/rx v0.3.2 // indirect
-	github.com/luminyra/tick v0.3.1 // indirect
 	github.com/luminyra/trans/proto v0.3.4 // indirect
 	github.com/luminyra/ward/api v0.5.0 // indirect
 	github.com/luminyra/ward/event v0.2.0 // indirect
