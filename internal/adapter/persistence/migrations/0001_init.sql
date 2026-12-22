@@ -145,3 +145,12 @@ CREATE TABLE experiment_results (
     computed_at   TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (app_id, env, experiment_id)
 );
+
+-- The replicas that run, each with a node_id of its own, on which the IDs
+-- it makes depend. A row that ran out is of a replica that crashed.
+CREATE TABLE nodes (
+    id         BIGINT PRIMARY KEY,
+    owner      TEXT NOT NULL,
+    host       TEXT NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL
+);

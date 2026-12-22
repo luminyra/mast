@@ -4,6 +4,7 @@ package persistence_test
 
 import (
 	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -41,7 +42,11 @@ func BenchmarkIngest(b *testing.B) {
 			if err != nil {
 				b.Fatal(err)
 			}
-			gen, err := ids.New(ctx, 1, "ev_")
+			node := &ids.Node{DB: db, ID: 1, TTL: time.Hour, Logger: slog.New(slog.DiscardHandler)}
+			if err := node.Claim(ctx); err != nil {
+				b.Fatal(err)
+			}
+			gen, err := ids.New(ctx, node, "ev_")
 			if err != nil {
 				b.Fatal(err)
 			}

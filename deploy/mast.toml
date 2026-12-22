@@ -1,6 +1,8 @@
 # Reference configuration for mast.
 # Copy to deploy/mast.local.toml (or run ./deploy/dev.sh) and fill in secrets.
 
+# 0 to 1023, different on each replica: a second one with the same does not
+# start. MAST_NODE_ID sets it too.
 node_id = 1
 
 [database]

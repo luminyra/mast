@@ -18,6 +18,7 @@ import (
 	"github.com/luminyra/hail"
 	"github.com/luminyra/ioc"
 	mastv1 "github.com/luminyra/mast/api/gen/go/mast/v1"
+	"github.com/luminyra/mast/internal/adapter/ids"
 	"github.com/luminyra/mast/internal/adapter/persistence"
 	"github.com/luminyra/mast/internal/adapter/persistence/migrations"
 	appevents "github.com/luminyra/mast/internal/application/events"
@@ -103,6 +104,7 @@ func registerService(c *ioc.Container) {
 		eventsSvc := c.Need[*appevents.Service]()
 		counters := c.Need[*resil.SQLCounterStore]()
 		queue, box := c.Need[*hail.Queue](), c.Need[*outbox.Outbox]()
+		node := c.Need[*ids.Node]()
 
 		lifecycle.Add(
 			srv.Hook("migrations", func(ctx context.Context) error {
@@ -125,6 +127,9 @@ func registerService(c *ioc.Container) {
 				}
 				return nil
 			}, nil),
+			// Before all that makes IDs, and given up after it.
+			srv.Hook("node", node.Claim, node.Release),
+			srv.Worker("node-renewal", node.Run),
 			srv.Serve("webhooks", dispatcher),
 			srv.Serve("jobs", newScheduler(box, logger, jobs(cfg, db, c.Need[*appflags.Service](), eventsSvc, counters, logger))),
 		)

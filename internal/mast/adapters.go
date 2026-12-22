@@ -120,12 +120,15 @@ func registerAdapters(c *ioc.Container) {
 			logger.Warn("ingest rate limit store unavailable", slog.Any("error", err))
 		})
 	})
+	c.Provide(func(c *ioc.Container) (*ids.Node, error) {
+		return &ids.Node{DB: c.Need[*cask.DB](), ID: c.Need[Config]().NodeID, Logger: c.Need[*slog.Logger]()}, nil
+	})
 	c.Provide(func(c *ioc.Container) (eventIDGen, error) {
-		g, err := ids.New(context.Background(), c.Need[Config]().NodeID, "ev_")
+		g, err := ids.New(context.Background(), c.Need[*ids.Node](), "ev_")
 		return eventIDGen{g}, err
 	})
 	c.Provide(func(c *ioc.Container) (expIDGen, error) {
-		g, err := ids.New(context.Background(), c.Need[Config]().NodeID, "exp_")
+		g, err := ids.New(context.Background(), c.Need[*ids.Node](), "exp_")
 		return expIDGen{g}, err
 	})
 	c.Provide(func(c *ioc.Container) (*outbound.Publisher, error) {

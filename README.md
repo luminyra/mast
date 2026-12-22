@@ -29,6 +29,8 @@ go run ./cmd/mast check -config deploy/mast.toml
 make dev                           # starts PostgreSQL, NATS and mast (:8080 HTTP/edge, :9090 gRPC, :9100 internal)
 ```
 
+Each replica needs a `node_id` of its own, 0 to 1023 (`MAST_NODE_ID`), since the IDs it makes depend on it. A second replica with the same one does not start and says who has it; after a crash the `node_id` is free again within 30 seconds, for which mast waits as it starts. Where an orchestrator starts a new replica before it stops the old one, have it stop the old one first or give them different IDs.
+
 ## Go SDK example
 
 ```go
@@ -54,7 +56,8 @@ syncer := mast.NewSyncer(client, flags, mast.SyncConfig{
 
 ```sh
 make generate   # regenerate api/gen/go from api/proto/mast
-make check      # fmt-check, vet, fix, caskvet, race tests across root/event/sdk
+make check      # fmt-check, tidy, vet, fix, caskvet, race tests across root/event/sdk, integration
+make integration  # every test, against a disposable PostgreSQL and NATS in Docker
 make build      # build bin/mast
 make web        # build web/dist
 make web-check  # lint, type check, test and build the console

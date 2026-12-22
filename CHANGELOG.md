@@ -4,6 +4,22 @@ All notable changes to mast are documented in this file.
 
 ## Unreleased
 
+`0001_init.sql` changed in place. A database of the first mast needs this, with mast stopped and the database backed up:
+
+```sql
+CREATE SEQUENCE flag_draft_revisions;
+ALTER TABLE flag_drafts ADD COLUMN revision BIGINT;
+UPDATE flag_drafts SET revision = nextval('flag_draft_revisions');
+ALTER TABLE flag_drafts ALTER COLUMN revision SET NOT NULL;
+CREATE INDEX events_received_at_idx ON events USING brin (received_at) WITH (pages_per_range = 32, autosummarize = on);
+DROP INDEX ingest_errors_app_time_idx;
+CREATE INDEX ingest_errors_app_time_idx ON ingest_errors (app_id, occurred_at, id);
+CREATE INDEX ingest_errors_time_idx ON ingest_errors (occurred_at);
+CREATE TABLE job_progress (job TEXT PRIMARY KEY, done_to TIMESTAMPTZ NOT NULL);
+CREATE TABLE nodes (id BIGINT PRIMARY KEY, owner TEXT NOT NULL, host TEXT NOT NULL, expires_at TIMESTAMPTZ NOT NULL);
+UPDATE cask_migrations SET checksum = '27da951d3de65a7c2901d559d161c524b4f112e3ddcaee276643ddd88e69fa3b' WHERE version = 1;
+```
+
 ### Added
 
 - Initial mast service: multi-app feature flag & experiment control plane (`vane`), event ingestion with schema validation (`veto`) and PII redaction, experiment attribution and statistical analysis (two-proportion z-test, Welch's t-test, SRM chi-square check), PostgreSQL persistence (`cask`), audit trail (`wake`), NATS/Webhook outbound (`dove`/`hail`), S3/R2/MinIO archival (`silo`), edge HTTP endpoints (`/v1/snapshot`, `/v1/events`), Luminyra platform NATS event consumers, Go SDK (`mast/sdk`), and web console (`mast/web`).
@@ -18,6 +34,7 @@ All notable changes to mast are documented in this file.
 - **Breaking for users of the Go modules:** mast's event types are a module of their own, `github.com/luminyra/mast/event`, on dove's `envelope`; they were `github.com/luminyra/mast/api/event`. The events themselves are the same. Errors on a body that is not an event match `event.ErrMalformed`.
 - **Breaking for users of `mast/sdk`:** `Webhook{...}.Handler()` returns the `http.Handler` of an app's webhook URL, in place of `VerifyAndDispatch`, and takes `whsec_` secrets as text; `WebhookHandlers` is `Events`. It answers 401 to what mast did not sign, 413 to a body over 1 MiB, 500 when a function fails, for mast to send the event again, and 204 to an event that does not decode, which is logged: no retry would help it.
 - **Breaking for users of `mast/sdk`:** `Dial` takes dial options as arguments, and the new `Connect` the options of `trans/rpc`, such as a TLS configuration, a discoverer or tracing; `ClientConfig.TLS`, `ClientConfig.DialOpts` and `NewClient` are gone. `ClientConfig` can be filled by conf, and its `Key` is required.
+- A replica takes its `node_id` in the database and does not start while another holds it: "node_id 1 is in use by the replica on host ...". The IDs of events and experiments are only unique when no two replicas have the same. A replica that stops gives it back; that of one that crashed is free after 30 seconds, for which mast waits as it starts. A replica that cannot reach the database for that long makes no IDs until it can, and stops if another took its `node_id`. **Give each replica its own before you upgrade**, and stop the old one first where a rolling update would start a second with the same `node_id`.
 - The consumers of platform streams stop within `lifecycle.shutdown_timeout`, shared with the rest of mast, instead of 10 seconds each. dove logs their failures and retries, with the attributes `source` and `id`; the lines "platform consumer stopped; retrying" and "platform event ingest failed" are gone.
 - Reactions of lark, `message.reaction_added` and `message.reaction_removed`, are not taken.
 - The web console is rebuilt to match ward's, quay's and weir's. It signs in at ward instead of taking a pasted key, and covers what the API offers: editing flags as a form or JSON, reviewing and discarding the draft, comparing and rolling back releases, trying flags out, creating, running and concluding experiments with guardrails and interval charts, event trends and schemas, rejected events, instances, the audit log and the service's settings. English and Chinese, light and dark, desktop and phone.
