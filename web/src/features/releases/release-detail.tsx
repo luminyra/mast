@@ -1,0 +1,167 @@
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useQuery } from "@tanstack/react-query";
+import { useNavigate, useParams } from "@tanstack/react-router";
+import { History } from "lucide-react";
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { useTranslation } from "react-i18next";
+import { z } from "zod";
+
+import { Actor } from "@/components/actor";
+import { ChangeBadge } from "@/components/badges";
+import { CopyButton } from "@/components/copy-button";
+import { CodeBlock, DiffView } from "@/components/diff-view";
+import { ErrorAlert } from "@/components/error-alert";
+import { Facts } from "@/components/facts";
+import { TextField } from "@/components/fields";
+import { FormDialog } from "@/components/form-dialog";
+import { PageHeader } from "@/components/page-header";
+import { Section } from "@/components/section";
+import { Segmented } from "@/components/segmented";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { When } from "@/components/when";
+import { useSession } from "@/context/session";
+import { NotFound } from "@/features/errors/not-found";
+import { api, ApiError, envPath, type Release } from "@/lib/api";
+import { changes, type Doc, docText, flagText, parseDoc } from "@/lib/doc";
+import { shortSHA } from "@/lib/format";
+import { releaseQuery, workspaceQuery } from "@/lib/queries";
+import { useScope } from "@/lib/scope";
+
+const empty: Doc = { flags: {} };
+
+// ReleaseDetail is one release: what it changed against the one before
+// it, or differs in from the one that is live, and its document.
+export function ReleaseDetail() {
+  const { t } = useTranslation();
+  const scope = useScope();
+  const { version = "" } = useParams({ strict: false });
+  const number = /^[1-9]\d*$/.test(version) ? Number(version) : 0;
+  const { can } = useSession();
+  const active = useQuery(workspaceQuery(scope)).data?.active.version ?? 0;
+  const [against, setAgainst] = useState<"previous" | "active">("previous");
+  const base = against === "active" ? active : number - 1;
+  const release = useQuery({ ...releaseQuery(scope, number), enabled: number > 0 });
+  const other = useQuery({ ...releaseQuery(scope, base), enabled: base > 0 });
+  if (number === 0 || (release.error instanceof ApiError && release.error.status === 404)) return <NotFound />;
+  if (release.isPending) return <Skeleton className="h-96 w-full rounded-2xl" />;
+  if (release.isError) return <ErrorAlert error={release.error} />;
+  const r = release.data;
+  const doc = parseDoc(r.documentJson);
+  const from = base > 0 ? parseDoc(other.data?.documentJson) : empty;
+  const changed = Object.entries(changes(from, doc));
+  const old = active > number;
+  return (
+    <>
+      <PageHeader
+        title={t("releases.title", { version: number })}
+        description={r.comment || undefined}
+        badges={number === active && <Badge variant="success">{t("releases.active")}</Badge>}
+        actions={old && can("publisher") && <Rollback version={number} active={active} />}
+      />
+      <div className="flex flex-col gap-6">
+        <Section title={t("releases.about")}>
+          <Facts
+            items={[
+              { key: "by", label: t("releases.by"), value: <Actor id={r.publishedBy} /> },
+              { key: "at", label: t("releases.at"), value: <When value={r.publishedAt ?? undefined} /> },
+              { key: "flags", label: t("nav.pages.flags"), value: <span className="tabular-nums">{Object.keys(doc.flags).length}</span> },
+              {
+                key: "sha",
+                label: "SHA-256",
+                value: (
+                  <span className="flex items-center justify-end gap-1">
+                    <code className="font-mono text-xs">{shortSHA(r.sha256)}</code>
+                    <CopyButton compact value={r.sha256} />
+                  </span>
+                ),
+              },
+            ]}
+          />
+        </Section>
+        <Tabs defaultValue="changes">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
+            <TabsList>
+              <TabsTrigger value="changes">{t("draft.changes")}</TabsTrigger>
+              <TabsTrigger value="document">{t("draft.document")}</TabsTrigger>
+            </TabsList>
+            {old && (
+              <Segmented
+                label={t("releases.compare")}
+                value={against}
+                onChange={setAgainst}
+                items={[
+                  { value: "previous", label: t("releases.previous") },
+                  { value: "active", label: t("releases.againstActive", { version: active }) },
+                ]}
+              />
+            )}
+          </div>
+          <TabsContent value="changes" className="flex flex-col gap-6">
+            <ErrorAlert error={other.error} />
+            {base > 0 && other.isPending ? (
+              <Skeleton className="h-60 w-full rounded-2xl" />
+            ) : changed.length === 0 ? (
+              <Section title={t("draft.changes")}>
+                <p className="text-sm text-muted-foreground">{t("diff.none")}</p>
+              </Section>
+            ) : (
+              changed.map(([key, change]) => (
+                <Section key={key} flush title={<span className="font-mono text-[15px] break-all">{key}</span>} action={<ChangeBadge change={change} />}>
+                  <DiffView from={flagText(from.flags[key])} to={flagText(doc.flags[key])} labels={[base > 0 ? `v${base}` : "∅", `v${number}`]} />
+                </Section>
+              ))
+            )}
+          </TabsContent>
+          <TabsContent value="document">
+            <Section flush title={t("draft.document")} action={<CopyButton value={docText(doc)} />}>
+              <div className="pb-5 pl-3">
+                <CodeBlock text={docText(doc)} label={t("draft.document")} />
+              </div>
+            </Section>
+          </TabsContent>
+        </Tabs>
+      </div>
+    </>
+  );
+}
+
+const schema = z.object({ comment: z.string().trim().max(500) });
+
+// Rollback publishes an old release's document again, as a new release.
+function Rollback({ version, active }: { version: number; active: number }) {
+  const { t } = useTranslation();
+  const scope = useScope();
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const form = useForm({ resolver: zodResolver(schema), defaultValues: { comment: "" } });
+  return (
+    <FormDialog
+      form={form}
+      trigger={
+        <Button variant="outline">
+          <History data-icon="inline-start" />
+          {t("releases.rollback")}
+        </Button>
+      }
+      open={open}
+      onOpenChange={(next) => {
+        form.reset();
+        setOpen(next);
+      }}
+      title={t("releases.rollbackTitle", { version, env: scope.env })}
+      description={t("releases.rollbackHint", { version, active, next: active + 1 })}
+      submitLabel={t("releases.rollback")}
+      done={t("releases.rolledBack")}
+      onSubmit={async ({ comment }) => {
+        const r = await api.post<Release>(envPath(scope, "/releases:rollback"), { targetVersion: String(version), comment });
+        void navigate({ to: scope.to(`releases/${r.version}`) });
+      }}
+    >
+      <TextField control={form.control} name="comment" label={t("releases.comment")} placeholder={t("releases.rollbackPlaceholder")} description={t("releases.commentNote")} />
+    </FormDialog>
+  );
+}
