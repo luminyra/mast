@@ -23,7 +23,7 @@ export function ErrorAlert({ error, className, onReload }: { error?: Error | str
             type="button"
             variant="outline"
             size="sm"
-            className="mt-2"
+            className="mt-2 flex w-fit"
             onClick={() => {
               void queries.invalidateQueries();
               onReload?.();
