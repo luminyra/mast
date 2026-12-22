@@ -8,9 +8,11 @@ import (
 	"log/slog"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	mastv1 "github.com/luminyra/mast/api/gen/go/mast/v1"
 	"github.com/luminyra/vane"
@@ -92,8 +94,9 @@ type queued struct {
 
 // NewReporter creates an asynchronous batched Reporter.
 func NewReporter(client *Client, cfg ReporterConfig) *Reporter {
-	cfg.Env = cmp.Or(cfg.Env, "prod")
-	cfg.Source = cmp.Or(cfg.Source, "sdk")
+	cfg.AppID = text(cfg.AppID)
+	cfg.Env = text(cmp.Or(cfg.Env, "prod"))
+	cfg.Source = text(cmp.Or(cfg.Source, "sdk"))
 	cfg.Logger = cmp.Or(cfg.Logger, slog.Default())
 	if cfg.BatchSize <= 0 {
 		cfg.BatchSize = 100
@@ -115,6 +118,15 @@ func NewReporter(client *Client, cfg ReporterConfig) *Reporter {
 		flushCh:   make(chan struct{}, 1),
 		exposures: exposures{interval: cfg.ExposureInterval},
 	}
+}
+
+// text returns s as gRPC can send it: a string that is not UTF-8 fails the
+// whole request it is in.
+func text(s string) string {
+	if utf8.ValidString(s) {
+		return s
+	}
+	return strings.ToValidUTF8(s, "\uFFFD")
 }
 
 // Dropped returns how many events were lost: those that found the buffer
@@ -169,12 +181,12 @@ func (r *Reporter) enqueue(ev TrackEvent) bool {
 		ev.OccurredAt = time.Now().UTC()
 	}
 	in := &mastv1.EventInput{
-		EventId:     ev.EventID,
-		Name:        ev.Name,
+		EventId:     text(ev.EventID),
+		Name:        text(ev.Name),
 		Env:         r.cfg.Env,
-		SubjectId:   ev.SubjectID,
-		AnonymousId: ev.AnonymousID,
-		OrgId:       ev.OrgID,
+		SubjectId:   text(ev.SubjectID),
+		AnonymousId: text(ev.AnonymousID),
+		OrgId:       text(ev.OrgID),
 		Source:      r.cfg.Source,
 		OccurredAt:  timestamppb.New(ev.OccurredAt),
 	}
@@ -185,7 +197,7 @@ func (r *Reporter) enqueue(ev TrackEvent) bool {
 			r.dropped.Add(1)
 			return false
 		}
-		in.PropertiesJson = string(b)
+		in.PropertiesJson = text(string(b))
 	}
 	if ev.Value != nil {
 		in.Value, in.HasValue = *ev.Value, true
@@ -216,42 +228,65 @@ func (r *Reporter) enqueue(ev TrackEvent) bool {
 func (r *Reporter) Alias(ctx context.Context, anonymousID, subjectID string) error {
 	_, err := r.client.Events.AliasIdentity(ctx, &mastv1.AliasIdentityRequest{
 		AppId:       r.cfg.AppID,
-		AnonymousId: anonymousID,
-		SubjectId:   subjectID,
+		AnonymousId: text(anonymousID),
+		SubjectId:   text(subjectID),
 	})
 	return err
 }
 
 // Flush sends all buffered events now. Those it could not send stay, to be
-// sent again under the same IDs.
+// sent again under the same IDs. One that can never be sent, or that mast
+// refuses for good, is dropped.
 func (r *Reporter) Flush(ctx context.Context) error {
 	r.flushing.Lock()
 	defer r.flushing.Unlock()
+	limit := r.cfg.BatchSize
 	for {
-		batch := r.next()
+		batch := r.next(limit)
 		if len(batch) == 0 {
 			return nil
 		}
 		err := r.send(ctx, batch)
 		switch {
-		case status.Code(err) == codes.InvalidArgument:
-			// It would be refused again.
-			r.dropped.Add(uint64(len(batch)))
-			r.cfg.Logger.ErrorContext(ctx, "mast refused events; they are dropped", slog.Int("events", len(batch)), slog.Any("error", err))
-		case err != nil:
+		case err == nil:
+			limit = min(2*limit, r.cfg.BatchSize)
+		case !permanent(err, batch):
 			return err
+		case len(batch) > 1:
+			// One event fails all of them: halve the batch until it is alone.
+			limit = len(batch) / 2
+			continue
+		default:
+			r.dropped.Add(1)
+			r.cfg.Logger.ErrorContext(ctx, "mast event cannot be sent; it is dropped",
+				slog.String("name", batch[0].GetName()), slog.String("event_id", batch[0].GetEventId()), slog.Any("error", err))
 		}
 		r.sent(len(batch))
 	}
 }
 
-// next returns the oldest events, as many as go in a batch.
-func (r *Reporter) next() []*mastv1.EventInput {
+// permanent reports whether batch would fail with err again: mast refused
+// it, or it cannot leave this process. The latter has the code of mast's own
+// internal errors, which pass.
+func permanent(err error, batch []*mastv1.EventInput) bool {
+	switch status.Code(err) {
+	case codes.InvalidArgument:
+		return true
+	case codes.Internal:
+		_, err := proto.Marshal(&mastv1.IngestEventsRequest{Events: batch})
+		return err != nil
+	default:
+		return false
+	}
+}
+
+// next returns the oldest events, as many as go in a batch and at most limit.
+func (r *Reporter) next(limit int) []*mastv1.EventInput {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var batch []*mastv1.EventInput
 	size := 0
-	for _, q := range r.buf[:min(len(r.buf), r.cfg.BatchSize)] {
+	for _, q := range r.buf[:min(len(r.buf), limit)] {
 		if size += q.size; size > maxBatchBytes {
 			break
 		}

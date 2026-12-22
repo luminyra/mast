@@ -2,6 +2,7 @@ package mast_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"math"
@@ -34,11 +35,15 @@ type ingester struct {
 	mu     sync.Mutex
 	calls  [][]*mastv1.EventInput
 	answer func(call int) error
+	refuse string // the name of events that fail their batch for good
 }
 
 func (i *ingester) IngestEvents(_ context.Context, r *mastv1.IngestEventsRequest, _ ...grpc.CallOption) (*mastv1.IngestEventsResponse, error) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
+	if i.refuse != "" && slices.ContainsFunc(r.GetEvents(), func(e *mastv1.EventInput) bool { return e.GetName() == i.refuse }) {
+		return nil, status.Error(codes.InvalidArgument, "no")
+	}
 	i.calls = append(i.calls, r.GetEvents())
 	if i.answer != nil {
 		if err := i.answer(len(i.calls)); err != nil {
@@ -88,24 +93,105 @@ func TestReporterSendsAgainUnderTheSameID(t *testing.T) {
 	}
 }
 
-// Events that mast will never take do not hold up those behind them.
+// An event that mast will never take is dropped alone: neither those sent
+// with it nor those behind it are lost or held up.
 func TestReporterDropsWhatIsRefused(t *testing.T) {
-	i := &ingester{answer: func(call int) error {
-		if call == 1 {
-			return status.Error(codes.InvalidArgument, "no")
+	for _, bad := range [][]int{{0}, {73}, {249}, {10, 11, 12, 200}} {
+		i := &ingester{refuse: "bad"}
+		r := reporter(i, mast.ReporterConfig{Logger: slog.New(slog.DiscardHandler)})
+		var want, got []string
+		for n := range 250 {
+			ev := mast.TrackEvent{Name: "viewed", EventID: fmt.Sprint(n)}
+			if slices.Contains(bad, n) {
+				ev.Name = "bad"
+			} else {
+				want = append(want, ev.EventID)
+			}
+			r.Track(ev)
 		}
-		return nil
-	}}
-	r := reporter(i, mast.ReporterConfig{BatchSize: 2})
-	for n := range 3 {
-		r.Track(mast.TrackEvent{Name: "viewed", EventID: fmt.Sprint(n)})
+		if err := r.Flush(t.Context()); err != nil || r.Dropped() != uint64(len(bad)) {
+			t.Errorf("%v refused: Flush = %v, %d dropped", bad, err, r.Dropped())
+		}
+		for c := range i.calls {
+			got = append(got, i.ids(c)...)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%v refused: mast has %d events, want the other %d once each, in order", bad, len(got), len(want))
+		}
 	}
-	if err := r.Flush(t.Context()); err != nil || len(i.calls) != 2 || r.Dropped() != 2 {
-		t.Errorf("Flush = %v, %d calls, %d dropped", err, len(i.calls), r.Dropped())
-	}
+
+	r := reporter(&ingester{}, mast.ReporterConfig{})
 	r.Track(mast.TrackEvent{Name: "viewed", Properties: map[string]any{"blob": strings.Repeat("x", 2<<20)}})
-	if r.Dropped() != 3 {
-		t.Errorf("%d dropped, want the oversized event too", r.Dropped())
+	if r.Dropped() != 1 {
+		t.Errorf("%d dropped, want the oversized event", r.Dropped())
+	}
+}
+
+// eventServer is an EventServiceServer that keeps what reaches it.
+type eventServer struct {
+	mastv1.UnimplementedEventServiceServer
+	got     []*mastv1.EventInput
+	aliases []*mastv1.AliasIdentityRequest
+}
+
+func (s *eventServer) IngestEvents(_ context.Context, r *mastv1.IngestEventsRequest) (*mastv1.IngestEventsResponse, error) {
+	s.got = append(s.got, r.GetEvents()...)
+	return &mastv1.IngestEventsResponse{}, nil
+}
+
+func (s *eventServer) AliasIdentity(_ context.Context, r *mastv1.AliasIdentityRequest) (*mastv1.AliasIdentityResponse, error) {
+	s.aliases = append(s.aliases, r)
+	return &mastv1.AliasIdentityResponse{}, nil
+}
+
+// gRPC sends no string that is not UTF-8, and no other event of its batch
+// either. Whatever a caller passes on arrives, with U+FFFD for what is not.
+func TestReporterSendsTextThatIsNotUTF8(t *testing.T) {
+	lis, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, gs := &eventServer{}, grpc.NewServer()
+	mastv1.RegisterEventServiceServer(gs, srv)
+	go func() { _ = gs.Serve(lis) }()
+	defer gs.Stop()
+	client, err := mast.Dial(mast.ClientConfig{Address: lis.Addr().String(), Key: "mk_test", Insecure: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = client.Close() }()
+
+	const bad, want = "a\xffb", "a\uFFFDb"
+	r := mast.NewReporter(client, mast.ReporterConfig{AppID: bad, Env: bad, Source: bad})
+	r.Track(mast.TrackEvent{
+		EventID: bad, Name: bad, SubjectID: bad, AnonymousID: bad, OrgID: bad,
+		Properties: map[string]any{bad: bad, "raw": json.RawMessage(`"` + bad + `"`)},
+	})
+	r.Observe(vane.NewContext(t.Context(), vane.Context{Subject: bad, Org: bad}), vane.Evaluation{Key: bad, Variant: bad, Rule: bad})
+	r.Track(mast.TrackEvent{Name: "viewed", SubjectID: "u1"})
+	if err := r.Flush(t.Context()); err != nil || r.Dropped() != 0 || len(srv.got) != 3 {
+		t.Fatalf("Flush = %v, %d arrived, %d dropped; want all 3", err, len(srv.got), r.Dropped())
+	}
+	e := srv.got[0]
+	for _, s := range []string{e.GetEventId(), e.GetName(), e.GetSubjectId(), e.GetAnonymousId(), e.GetOrgId(), e.GetEnv(), e.GetSource()} {
+		if s != want {
+			t.Errorf("sent %q in %v, want %q", s, e, want)
+		}
+	}
+	props := func(e *mastv1.EventInput) (m map[string]any) {
+		if err := json.Unmarshal([]byte(e.GetPropertiesJson()), &m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	if p := props(e); p[want] != want || p["raw"] != want {
+		t.Errorf("properties = %q", p)
+	}
+	if e := srv.got[1]; e.GetSubjectId() != want || e.GetOrgId() != want || props(e)["flag"] != want || props(e)["variant"] != want || props(e)["rule"] != want {
+		t.Errorf("exposure = %v", e)
+	}
+	if err := r.Alias(t.Context(), bad, bad); err != nil || len(srv.aliases) != 1 || srv.aliases[0].GetSubjectId() != want {
+		t.Errorf("Alias = %v, %v", err, srv.aliases)
 	}
 }
 
