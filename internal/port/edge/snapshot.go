@@ -4,12 +4,16 @@
 package edge
 
 import (
+	"cmp"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
 
 	appflags "github.com/luminyra/mast/internal/application/flags"
+	"github.com/luminyra/mast/internal/port/rpc"
+	"github.com/luminyra/trans"
 	"github.com/luminyra/vane"
 	wardsdk "github.com/luminyra/ward/sdk"
 )
@@ -20,6 +24,7 @@ type Handler struct {
 	Verifier       *wardsdk.Verifier
 	AllowedApps    []string
 	AllowedOrigins []string
+	Logger         *slog.Logger
 }
 
 // Snapshot serves GET /v1/edge/apps/{app_id}/envs/{env}/snapshot with ETag caching.
@@ -35,14 +40,14 @@ func (h *Handler) Snapshot(w http.ResponseWriter, r *http.Request) {
 		env = "prod"
 	}
 	if len(h.AllowedApps) > 0 && !slices.Contains(h.AllowedApps, appID) {
-		http.Error(w, `{"error":"unknown app"}`, http.StatusNotFound)
+		writeError(w, http.StatusNotFound, "unknown app")
 		return
 	}
 
 	caller := h.extractCaller(r, appID)
 	res, err := h.Flags.Snapshot(r.Context(), appID, env, caller)
 	if err != nil {
-		http.Error(w, `{"error":"snapshot unavailable"}`, http.StatusBadRequest)
+		h.fail(w, r, err)
 		return
 	}
 	w.Header().Set("ETag", res.ETag)
@@ -57,11 +62,26 @@ func (h *Handler) Snapshot(w http.ResponseWriter, r *http.Request) {
 		"flags":           res.Flags,
 	})
 	if err != nil {
-		http.Error(w, `{"error":"encode failed"}`, http.StatusInternalServerError)
+		writeError(w, http.StatusInternalServerError, "encode failed")
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(body)
+}
+
+// fail answers with the status that err stands for: 429 over the rate limit,
+// 400 for a request that will never do, and 5xx, which is logged, when it is
+// mast that failed.
+func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
+	p := trans.Public(rpc.ToPublic(err))
+	if p.Status >= http.StatusInternalServerError {
+		cmp.Or(h.Logger, slog.Default()).ErrorContext(r.Context(), "edge request failed", slog.String("path", r.URL.Path), slog.Any("error", err))
+	}
+	writeError(w, p.Status, p.Message)
+}
+
+func writeError(w http.ResponseWriter, status int, message string) {
+	_ = trans.WriteJSON(w, status, map[string]string{"error": message})
 }
 
 func (h *Handler) extractCaller(r *http.Request, appID string) vane.Context {

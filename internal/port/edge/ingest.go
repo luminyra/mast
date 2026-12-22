@@ -43,16 +43,14 @@ type edgeEventInput struct {
 // Ingest decodes JSON (or gzip-compressed JSON / sendBeacon text/plain) and
 // forwards the batch to application/events.Service.
 func (ig *Ingester) Ingest(w http.ResponseWriter, r *http.Request) {
-	if ig.Base != nil {
-		ig.Base.writeCORS(w, r)
-	}
+	ig.Base.writeCORS(w, r)
 	if r.Method == http.MethodOptions {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	appID := r.PathValue("app_id")
-	if ig.Base != nil && len(ig.Base.AllowedApps) > 0 && !slices.Contains(ig.Base.AllowedApps, appID) {
-		http.Error(w, `{"error":"unknown app"}`, http.StatusNotFound)
+	if len(ig.Base.AllowedApps) > 0 && !slices.Contains(ig.Base.AllowedApps, appID) {
+		writeError(w, http.StatusNotFound, "unknown app")
 		return
 	}
 
@@ -60,7 +58,7 @@ func (ig *Ingester) Ingest(w http.ResponseWriter, r *http.Request) {
 	if isGzip(r) {
 		gz, err := gzip.NewReader(reader)
 		if err != nil {
-			http.Error(w, `{"error":"invalid gzip body"}`, http.StatusBadRequest)
+			writeError(w, http.StatusBadRequest, "invalid gzip body")
 			return
 		}
 		defer func() { _ = gz.Close() }()
@@ -69,12 +67,12 @@ func (ig *Ingester) Ingest(w http.ResponseWriter, r *http.Request) {
 
 	var req edgeBatchRequest
 	if err := json.NewDecoder(reader).Decode(&req); err != nil {
-		http.Error(w, `{"error":"invalid json body"}`, http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, "invalid json body")
 		return
 	}
 
 	var authSubject, authOrg string
-	if ig.Base != nil && ig.Base.Verifier != nil {
+	if ig.Base.Verifier != nil {
 		if auth := r.Header.Get("Authorization"); auth != "" {
 			if ctx, err := ig.Base.Verifier.Authenticate(r.Context(), auth); err == nil {
 				if id, ok := wardsdk.FromContext(ctx); ok && (id.AppID == "" || id.AppID == appID) {
@@ -122,7 +120,7 @@ func (ig *Ingester) Ingest(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := ig.Events.IngestBatch(r.Context(), appID, batch, sentAt)
 	if err != nil {
-		http.Error(w, `{"error":"ingest failed"}`, http.StatusBadRequest)
+		ig.Base.fail(w, r, err)
 		return
 	}
 	body, err := json.Marshal(map[string]any{
@@ -132,7 +130,7 @@ func (ig *Ingester) Ingest(w http.ResponseWriter, r *http.Request) {
 		"errors":       res.Errors,
 	})
 	if err != nil {
-		http.Error(w, `{"error":"encode failed"}`, http.StatusInternalServerError)
+		writeError(w, http.StatusInternalServerError, "encode failed")
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

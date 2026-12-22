@@ -192,6 +192,7 @@ func newServer(c *ioc.Container, lifecycle *srv.App) (*rest.Server, error) {
 		Verifier:       verifier,
 		AllowedApps:    cfg.AppIDs(),
 		AllowedOrigins: cfg.HTTP.CORSOrigins,
+		Logger:         logger,
 	}
 	edgeIngester := &edge.Ingester{
 		Events: c.Need[*appevents.Service](),
