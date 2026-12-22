@@ -124,6 +124,9 @@ message Draft {
   int64 base_version = 4;
   string updated_by = 5;
   google.protobuf.Timestamp updated_at = 6;
+  // Changes with every save; 0 when no draft is saved and this is the latest
+  // release instead.
+  int64 revision = 7;
 }
 
 message Release {
@@ -166,12 +169,19 @@ message PutDraftRequest {
   string app_id = 1;
   string env = 2;
   string document_json = 3;
+  // The latest release the document was made from, 0 before the first. A
+  // newer one is a conflict.
   int64 expected_base_version = 4;
+  // The revision of the draft it replaces, 0 for none. Any other draft is a
+  // conflict.
+  int64 expected_revision = 5;
 }
 
 message DiscardDraftRequest {
   string app_id = 1;
   string env = 2;
+  // Optional: discard only the draft at this revision.
+  int64 expected_revision = 3;
 }
 
 message DiscardDraftResponse {
@@ -192,8 +202,15 @@ message PublishReleaseRequest {
   string app_id = 1;
   string env = 2;
   string comment = 3;
-  // Optional: publish a document directly without editing the draft first.
+  // Optional: publish this document rather than the saved draft.
   string document_json = 4;
+  // The latest release, which this one replaces; 0 before the first. A newer
+  // one is a conflict.
+  int64 expected_base_version = 5;
+  // The revision of the saved draft this release settles, which is deleted;
+  // any other draft is a conflict. With a document_json it may be 0, which
+  // leaves a saved draft alone.
+  int64 expected_draft_revision = 6;
 }
 
 message RollbackReleaseRequest {

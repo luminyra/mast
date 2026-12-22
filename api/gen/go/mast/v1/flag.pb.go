@@ -81,10 +81,13 @@ type Draft struct {
 	AppId string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
 	Env   string                 `protobuf:"bytes,2,opt,name=env,proto3" json:"env,omitempty"`
 	// JSON-encoded vane.Document.
-	DocumentJson  string                 `protobuf:"bytes,3,opt,name=document_json,json=documentJson,proto3" json:"document_json,omitempty"`
-	BaseVersion   int64                  `protobuf:"varint,4,opt,name=base_version,json=baseVersion,proto3" json:"base_version,omitempty"`
-	UpdatedBy     string                 `protobuf:"bytes,5,opt,name=updated_by,json=updatedBy,proto3" json:"updated_by,omitempty"`
-	UpdatedAt     *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	DocumentJson string                 `protobuf:"bytes,3,opt,name=document_json,json=documentJson,proto3" json:"document_json,omitempty"`
+	BaseVersion  int64                  `protobuf:"varint,4,opt,name=base_version,json=baseVersion,proto3" json:"base_version,omitempty"`
+	UpdatedBy    string                 `protobuf:"bytes,5,opt,name=updated_by,json=updatedBy,proto3" json:"updated_by,omitempty"`
+	UpdatedAt    *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	// Changes with every save; 0 when no draft is saved and this is the latest
+	// release instead.
+	Revision      int64 `protobuf:"varint,7,opt,name=revision,proto3" json:"revision,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -159,6 +162,13 @@ func (x *Draft) GetUpdatedAt() *timestamppb.Timestamp {
 		return x.UpdatedAt
 	}
 	return nil
+}
+
+func (x *Draft) GetRevision() int64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
 }
 
 type Release struct {
@@ -491,13 +501,18 @@ func (x *GetDraftRequest) GetEnv() string {
 }
 
 type PutDraftRequest struct {
-	state               protoimpl.MessageState `protogen:"open.v1"`
-	AppId               string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
-	Env                 string                 `protobuf:"bytes,2,opt,name=env,proto3" json:"env,omitempty"`
-	DocumentJson        string                 `protobuf:"bytes,3,opt,name=document_json,json=documentJson,proto3" json:"document_json,omitempty"`
-	ExpectedBaseVersion int64                  `protobuf:"varint,4,opt,name=expected_base_version,json=expectedBaseVersion,proto3" json:"expected_base_version,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	AppId        string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	Env          string                 `protobuf:"bytes,2,opt,name=env,proto3" json:"env,omitempty"`
+	DocumentJson string                 `protobuf:"bytes,3,opt,name=document_json,json=documentJson,proto3" json:"document_json,omitempty"`
+	// The latest release the document was made from, 0 before the first. A
+	// newer one is a conflict.
+	ExpectedBaseVersion int64 `protobuf:"varint,4,opt,name=expected_base_version,json=expectedBaseVersion,proto3" json:"expected_base_version,omitempty"`
+	// The revision of the draft it replaces, 0 for none. Any other draft is a
+	// conflict.
+	ExpectedRevision int64 `protobuf:"varint,5,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *PutDraftRequest) Reset() {
@@ -558,12 +573,21 @@ func (x *PutDraftRequest) GetExpectedBaseVersion() int64 {
 	return 0
 }
 
+func (x *PutDraftRequest) GetExpectedRevision() int64 {
+	if x != nil {
+		return x.ExpectedRevision
+	}
+	return 0
+}
+
 type DiscardDraftRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	AppId         string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
-	Env           string                 `protobuf:"bytes,2,opt,name=env,proto3" json:"env,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	AppId string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	Env   string                 `protobuf:"bytes,2,opt,name=env,proto3" json:"env,omitempty"`
+	// Optional: discard only the draft at this revision.
+	ExpectedRevision int64 `protobuf:"varint,3,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *DiscardDraftRequest) Reset() {
@@ -608,6 +632,13 @@ func (x *DiscardDraftRequest) GetEnv() string {
 		return x.Env
 	}
 	return ""
+}
+
+func (x *DiscardDraftRequest) GetExpectedRevision() int64 {
+	if x != nil {
+		return x.ExpectedRevision
+	}
+	return 0
 }
 
 type DiscardDraftResponse struct {
@@ -763,10 +794,17 @@ type PublishReleaseRequest struct {
 	AppId   string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
 	Env     string                 `protobuf:"bytes,2,opt,name=env,proto3" json:"env,omitempty"`
 	Comment string                 `protobuf:"bytes,3,opt,name=comment,proto3" json:"comment,omitempty"`
-	// Optional: publish a document directly without editing the draft first.
-	DocumentJson  string `protobuf:"bytes,4,opt,name=document_json,json=documentJson,proto3" json:"document_json,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// Optional: publish this document rather than the saved draft.
+	DocumentJson string `protobuf:"bytes,4,opt,name=document_json,json=documentJson,proto3" json:"document_json,omitempty"`
+	// The latest release, which this one replaces; 0 before the first. A newer
+	// one is a conflict.
+	ExpectedBaseVersion int64 `protobuf:"varint,5,opt,name=expected_base_version,json=expectedBaseVersion,proto3" json:"expected_base_version,omitempty"`
+	// The revision of the saved draft this release settles, which is deleted;
+	// any other draft is a conflict. With a document_json it may be 0, which
+	// leaves a saved draft alone.
+	ExpectedDraftRevision int64 `protobuf:"varint,6,opt,name=expected_draft_revision,json=expectedDraftRevision,proto3" json:"expected_draft_revision,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *PublishReleaseRequest) Reset() {
@@ -825,6 +863,20 @@ func (x *PublishReleaseRequest) GetDocumentJson() string {
 		return x.DocumentJson
 	}
 	return ""
+}
+
+func (x *PublishReleaseRequest) GetExpectedBaseVersion() int64 {
+	if x != nil {
+		return x.ExpectedBaseVersion
+	}
+	return 0
+}
+
+func (x *PublishReleaseRequest) GetExpectedDraftRevision() int64 {
+	if x != nil {
+		return x.ExpectedDraftRevision
+	}
+	return 0
 }
 
 type RollbackReleaseRequest struct {
@@ -1926,7 +1978,7 @@ var File_mast_v1_flag_proto protoreflect.FileDescriptor
 
 const file_mast_v1_flag_proto_rawDesc = "" +
 	"\n" +
-	"\x12mast/v1/flag.proto\x12\amast.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14mast/v1/common.proto\x1a\x15trans/v1/access.proto\"\xd2\x01\n" +
+	"\x12mast/v1/flag.proto\x12\amast.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14mast/v1/common.proto\x1a\x15trans/v1/access.proto\"\xee\x01\n" +
 	"\x05Draft\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x10\n" +
 	"\x03env\x18\x02 \x01(\tR\x03env\x12#\n" +
@@ -1935,7 +1987,8 @@ const file_mast_v1_flag_proto_rawDesc = "" +
 	"\n" +
 	"updated_by\x18\x05 \x01(\tR\tupdatedBy\x129\n" +
 	"\n" +
-	"updated_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"\x85\x02\n" +
+	"updated_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12\x1a\n" +
+	"\brevision\x18\a \x01(\x03R\brevision\"\x85\x02\n" +
 	"\aRelease\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x10\n" +
 	"\x03env\x18\x02 \x01(\tR\x03env\x12\x18\n" +
@@ -1966,15 +2019,17 @@ const file_mast_v1_flag_proto_rawDesc = "" +
 	"lastSeenAt\":\n" +
 	"\x0fGetDraftRequest\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x10\n" +
-	"\x03env\x18\x02 \x01(\tR\x03env\"\x93\x01\n" +
+	"\x03env\x18\x02 \x01(\tR\x03env\"\xc0\x01\n" +
 	"\x0fPutDraftRequest\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x10\n" +
 	"\x03env\x18\x02 \x01(\tR\x03env\x12#\n" +
 	"\rdocument_json\x18\x03 \x01(\tR\fdocumentJson\x122\n" +
-	"\x15expected_base_version\x18\x04 \x01(\x03R\x13expectedBaseVersion\">\n" +
+	"\x15expected_base_version\x18\x04 \x01(\x03R\x13expectedBaseVersion\x12+\n" +
+	"\x11expected_revision\x18\x05 \x01(\x03R\x10expectedRevision\"k\n" +
 	"\x13DiscardDraftRequest\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x10\n" +
-	"\x03env\x18\x02 \x01(\tR\x03env\"4\n" +
+	"\x03env\x18\x02 \x01(\tR\x03env\x12+\n" +
+	"\x11expected_revision\x18\x03 \x01(\x03R\x10expectedRevision\"4\n" +
 	"\x14DiscardDraftResponse\x12\x1c\n" +
 	"\tdiscarded\x18\x01 \x01(\bR\tdiscarded\";\n" +
 	"\x10DiffDraftRequest\x12\x15\n" +
@@ -1982,12 +2037,14 @@ const file_mast_v1_flag_proto_rawDesc = "" +
 	"\x03env\x18\x02 \x01(\tR\x03env\"e\n" +
 	"\x11DiffDraftResponse\x12!\n" +
 	"\fbase_version\x18\x01 \x01(\x03R\vbaseVersion\x12-\n" +
-	"\achanges\x18\x02 \x03(\v2\x13.mast.v1.FlagChangeR\achanges\"\x7f\n" +
+	"\achanges\x18\x02 \x03(\v2\x13.mast.v1.FlagChangeR\achanges\"\xeb\x01\n" +
 	"\x15PublishReleaseRequest\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x10\n" +
 	"\x03env\x18\x02 \x01(\tR\x03env\x12\x18\n" +
 	"\acomment\x18\x03 \x01(\tR\acomment\x12#\n" +
-	"\rdocument_json\x18\x04 \x01(\tR\fdocumentJson\"\x82\x01\n" +
+	"\rdocument_json\x18\x04 \x01(\tR\fdocumentJson\x122\n" +
+	"\x15expected_base_version\x18\x05 \x01(\x03R\x13expectedBaseVersion\x126\n" +
+	"\x17expected_draft_revision\x18\x06 \x01(\x03R\x15expectedDraftRevision\"\x82\x01\n" +
 	"\x16RollbackReleaseRequest\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x10\n" +
 	"\x03env\x18\x02 \x01(\tR\x03env\x12%\n" +

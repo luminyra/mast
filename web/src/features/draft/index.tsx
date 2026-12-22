@@ -24,9 +24,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { When } from "@/components/when";
 import { useSession } from "@/context/session";
-import { api, envPath, type Release } from "@/lib/api";
 import { docText, flagText, parseDoc } from "@/lib/doc";
-import { readWorkspace, saveDraft, type Workspace, workspaceQuery } from "@/lib/queries";
+import { discardDraft, publishDraft, saveDraft, type Workspace, workspaceQuery } from "@/lib/queries";
 import { useScope } from "@/lib/scope";
 
 // DraftPage is what publishing would change, flag by flag, and where it
@@ -67,7 +66,7 @@ export function DraftPage() {
                   }
                   confirmLabel={t("draft.discard")}
                   description={t("draft.discardConfirm")}
-                  onConfirm={() => api.del(envPath(scope, "/draft"))}
+                  onConfirm={() => discardDraft(scope, data)}
                 />
               )}
               {can("publisher") && <Publish w={data} count={changed.length} />}
@@ -125,13 +124,7 @@ export function DraftPage() {
                   text={docText(data.doc)}
                   label={t("draft.document")}
                   readOnly={!can("editor")}
-                  onSave={async (text) => {
-                    // The whole document replaces the draft, so it must be
-                    // the one this text was made from.
-                    const now = await readWorkspace(scope);
-                    if (docText(now.doc) !== docText(data.doc)) throw new Error(t("draft.changedMeanwhile"));
-                    await saveDraft(scope, now, parseDoc(text));
-                  }}
+                  onSave={(text) => saveDraft(scope, data, parseDoc(text))}
                 />
               </Section>
             </TabsContent>
@@ -174,9 +167,7 @@ function Publish({ w, count }: { w: Workspace; count: number }) {
       submitLabel={t("draft.publish")}
       done={t("draft.published")}
       onSubmit={async ({ comment }) => {
-        const now = await readWorkspace(scope);
-        if (now.active.version !== seen.active.version || docText(now.doc) !== docText(seen.doc)) throw new Error(t("draft.changedMeanwhile"));
-        const r = await api.post<Release>(envPath(scope, "/releases"), { comment, documentJson: docText(seen.doc) });
+        const r = await publishDraft(scope, seen, comment);
         void navigate({ to: scope.to(`releases/${r.version}`) });
       }}
     >

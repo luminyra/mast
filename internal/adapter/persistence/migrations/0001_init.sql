@@ -1,9 +1,11 @@
 -- Feature flag drafts (at most one unpublished draft per app + env).
+CREATE SEQUENCE flag_draft_revisions;
 CREATE TABLE flag_drafts (
     app_id        TEXT NOT NULL,
     env           TEXT NOT NULL,
     document_json JSONB NOT NULL,
     base_version  BIGINT NOT NULL DEFAULT 0,
+    revision      BIGINT NOT NULL,
     updated_by    TEXT NOT NULL DEFAULT '',
     updated_at    TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (app_id, env)

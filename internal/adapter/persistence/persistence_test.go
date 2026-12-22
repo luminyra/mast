@@ -5,16 +5,19 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/luminyra/cask"
+	"github.com/luminyra/errs"
 	"github.com/luminyra/mast/internal/adapter/persistence"
 	"github.com/luminyra/mast/internal/adapter/persistence/migrations"
 	appevents "github.com/luminyra/mast/internal/application/events"
 	appflags "github.com/luminyra/mast/internal/application/flags"
 	"github.com/luminyra/mast/internal/domain/events"
+	domain "github.com/luminyra/mast/internal/domain/flags"
 )
 
 // open returns PostgreSQL at MAST_TEST_DATABASE_URL, a database that tests
@@ -50,7 +53,7 @@ func TestFirstReleaseOfAnEnvironment(t *testing.T) {
 	if d, err := svc.GetDraft(ctx, app, "prod"); err != nil || d.BaseVersion != 0 {
 		t.Fatalf("GetDraft = %+v, %v", d, err)
 	}
-	if rel, err := svc.PublishRelease(ctx, app, "prod", "first", `{"flags":{}}`, appflags.Actor{}); err != nil || rel.Version != 1 {
+	if rel, err := svc.PublishRelease(ctx, app, "prod", appflags.Publication{DocumentJSON: `{"flags":{}}`}, appflags.Actor{}); err != nil || rel.Version != 1 {
 		t.Fatalf("PublishRelease = %+v, %v", rel, err)
 	}
 	if envs, err := store.ListEnvs(ctx, app); err != nil || !slices.Equal(envs, []string{"prod"}) {
@@ -177,5 +180,66 @@ func TestIngestOnPostgres(t *testing.T) {
 	}
 	if errs, err := store.ListIngestErrors(ctx, app, 10); err != nil || len(errs) != 1 || errs[0].EventID != "bad" || errs[0].PayloadJSON != `{"why": "nul"}` {
 		t.Errorf("ListIngestErrors = %+v, %v", errs, err)
+	}
+}
+
+// Of releases and drafts written at the same time from the same one, the
+// first is kept and the others are conflicts; kill switches are all applied.
+func TestConcurrentReleases(t *testing.T) {
+	db := open(t)
+	app := testApp(t, db)
+	ctx := t.Context()
+	svc := appflags.New(persistence.NewFlagStore(db), nil, nil, nil)
+	const n = 8
+	doc := `{"flags":{"f0":{"default":"on"},"f1":{"default":"on"},"f2":{"default":"on"},"f3":{"default":"on"},"f4":{"default":"on"},"f5":{"default":"on"},"f6":{"default":"on"},"f7":{"default":"on"}}}`
+	race := func(what string, want int, do func(i int) error) {
+		t.Helper()
+		out := make([]error, n)
+		var wg sync.WaitGroup
+		for i := range n {
+			wg.Go(func() { out[i] = do(i) })
+		}
+		wg.Wait()
+		done := 0
+		for _, err := range out {
+			if err == nil {
+				done++
+			} else if code, _ := errs.Code.From(err); code != domain.CodeConflict {
+				t.Errorf("%s = %v, want a conflict", what, err)
+			}
+		}
+		if done != want {
+			t.Errorf("%s: %d of %d done, want %d", what, done, n, want)
+		}
+	}
+	race("publish", 1, func(int) error {
+		_, err := svc.PublishRelease(ctx, app, "prod", appflags.Publication{DocumentJSON: doc}, appflags.Actor{})
+		return err
+	})
+	race("save", 1, func(int) error {
+		_, err := svc.PutDraft(ctx, app, "prod", doc, 1, 0, appflags.Actor{})
+		return err
+	})
+	race("kill", n, func(i int) error {
+		_, err := svc.KillFlag(ctx, app, "prod", fmt.Sprintf("f%d", i), true, "", appflags.Actor{})
+		return err
+	})
+	rel, err := svc.GetRelease(ctx, app, "prod", 0)
+	if err != nil || rel.Version != n+1 {
+		t.Fatalf("latest = v%d, %v, want v%d", rel.Version, err, n+1)
+	}
+	for key, f := range rel.Document.Flags {
+		if !f.Killed {
+			t.Errorf("%s is live again", key)
+		}
+	}
+	// A draft that is saved again is never at a revision it had before.
+	d, err := svc.GetDraft(ctx, app, "prod")
+	if err != nil || d.Revision == 0 {
+		t.Fatalf("draft = %+v, %v", d, err)
+	}
+	again, err := svc.PutDraft(ctx, app, "prod", doc, n+1, d.Revision, appflags.Actor{})
+	if err != nil || again.Revision <= d.Revision {
+		t.Errorf("saved again = %+v, %v", again, err)
 	}
 }

@@ -20,8 +20,15 @@ var _ appflags.Store = (*FlagStore)(nil)
 // NewFlagStore returns a FlagStore backed by db.
 func NewFlagStore(db *cask.DB) *FlagStore { return &FlagStore{db: db} }
 
-func (s *FlagStore) Tx(ctx context.Context, fn func(context.Context) error) error {
-	return s.db.Tx(ctx, fn)
+// Tx runs fn in a transaction, one at a time for each app and environment.
+func (s *FlagStore) Tx(ctx context.Context, appID, env string, fn func(context.Context) error) error {
+	return s.db.Tx(ctx, func(ctx context.Context) error {
+		if _, err := s.db.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('mast.flags/' || @app || '/' || @env, 0))`,
+			cask.Args{"app": appID, "env": env}); err != nil {
+			return err
+		}
+		return fn(ctx)
+	})
 }
 
 type draftRow struct {
@@ -29,6 +36,7 @@ type draftRow struct {
 	Env          string    `db:"env"`
 	DocumentJSON string    `db:"document_json"`
 	BaseVersion  int64     `db:"base_version"`
+	Revision     int64     `db:"revision"`
 	UpdatedBy    string    `db:"updated_by"`
 	UpdatedAt    time.Time `db:"updated_at"`
 }
@@ -44,6 +52,7 @@ func (r draftRow) toDomain() (domain.Draft, error) {
 		Document:    doc,
 		RawJSON:     canon,
 		BaseVersion: r.BaseVersion,
+		Revision:    r.Revision,
 		UpdatedBy:   r.UpdatedBy,
 		UpdatedAt:   r.UpdatedAt.UTC(),
 	}, nil
@@ -92,7 +101,7 @@ type instanceRow struct {
 
 func (s *FlagStore) GetDraft(ctx context.Context, appID, env string) (domain.Draft, bool, error) {
 	row, err := s.db.Get[draftRow](ctx, `
-		SELECT app_id, env, document_json::text, base_version, updated_by, updated_at
+		SELECT app_id, env, document_json::text, base_version, revision, updated_by, updated_at
 		FROM flag_drafts WHERE app_id = @app AND env = @env`,
 		cask.Args{"app": appID, "env": env})
 	if errors.Is(err, cask.ErrNotFound) {
@@ -105,17 +114,19 @@ func (s *FlagStore) GetDraft(ctx context.Context, appID, env string) (domain.Dra
 	return d, err == nil, err
 }
 
-func (s *FlagStore) SaveDraft(ctx context.Context, d domain.Draft) error {
-	_, err := s.db.Exec(ctx, `
-		INSERT INTO flag_drafts (app_id, env, document_json, base_version, updated_by, updated_at)
-		VALUES (@app, @env, @doc::jsonb, @base, @by, @at)
+// SaveDraft stores d and returns its new revision.
+func (s *FlagStore) SaveDraft(ctx context.Context, d domain.Draft) (int64, error) {
+	return s.db.Get[int64](ctx, `
+		INSERT INTO flag_drafts (app_id, env, document_json, base_version, revision, updated_by, updated_at)
+		VALUES (@app, @env, @doc::jsonb, @base, nextval('flag_draft_revisions'), @by, @at)
 		ON CONFLICT (app_id, env) DO UPDATE SET
 			document_json = EXCLUDED.document_json,
 			base_version = EXCLUDED.base_version,
+			revision = EXCLUDED.revision,
 			updated_by = EXCLUDED.updated_by,
-			updated_at = EXCLUDED.updated_at`,
+			updated_at = EXCLUDED.updated_at
+		RETURNING revision`,
 		cask.Args{"app": d.AppID, "env": d.Env, "doc": d.RawJSON, "base": d.BaseVersion, "by": d.UpdatedBy, "at": d.UpdatedAt})
-	return err
 }
 
 func (s *FlagStore) DeleteDraft(ctx context.Context, appID, env string) (bool, error) {

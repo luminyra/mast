@@ -40,7 +40,7 @@ func (s *Flags) PutDraft(ctx context.Context, r *mastv1.PutDraftRequest) (*mastv
 	if err != nil {
 		return nil, err
 	}
-	d, err := s.Service.PutDraft(ctx, r.GetAppId(), r.GetEnv(), r.GetDocumentJson(), r.GetExpectedBaseVersion(), actor)
+	d, err := s.Service.PutDraft(ctx, r.GetAppId(), r.GetEnv(), r.GetDocumentJson(), r.GetExpectedBaseVersion(), r.GetExpectedRevision(), actor)
 	if err != nil {
 		return nil, err
 	}
@@ -52,7 +52,7 @@ func (s *Flags) DiscardDraft(ctx context.Context, r *mastv1.DiscardDraftRequest)
 	if err != nil {
 		return nil, err
 	}
-	ok, err := s.Service.DiscardDraft(ctx, r.GetAppId(), r.GetEnv(), actor)
+	ok, err := s.Service.DiscardDraft(ctx, r.GetAppId(), r.GetEnv(), r.GetExpectedRevision(), actor)
 	if err != nil {
 		return nil, err
 	}
@@ -84,7 +84,12 @@ func (s *Flags) PublishRelease(ctx context.Context, r *mastv1.PublishReleaseRequ
 	if err != nil {
 		return nil, err
 	}
-	rel, err := s.Service.PublishRelease(ctx, r.GetAppId(), r.GetEnv(), r.GetComment(), r.GetDocumentJson(), actor)
+	rel, err := s.Service.PublishRelease(ctx, r.GetAppId(), r.GetEnv(), appflags.Publication{
+		Comment:       r.GetComment(),
+		DocumentJSON:  r.GetDocumentJson(),
+		BaseVersion:   r.GetExpectedBaseVersion(),
+		DraftRevision: r.GetExpectedDraftRevision(),
+	}, actor)
 	if err != nil {
 		return nil, err
 	}
@@ -602,6 +607,7 @@ func draftToPB(d flagdomain.Draft) *mastv1.Draft {
 		Env:          d.Env,
 		DocumentJson: d.RawJSON,
 		BaseVersion:  d.BaseVersion,
+		Revision:     d.Revision,
 		UpdatedBy:    d.UpdatedBy,
 		UpdatedAt:    ts(d.UpdatedAt),
 	}

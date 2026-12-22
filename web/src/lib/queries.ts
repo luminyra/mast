@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
+import i18next from "i18next";
 
-import { api, appPath, type Draft, enc, envPath, type Experiment, type IngestError, type Instance, type MetricPoint, type Release, type Results, type Schema, type Scope, type Settings, type StoredEvent } from "@/lib/api";
+import { api, ApiError, appPath, type Draft, enc, envPath, type Experiment, type IngestError, type Instance, isConflict, type MetricPoint, type Release, type Results, type Schema, type Scope, type Settings, type StoredEvent } from "@/lib/api";
 import { type Change, changes, type Doc, docText, parseDoc, rebase, sameDoc } from "@/lib/doc";
 
 // The reads several pages share, cached under one key each. Every
@@ -24,6 +25,8 @@ export interface Workspace {
   // itself when there is no draft.
   doc: Doc;
   hasDraft: boolean;
+  // revision is the saved draft's, "0" when there is none.
+  revision: string;
   // stale says that a release came out after the draft was started, and
   // conflicts are the flags changed by both.
   stale: boolean;
@@ -37,9 +40,8 @@ export interface Workspace {
 export async function readWorkspace(scope: Scope): Promise<Workspace> {
   const [draft, active] = await Promise.all([api.get<Draft>(envPath(scope, "/draft")), api.get<Release>(envPath(scope, "/releases/0"))]);
   const live = parseDoc(active.documentJson);
-  // Only a saved draft says who saved it; without one mast answers with
-  // the latest release.
-  const hasDraft = draft.updatedBy !== "";
+  // Without a saved draft mast answers with the latest release.
+  const hasDraft = draft.revision !== "0";
   const version = Number(active.version);
   const base = hasDraft ? Number(draft.baseVersion) : version;
   let doc = hasDraft ? parseDoc(draft.documentJson) : live;
@@ -53,6 +55,7 @@ export async function readWorkspace(scope: Scope): Promise<Workspace> {
     live,
     doc,
     hasDraft,
+    revision: draft.revision,
     stale: base !== version,
     conflicts,
     base,
@@ -69,20 +72,41 @@ export const workspaceQuery = (scope: Scope) =>
     refetchInterval: 20_000,
   });
 
-// saveDraft writes the draft; one that says what is live is no draft.
-export async function saveDraft(scope: Scope, w: Workspace, doc: Doc): Promise<void> {
-  if (sameDoc(doc, w.live)) {
-    if (w.hasDraft) await api.del(envPath(scope, "/draft"));
-    return;
-  }
-  await api.put(envPath(scope, "/draft"), { documentJson: docText(doc), expectedBaseVersion: String(w.active.version) });
+// mast refuses a write made from a draft or release that is no longer the
+// current one; checked puts that in the console's words.
+async function checked<T>(write: Promise<T>): Promise<T> {
+  return write.catch((e: unknown) => {
+    throw isConflict(e) ? new ApiError(e.status, i18next.t("draft.changedMeanwhile"), e.code) : e;
+  });
 }
 
+// saveDraft writes doc over the draft of w; one that says what is live is
+// no draft.
+export async function saveDraft(scope: Scope, w: Workspace, doc: Doc): Promise<void> {
+  if (!sameDoc(doc, w.live)) {
+    await checked(api.put(envPath(scope, "/draft"), { documentJson: docText(doc), expectedBaseVersion: String(w.active.version), expectedRevision: w.revision }));
+  } else if (w.hasDraft) await discardDraft(scope, w);
+}
+
+export const discardDraft = (scope: Scope, w: Workspace) => checked(api.del(envPath(scope, "/draft"), { expectedRevision: w.revision }));
+
+// publishDraft makes w's draft the next release, as the page shows it:
+// carried over to the release that is live.
+export const publishDraft = (scope: Scope, w: Workspace, comment: string) =>
+  checked(api.post<Release>(envPath(scope, "/releases"), { comment, documentJson: docText(w.doc), expectedBaseVersion: String(w.active.version), expectedDraftRevision: w.revision }));
+
 // editDraft changes the draft as it is now rather than as the page read
-// it, so that somebody else's change to another flag is kept.
+// it, so that somebody else's change to another flag is kept; it starts
+// over when one is saved in between.
 export async function editDraft(scope: Scope, edit: (doc: Doc) => Doc): Promise<void> {
-  const w = await readWorkspace(scope);
-  await saveDraft(scope, w, edit(structuredClone(w.doc)));
+  for (let attempt = 1; ; attempt++) {
+    const w = await readWorkspace(scope);
+    try {
+      return await saveDraft(scope, w, edit(structuredClone(w.doc)));
+    } catch (e) {
+      if (!isConflict(e) || attempt === 3) throw e;
+    }
+  }
 }
 
 export const releasesQuery = (scope: Scope) =>

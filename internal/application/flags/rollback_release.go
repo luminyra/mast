@@ -18,7 +18,7 @@ func (s *Service) RollbackRelease(ctx context.Context, appID, env string, target
 	}
 	actor = actor.norm()
 	var rel domain.Release
-	err := s.store.Tx(ctx, func(ctx context.Context) error {
+	err := s.store.Tx(ctx, appID, env, func(ctx context.Context) error {
 		target, ok, err := s.store.GetRelease(ctx, appID, env, targetVersion)
 		if err != nil {
 			return err

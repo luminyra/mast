@@ -2,6 +2,7 @@ package flags
 
 import (
 	"context"
+	"fmt"
 
 	domain "github.com/luminyra/mast/internal/domain/flags"
 )
@@ -30,9 +31,10 @@ func (s *Service) GetDraft(ctx context.Context, appID, env string) (domain.Draft
 	}, nil
 }
 
-// PutDraft validates and saves a draft for (appID, env). If expectedBaseVersion > 0
-// and does not match the current latest release version, a conflict error is returned.
-func (s *Service) PutDraft(ctx context.Context, appID, env, documentJSON string, expectedBaseVersion int64, actor Actor) (domain.Draft, error) {
+// PutDraft validates and saves a draft for (appID, env). It is a conflict when
+// expectedBase is not the latest release, 0 before the first, or when
+// expectedRevision is not the saved draft's, 0 for none.
+func (s *Service) PutDraft(ctx context.Context, appID, env, documentJSON string, expectedBase, expectedRevision int64, actor Actor) (domain.Draft, error) {
 	if err := domain.ValidateEnv(env); err != nil {
 		return domain.Draft{}, err
 	}
@@ -42,7 +44,7 @@ func (s *Service) PutDraft(ctx context.Context, appID, env, documentJSON string,
 	}
 	actor = actor.norm()
 	var saved domain.Draft
-	err = s.store.Tx(ctx, func(ctx context.Context) error {
+	err = s.store.Tx(ctx, appID, env, func(ctx context.Context) error {
 		latest, ok, err := s.store.LatestRelease(ctx, appID, env)
 		if err != nil {
 			return err
@@ -51,8 +53,13 @@ func (s *Service) PutDraft(ctx context.Context, appID, env, documentJSON string,
 		if ok {
 			baseVer = latest.Version
 		}
-		if expectedBaseVersion > 0 && expectedBaseVersion != baseVer {
-			return domain.ErrConflict("draft base version is stale; reload the latest release")
+		if expectedBase != baseVer {
+			return errReleased(baseVer)
+		}
+		if old, _, err := s.store.GetDraft(ctx, appID, env); err != nil {
+			return err
+		} else if old.Revision != expectedRevision {
+			return errDraftChanged()
 		}
 		saved = domain.Draft{
 			AppID:       appID,
@@ -63,7 +70,7 @@ func (s *Service) PutDraft(ctx context.Context, appID, env, documentJSON string,
 			UpdatedBy:   actor.ID,
 			UpdatedAt:   s.now(),
 		}
-		if err := s.store.SaveDraft(ctx, saved); err != nil {
+		if saved.Revision, err = s.store.SaveDraft(ctx, saved); err != nil {
 			return err
 		}
 		return s.recordAudit(ctx, AuditEvent{
@@ -80,14 +87,32 @@ func (s *Service) PutDraft(ctx context.Context, appID, env, documentJSON string,
 	return saved, err
 }
 
-// DiscardDraft deletes any unpublished draft for (appID, env).
-func (s *Service) DiscardDraft(ctx context.Context, appID, env string, actor Actor) (bool, error) {
+// errReleased and errDraftChanged say that what a change was made from is no
+// longer how things stand.
+func errReleased(latest int64) error {
+	return domain.ErrConflict(fmt.Sprintf("the latest release is now v%d; reload it and try again", latest))
+}
+
+func errDraftChanged() error {
+	return domain.ErrConflict("the draft has changed; reload it and try again")
+}
+
+// DiscardDraft deletes the unpublished draft for (appID, env), if any. When
+// expectedRevision is not 0, a draft at any other is a conflict.
+func (s *Service) DiscardDraft(ctx context.Context, appID, env string, expectedRevision int64, actor Actor) (bool, error) {
 	if err := domain.ValidateEnv(env); err != nil {
 		return false, err
 	}
 	actor = actor.norm()
 	var discarded bool
-	err := s.store.Tx(ctx, func(ctx context.Context) error {
+	err := s.store.Tx(ctx, appID, env, func(ctx context.Context) error {
+		if expectedRevision != 0 {
+			if d, _, err := s.store.GetDraft(ctx, appID, env); err != nil {
+				return err
+			} else if d.Revision != expectedRevision {
+				return errDraftChanged()
+			}
+		}
 		var err error
 		discarded, err = s.store.DeleteDraft(ctx, appID, env)
 		if err != nil || !discarded {

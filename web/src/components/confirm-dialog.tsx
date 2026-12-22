@@ -62,7 +62,7 @@ export function ConfirmDialog({
           <AlertDialogTitle>{t("common.areYouSure")}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
-        <ErrorAlert error={action.error} />
+        <ErrorAlert error={action.error} onReload={() => setOpen(false)} />
         <AlertDialogFooter>
           <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
           <Button variant="danger" disabled={action.isPending} onClick={() => action.mutate()}>

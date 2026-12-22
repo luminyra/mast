@@ -130,6 +130,7 @@ func (h *Harness) DialGRPC(key string) (*grpc.ClientConn, error) {
 type memFlagStore struct {
 	mu        sync.Mutex
 	drafts    map[string]flagdomain.Draft
+	revision  int64
 	releases  map[string][]flagdomain.Release
 	instances map[string]flagdomain.InstanceStatus
 }
@@ -142,18 +143,22 @@ func newMemFlagStore() *memFlagStore {
 	}
 }
 
-func (m *memFlagStore) Tx(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) }
+func (m *memFlagStore) Tx(ctx context.Context, _, _ string, fn func(context.Context) error) error {
+	return fn(ctx)
+}
 func (m *memFlagStore) GetDraft(_ context.Context, app, env string) (flagdomain.Draft, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	d, ok := m.drafts[app+":"+env]
 	return d, ok, nil
 }
-func (m *memFlagStore) SaveDraft(_ context.Context, d flagdomain.Draft) error {
+func (m *memFlagStore) SaveDraft(_ context.Context, d flagdomain.Draft) (int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.revision++
+	d.Revision = m.revision
 	m.drafts[d.AppID+":"+d.Env] = d
-	return nil
+	return d.Revision, nil
 }
 func (m *memFlagStore) DeleteDraft(_ context.Context, app, env string) (bool, error) {
 	m.mu.Lock()

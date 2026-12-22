@@ -19,6 +19,7 @@
     "saved": "已保存",
     "time": "时间",
     "retry": "重试",
+    "reload": "重新加载",
     "you": "你",
     "user": "用户",
     "discard": "放弃修改",
@@ -329,7 +330,7 @@
     "stale": "这份草稿基于 v{{base}}，之后又发布了 v{{active}}。新版本的改动已合并进来，发布时会保留。",
     "conflicts": "这份草稿基于 v{{base}}，之后发布的 v{{active}} 修改了相同的设置。发布时以下开关将以草稿为准：",
     "revives": "发布会解除以下开关的紧急关停：",
-    "changedMeanwhile": "打开此页后，草稿或线上版本有了变化。请重新查看后再试。",
+    "changedMeanwhile": "打开此页后，草稿或线上版本有了变化。请重新加载，查看后再试。",
     "notJSON": "不是有效的 JSON：{{reason}}"
   },
   "releases": {

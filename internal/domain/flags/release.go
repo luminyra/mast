@@ -29,6 +29,7 @@ type Draft struct {
 	Document    vane.Document
 	RawJSON     string
 	BaseVersion int64
+	Revision    int64 // changes with every save; 0 when not saved
 	UpdatedBy   string
 	UpdatedAt   time.Time
 }

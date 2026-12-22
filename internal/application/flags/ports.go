@@ -15,10 +15,13 @@ import (
 
 // Store persists flag drafts, immutable releases, and instance heartbeats.
 type Store interface {
-	Tx(ctx context.Context, fn func(ctx context.Context) error) error
+	// Tx runs fn in a transaction, one at a time for each app and
+	// environment, so that what fn reads is still so when it writes.
+	Tx(ctx context.Context, appID, env string, fn func(ctx context.Context) error) error
 
 	GetDraft(ctx context.Context, appID, env string) (domain.Draft, bool, error)
-	SaveDraft(ctx context.Context, d domain.Draft) error
+	// SaveDraft returns the draft's new revision, never used before.
+	SaveDraft(ctx context.Context, d domain.Draft) (int64, error)
 	DeleteDraft(ctx context.Context, appID, env string) (bool, error)
 
 	LatestRelease(ctx context.Context, appID, env string) (domain.Release, bool, error)

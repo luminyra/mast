@@ -16,6 +16,7 @@ All notable changes to mast are documented in this file.
 
 - Metric series count only the hours that events reached since the last rollup, on one replica at a time, instead of the last two hours again every minute on each. With 1.2 million events in two hours a rollup takes 0.2 s instead of 9 to 12 s. Days are brought up to date every `rollup.day_every`, 15 minutes by default, so a chart by day may lag that much. `rollup.lookback` is gone; remove it from your configuration, and `GET /v1/apps/{app_id}/settings` answers `rollup.dayEvery` in its place.
 - Ingesting a batch takes a few round trips to PostgreSQL instead of three per event: 500 events take about 26 ms instead of 0.9 to 1.3 s, and 65 ms instead of over a second with `events.enabled`. Replicas book a hundredth of `limits.ingest_per_window` at a time, 100 events at most, so with several of them an app may be limited that much early.
+- **Breaking for API clients:** saving a draft and publishing name what they were made from, and are refused with `MAST_CONFLICT` (409) when that changed meanwhile. `PUT …/draft` takes `expected_base_version`, the latest release or 0 before the first, and `expected_revision`, the saved draft's `revision` or 0 for none; `POST …/releases` takes `expected_base_version` and `expected_draft_revision`. 0 used to skip the check. Publishing a `document_json` with no `expected_draft_revision` leaves a saved draft alone instead of deleting it. `DELETE …/draft` takes an optional `expected_revision`.
 
 ### Fixed
 
@@ -27,3 +28,4 @@ All notable changes to mast are documented in this file.
 - An event sent twice is published once. A batch with anything new in it used to publish all of it again, under new message IDs.
 - An event that PostgreSQL cannot store is rejected on its own instead of failing its batch: a value that is not finite, an `event_id` over 256 characters, an exposure's flag over 512 bytes, or a NUL character in an identifier. NUL characters in properties are dropped.
 - The console kept its draft text at an empty document, so publishing from it could remove every flag; it also showed average metrics as percentages.
+- Publishing a draft started before a kill switch was thrown is a conflict; it used to turn the flag back on. Releases of an environment are made one at a time, so of two published at once the second is a conflict instead of an internal error, and a kill switch is always applied to the latest. The console says so and offers to reload.

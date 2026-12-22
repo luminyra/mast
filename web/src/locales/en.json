@@ -19,6 +19,7 @@
     "saved": "Saved",
     "time": "Time",
     "retry": "Try again",
+    "reload": "Reload",
     "you": "You",
     "user": "User",
     "discard": "Discard changes",
@@ -329,7 +330,7 @@
     "stale": "v{{active}} came out after this draft was started on v{{base}}. Its changes are included, and stay when you publish.",
     "conflicts": "v{{active}} came out after this draft was started on v{{base}} and changed the same settings. Publishing uses the draft for:",
     "revives": "Publishing takes back the kill switch of:",
-    "changedMeanwhile": "The draft or the live release changed since you opened this. Look at it again, then retry.",
+    "changedMeanwhile": "The draft or the live release changed since you opened this. Reload to see it as it is now, then try again.",
     "notJSON": "This is not valid JSON: {{reason}}"
   },
   "releases": {

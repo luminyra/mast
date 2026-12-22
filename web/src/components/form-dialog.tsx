@@ -75,7 +75,7 @@ export function FormDialog<T extends FieldValues, R>({
         <form id={id} noValidate onSubmit={form.handleSubmit((values) => submit.mutate(values))} className="-mx-6 overflow-y-auto px-6 py-1">
           <FieldGroup className="gap-5">
             {children}
-            <ErrorAlert error={submit.error} />
+            <ErrorAlert error={submit.error} onReload={() => onOpenChange(false)} />
           </FieldGroup>
         </form>
         <DialogFooter>

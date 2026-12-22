@@ -16,7 +16,7 @@ func (s *Service) KillFlag(ctx context.Context, appID, env, flagKey string, kill
 	}
 	actor = actor.norm()
 	var rel domain.Release
-	err := s.store.Tx(ctx, func(ctx context.Context) error {
+	err := s.store.Tx(ctx, appID, env, func(ctx context.Context) error {
 		latest, ok, err := s.store.LatestRelease(ctx, appID, env)
 		if err != nil {
 			return err

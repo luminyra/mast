@@ -104,8 +104,11 @@ export const api = {
   get: <T>(path: string, query?: Query) => request<T>("GET", path, { query }),
   post: <T>(path: string, body: unknown = {}) => request<T>("POST", path, { body }),
   put: <T>(path: string, body: unknown) => request<T>("PUT", path, { body }),
-  del: <T>(path: string) => request<T>("DELETE", path),
+  del: <T>(path: string, query?: Query) => request<T>("DELETE", path, { query }),
 };
+
+// isConflict says that what a change was made from has changed meanwhile.
+export const isConflict = (e: unknown): e is ApiError => e instanceof ApiError && e.status === 409;
 
 export const enc = encodeURIComponent;
 
@@ -149,6 +152,8 @@ export interface Settings {
 export interface Draft {
   documentJson: string;
   baseVersion: string;
+  // revision changes with every save; "0" says no draft is saved.
+  revision: string;
   updatedBy: string;
   updatedAt: string | null;
 }

@@ -36,7 +36,7 @@ export function JSONEditor({ text, label, readOnly, onSave }: { text: string; la
   return (
     <div className="flex flex-col gap-4">
       <Textarea aria-label={label} aria-invalid={!!broken} value={value} spellCheck={false} onChange={(e) => setValue(e.target.value)} className="min-h-80 font-mono text-[12.5px]! leading-5 [tab-size:2]" />
-      <ErrorAlert error={broken ? t("draft.notJSON", { reason: broken }) : save.error} />
+      <ErrorAlert error={broken ? t("draft.notJSON", { reason: broken }) : save.error} onReload={save.reset} />
       <div className="flex flex-wrap items-center gap-2">
         <Button disabled={!dirty || !!broken || save.isPending} onClick={() => save.mutate()}>
           {save.isPending && <Spinner />}

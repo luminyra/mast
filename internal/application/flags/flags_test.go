@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/luminyra/errs"
 	"github.com/luminyra/mast/api/event"
 	domain "github.com/luminyra/mast/internal/domain/flags"
 	"github.com/luminyra/vane"
@@ -15,6 +16,7 @@ import (
 type memStore struct {
 	mu        sync.Mutex
 	drafts    map[string]domain.Draft
+	revision  int64
 	releases  map[string][]domain.Release
 	instances map[string]domain.InstanceStatus
 }
@@ -27,7 +29,9 @@ func newMemStore() *memStore {
 	}
 }
 
-func (m *memStore) Tx(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) }
+func (m *memStore) Tx(ctx context.Context, _, _ string, fn func(context.Context) error) error {
+	return fn(ctx)
+}
 
 func (m *memStore) GetDraft(_ context.Context, appID, env string) (domain.Draft, bool, error) {
 	m.mu.Lock()
@@ -36,11 +40,13 @@ func (m *memStore) GetDraft(_ context.Context, appID, env string) (domain.Draft,
 	return d, ok, nil
 }
 
-func (m *memStore) SaveDraft(_ context.Context, d domain.Draft) error {
+func (m *memStore) SaveDraft(_ context.Context, d domain.Draft) (int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.revision++
+	d.Revision = m.revision
 	m.drafts[d.AppID+":"+d.Env] = d
-	return nil
+	return d.Revision, nil
 }
 
 func (m *memStore) DeleteDraft(_ context.Context, appID, env string) (bool, error) {
@@ -155,7 +161,7 @@ func TestFlagsWorkflowAndLongPoll(t *testing.T) {
 	svc := New(store, audit, pub, nil)
 
 	docV1 := `{"flags":{"new-editor":{"default":"off","rules":[{"id":"staff","roles":["staff"],"serve":"on"}]}}}`
-	if _, err := svc.PutDraft(ctx, "app1", "prod", docV1, 0, Actor{Kind: "user", ID: "ada"}); err != nil {
+	if _, err := svc.PutDraft(ctx, "app1", "prod", docV1, 0, 0, Actor{Kind: "user", ID: "ada"}); err != nil {
 		t.Fatalf("PutDraft: %v", err)
 	}
 	baseVer, diff, err := svc.DiffDraft(ctx, "app1", "prod")
@@ -163,7 +169,7 @@ func TestFlagsWorkflowAndLongPoll(t *testing.T) {
 		t.Fatalf("DiffDraft = (%d, %v, %v)", baseVer, diff, err)
 	}
 
-	rel1, err := svc.PublishRelease(ctx, "app1", "prod", "initial", "", Actor{Kind: "user", ID: "ada"})
+	rel1, err := svc.PublishRelease(ctx, "app1", "prod", Publication{Comment: "initial", DraftRevision: 1}, Actor{Kind: "user", ID: "ada"})
 	if err != nil || rel1.Version != 1 {
 		t.Fatalf("PublishRelease v1 = (%+v, %v)", rel1, err)
 	}
@@ -216,5 +222,89 @@ func TestFlagsWorkflowAndLongPoll(t *testing.T) {
 	insts, err := svc.ListInstances(ctx, "app1", "prod")
 	if err != nil || len(insts) != 1 || insts[0].AppliedVersion != 3 {
 		t.Fatalf("ListInstances = (%+v, %v)", insts, err)
+	}
+}
+
+func conflict(err error) bool {
+	code, _ := errs.Code.From(err)
+	return code == domain.CodeConflict
+}
+
+// What a draft and a release were made from is checked when they are
+// written: a kill switch thrown meanwhile stays, and so does somebody
+// else's draft.
+func TestStaleChangesConflict(t *testing.T) {
+	const (
+		live   = `{"flags":{"pay":{"default":"on"}}}`
+		edited = `{"flags":{"pay":{"default":"on"},"banner":{"default":"on"}}}`
+		killed = `{"flags":{"pay":{"default":"on","killed":true},"banner":{"default":"on"}}}`
+	)
+	ctx := t.Context()
+	store := newMemStore()
+	svc := New(store, nil, nil, nil)
+	publish := func(p Publication) error {
+		_, err := svc.PublishRelease(ctx, "shop", "prod", p, Actor{})
+		return err
+	}
+	save := func(doc string, base, revision int64) (domain.Draft, error) {
+		return svc.PutDraft(ctx, "shop", "prod", doc, base, revision, Actor{})
+	}
+	if err := publish(Publication{DocumentJSON: live}); err != nil {
+		t.Fatal(err)
+	}
+	draft, err := save(edited, 1, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.KillFlag(ctx, "shop", "prod", "pay", true, "", Actor{}); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, p := range map[string]Publication{
+		"draft, base as saved":     {BaseVersion: 1, DraftRevision: draft.Revision},
+		"draft, base as it is now": {BaseVersion: 2, DraftRevision: draft.Revision},
+		"document, no base":        {DocumentJSON: edited},
+		"document, old base":       {DocumentJSON: edited, BaseVersion: 1, DraftRevision: draft.Revision},
+		"document, other draft":    {DocumentJSON: killed, BaseVersion: 2, DraftRevision: draft.Revision + 1},
+		"draft, unnamed":           {BaseVersion: 2},
+	} {
+		if err := publish(p); !conflict(err) {
+			t.Errorf("publishing with %s = %v, want a conflict", name, err)
+		}
+	}
+	for name, at := range map[string][2]int64{
+		"no base":        {0, draft.Revision},
+		"an old base":    {1, draft.Revision},
+		"no draft":       {2, 0},
+		"an other draft": {2, draft.Revision + 1},
+	} {
+		if _, err := save(killed, at[0], at[1]); !conflict(err) {
+			t.Errorf("saving over %s = %v, want a conflict", name, err)
+		}
+	}
+	if _, err := svc.DiscardDraft(ctx, "shop", "prod", draft.Revision+1, Actor{}); !conflict(err) {
+		t.Errorf("discarding another draft = %v, want a conflict", err)
+	}
+	if rel, _ := svc.GetRelease(ctx, "shop", "prod", 0); rel.Version != 2 || !rel.Document.Flags["pay"].Killed {
+		t.Fatalf("live = %+v, want v2 with pay killed", rel)
+	}
+
+	// A document of its own leaves the draft alone.
+	if err := publish(Publication{DocumentJSON: killed, BaseVersion: 2}); err != nil {
+		t.Fatal(err)
+	}
+	if d, _ := svc.GetDraft(ctx, "shop", "prod"); d.Revision != draft.Revision {
+		t.Errorf("draft = %+v, want it untouched", d)
+	}
+	// Reloaded and saved again, the draft goes out.
+	draft, err = save(killed, 3, draft.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := publish(Publication{BaseVersion: 3, DraftRevision: draft.Revision}); err != nil {
+		t.Fatal(err)
+	}
+	if d, _ := svc.GetDraft(ctx, "shop", "prod"); d.Revision != 0 {
+		t.Errorf("draft = %+v, want none", d)
 	}
 }
