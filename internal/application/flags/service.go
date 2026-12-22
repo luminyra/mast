@@ -2,9 +2,11 @@ package flags
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	domain "github.com/luminyra/mast/internal/domain/flags"
+	"github.com/luminyra/vane"
 	"github.com/luminyra/wake"
 )
 
@@ -15,6 +17,9 @@ type Service struct {
 	publisher Publisher
 	hub       *Hub
 	now       NowFunc
+
+	mu   sync.RWMutex
+	live map[string]live // by hubKey, the latest release last used
 }
 
 // New constructs a flags Service.
@@ -27,6 +32,7 @@ func New(store Store, audit Audit, publisher Publisher, hub *Hub) *Service {
 		audit:     audit,
 		publisher: publisher,
 		hub:       hub,
+		live:      map[string]live{},
 		now:       func() time.Time { return time.Now().UTC() },
 	}
 }
@@ -59,6 +65,44 @@ func (s *Service) GetRelease(ctx context.Context, appID, env string, version int
 		return domain.Release{}, domain.ErrNotFound("release not found")
 	}
 	return rel, nil
+}
+
+// live is a release ready to evaluate.
+type live struct {
+	release domain.Release
+	flags   *vane.Flags
+}
+
+// latest returns the latest release, compiled: the one in memory when it
+// still is the latest.
+func (s *Service) latest(ctx context.Context, appID, env string) (live, error) {
+	if err := domain.ValidateEnv(env); err != nil {
+		return live{}, err
+	}
+	version, err := s.store.LatestVersion(ctx, appID, env)
+	if err != nil {
+		return live{}, err
+	}
+	key := hubKey(appID, env)
+	s.mu.RLock()
+	l, ok := s.live[key]
+	s.mu.RUnlock()
+	if ok && l.release.Version == version {
+		return l, nil
+	}
+	if l.release, err = s.GetRelease(ctx, appID, env, version); err != nil {
+		return live{}, err
+	}
+	if l.flags, err = vane.New(l.release.Document, vane.Options{}); err != nil {
+		return live{}, err
+	}
+	// An environment without a release may be any name a client sent.
+	if version > 0 {
+		s.mu.Lock()
+		s.live[key] = l
+		s.mu.Unlock()
+	}
+	return l, nil
 }
 
 // ListReleases lists recent releases newest first.

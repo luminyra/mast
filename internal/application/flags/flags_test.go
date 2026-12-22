@@ -58,6 +58,11 @@ func (m *memStore) DeleteDraft(_ context.Context, appID, env string) (bool, erro
 	return ok, nil
 }
 
+func (m *memStore) LatestVersion(ctx context.Context, appID, env string) (int64, error) {
+	r, _, err := m.LatestRelease(ctx, appID, env)
+	return r.Version, err
+}
+
 func (m *memStore) LatestRelease(_ context.Context, appID, env string) (domain.Release, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -306,5 +311,67 @@ func TestStaleChangesConflict(t *testing.T) {
 	}
 	if d, _ := svc.GetDraft(ctx, "shop", "prod"); d.Revision != 0 {
 		t.Errorf("draft = %+v, want none", d)
+	}
+}
+
+type countingStore struct {
+	*memStore
+	documents int
+}
+
+func (s *countingStore) LatestRelease(ctx context.Context, app, env string) (domain.Release, bool, error) {
+	s.documents++
+	return s.memStore.LatestRelease(ctx, app, env)
+}
+
+func (s *countingStore) GetRelease(ctx context.Context, app, env string, v int64) (domain.Release, bool, error) {
+	s.documents++
+	return s.memStore.GetRelease(ctx, app, env, v)
+}
+
+// A release is read and compiled once, and the next one takes its place at
+// once. Waiting for one reads no document at all.
+func TestReleasesAreReadOnce(t *testing.T) {
+	ctx := t.Context()
+	store := &countingStore{memStore: newMemStore()}
+	svc := New(store, nil, nil, nil)
+	on := func() bool {
+		t.Helper()
+		snap, err := svc.Snapshot(ctx, "shop", "prod", vane.Context{Subject: "u1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ev, err := svc.Evaluate(ctx, "shop", "prod", "pay", vane.Context{Subject: "u1"}, false)
+		if err != nil || ev.ReleaseVersion != snap.ReleaseVersion {
+			t.Fatalf("Evaluate = %+v, %v, want release %d", ev, err, snap.ReleaseVersion)
+		}
+		return snap.Flags["pay"].Value == true && ev.Evaluation.Value == true
+	}
+	if on() {
+		t.Error("pay is on before the first release")
+	}
+	if _, err := svc.PublishRelease(ctx, "shop", "prod", Publication{DocumentJSON: `{"flags":{"pay":{"default":"on"}}}`}, Actor{}); err != nil {
+		t.Fatal(err)
+	}
+	store.documents = 0
+	for range 10 {
+		if !on() {
+			t.Fatal("pay is off")
+		}
+		if _, changed, err := svc.PollRelease(ctx, "shop", "prod", 1, time.Nanosecond); changed || err != nil {
+			t.Fatalf("PollRelease = %v, %v", changed, err)
+		}
+	}
+	if store.documents != 1 {
+		t.Errorf("the document was read %d times, want once", store.documents)
+	}
+	if _, err := svc.KillFlag(ctx, "shop", "prod", "pay", true, "", Actor{}); err != nil {
+		t.Fatal(err)
+	}
+	if on() {
+		t.Error("pay is on once killed")
+	}
+	if rel, changed, err := svc.PollRelease(ctx, "shop", "prod", 1, time.Nanosecond); !changed || err != nil || rel.Version != 2 || !rel.Document.Flags["pay"].Killed {
+		t.Errorf("PollRelease = %+v, %v, %v", rel, changed, err)
 	}
 }

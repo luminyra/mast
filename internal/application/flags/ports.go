@@ -24,6 +24,9 @@ type Store interface {
 	SaveDraft(ctx context.Context, d domain.Draft) (int64, error)
 	DeleteDraft(ctx context.Context, appID, env string) (bool, error)
 
+	// LatestVersion returns the version of the latest release, 0 before the
+	// first.
+	LatestVersion(ctx context.Context, appID, env string) (int64, error)
 	LatestRelease(ctx context.Context, appID, env string) (domain.Release, bool, error)
 	GetRelease(ctx context.Context, appID, env string, version int64) (domain.Release, bool, error)
 	ListReleases(ctx context.Context, appID, env string, limit int) ([]domain.Release, error)

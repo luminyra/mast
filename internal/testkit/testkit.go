@@ -167,6 +167,10 @@ func (m *memFlagStore) DeleteDraft(_ context.Context, app, env string) (bool, er
 	delete(m.drafts, app+":"+env)
 	return ok, nil
 }
+func (m *memFlagStore) LatestVersion(ctx context.Context, app, env string) (int64, error) {
+	r, _, err := m.LatestRelease(ctx, app, env)
+	return r.Version, err
+}
 func (m *memFlagStore) LatestRelease(_ context.Context, app, env string) (flagdomain.Release, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

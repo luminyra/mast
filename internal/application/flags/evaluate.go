@@ -32,7 +32,7 @@ func (s *Service) Evaluate(ctx context.Context, appID, env, flagKey string, call
 		return EvalResult{}, err
 	}
 	var (
-		doc     vane.Document
+		engine  *vane.Flags
 		version int64
 	)
 	if useDraft {
@@ -40,17 +40,16 @@ func (s *Service) Evaluate(ctx context.Context, appID, env, flagKey string, call
 		if err != nil {
 			return EvalResult{}, err
 		}
-		doc, version = d.Document, d.BaseVersion
+		if engine, err = vane.New(d.Document, vane.Options{}); err != nil {
+			return EvalResult{}, err
+		}
+		version = d.BaseVersion
 	} else {
-		rel, err := s.GetRelease(ctx, appID, env, 0)
+		l, err := s.latest(ctx, appID, env)
 		if err != nil {
 			return EvalResult{}, err
 		}
-		doc, version = rel.Document, rel.Version
-	}
-	engine, err := vane.New(doc, vane.Options{})
-	if err != nil {
-		return EvalResult{}, err
+		engine, version = l.flags, l.release.Version
 	}
 	evalCtx := vane.NewContext(ctx, caller)
 	ev := engine.Evaluate(evalCtx, flagKey)
@@ -68,27 +67,20 @@ func (s *Service) Evaluate(ctx context.Context, appID, env, flagKey string, call
 // Snapshot evaluates every non-server-only, non-killed flag for caller and
 // computes a stable ETag for conditional HTTP GET caching.
 func (s *Service) Snapshot(ctx context.Context, appID, env string, caller vane.Context) (SnapshotResult, error) {
-	if err := domain.ValidateEnv(env); err != nil {
-		return SnapshotResult{}, err
-	}
-	rel, err := s.GetRelease(ctx, appID, env, 0)
-	if err != nil {
-		return SnapshotResult{}, err
-	}
-	engine, err := vane.New(rel.Document, vane.Options{})
+	l, err := s.latest(ctx, appID, env)
 	if err != nil {
 		return SnapshotResult{}, err
 	}
 	evalCtx := vane.NewContext(ctx, caller)
-	snap := engine.Snapshot(evalCtx)
+	snap := l.flags.Snapshot(evalCtx)
 	payload, err := json.Marshal(snap)
 	if err != nil {
 		return SnapshotResult{}, err
 	}
-	sum := sha256.Sum256(fmt.Appendf(nil, "v%d:%s", rel.Version, payload))
+	sum := sha256.Sum256(fmt.Appendf(nil, "v%d:%s", l.release.Version, payload))
 	etag := `"` + hex.EncodeToString(sum[:12]) + `"`
 	return SnapshotResult{
-		ReleaseVersion: rel.Version,
+		ReleaseVersion: l.release.Version,
 		ETag:           etag,
 		Flags:          snap,
 	}, nil

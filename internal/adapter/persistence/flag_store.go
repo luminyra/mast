@@ -139,6 +139,11 @@ func (s *FlagStore) DeleteDraft(ctx context.Context, appID, env string) (bool, e
 	return n > 0, err
 }
 
+func (s *FlagStore) LatestVersion(ctx context.Context, appID, env string) (int64, error) {
+	return s.db.Get[int64](ctx, `SELECT coalesce(max(version), 0) FROM flag_releases WHERE app_id = @app AND env = @env`,
+		cask.Args{"app": appID, "env": env})
+}
+
 func (s *FlagStore) LatestRelease(ctx context.Context, appID, env string) (domain.Release, bool, error) {
 	row, err := s.db.Get[releaseRow](ctx, `
 		SELECT app_id, env, version, document_json::text, sha256, comment, published_by, published_at

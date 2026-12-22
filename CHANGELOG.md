@@ -24,6 +24,7 @@ All notable changes to mast are documented in this file.
 - `mast/sdk`: `Dial` uses TLS unless `ClientConfig.Insecure` is set; without either it used to fail. `ClientConfig.TLS` configures it. An interceptor in `DialOpts` no longer takes the place of the one that sends the key.
 - `mast/sdk`: `Reporter.Observe` reports a user's variant of a flag once every `ExposureInterval`, an hour by default, instead of on every evaluation. An experiment counts users from the first exposure after it starts, so one just reported joins it up to that much later. An evaluation takes about 0.17 µs of reporting instead of 1 µs.
 - `mast/sdk`: a full buffer drops the event that finds no room rather than the oldest, and is also bounded to 32 MiB. `Reporter.Dropped` counts what was lost, and `Run` logs it.
+- Each replica keeps the latest release of an environment compiled, and asks the database only for its version. With 200 flags a snapshot takes 0.14 ms instead of 3 to 4 ms, an evaluation 0.08 ms instead of 2 ms, and each look of a waiting `PollRelease` 0.08 ms instead of 1.5 ms.
 
 ### Fixed
 

@@ -14,8 +14,8 @@ const (
 )
 
 // PollRelease waits up to wait for a release newer than sinceVersion.
-// Across multiple mast replicas sharing one PostgreSQL database, it also
-// checks the database every 2 seconds in addition to immediate in-process wakeups.
+// One published by this replica is told at once; for those of the others it
+// asks the database for the latest version every 2 seconds.
 func (s *Service) PollRelease(ctx context.Context, appID, env string, sinceVersion int64, wait time.Duration) (domain.Release, bool, error) {
 	if err := domain.ValidateEnv(env); err != nil {
 		return domain.Release{}, false, err
@@ -31,43 +31,30 @@ func (s *Service) PollRelease(ctx context.Context, appID, env string, sinceVersi
 	ch, unsub := s.hub.Subscribe(appID, env)
 	defer unsub()
 
-	rel, err := s.GetRelease(ctx, appID, env, 0)
-	if err != nil {
-		return domain.Release{}, false, err
-	}
-	if rel.Version > sinceVersion {
-		return rel, true, nil
-	}
-
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	ticker := time.NewTicker(dbSyncInterval)
 	defer ticker.Stop()
 
 	for {
+		version, err := s.store.LatestVersion(ctx, appID, env)
+		if err != nil {
+			return domain.Release{}, false, err
+		}
+		if version > sinceVersion {
+			l, err := s.latest(ctx, appID, env)
+			return l.release, err == nil, err
+		}
 		select {
 		case <-ctx.Done():
 			return domain.Release{}, false, ctx.Err()
 		case <-timer.C:
 			return domain.Release{}, false, nil
 		case <-ch:
-			rel, err := s.GetRelease(ctx, appID, env, 0)
-			if err != nil {
-				return domain.Release{}, false, err
-			}
-			if rel.Version > sinceVersion {
-				return rel, true, nil
-			}
+			// Again before looking, for the same reason.
 			ch, unsub = s.hub.Subscribe(appID, env)
 			defer unsub()
 		case <-ticker.C:
-			rel, err := s.GetRelease(ctx, appID, env, 0)
-			if err != nil {
-				return domain.Release{}, false, err
-			}
-			if rel.Version > sinceVersion {
-				return rel, true, nil
-			}
 		}
 	}
 }
