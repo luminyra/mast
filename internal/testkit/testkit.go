@@ -64,7 +64,7 @@ func Start() (*Harness, error) {
 	eSvc := appevents.New(eStore, nil, nil, nil, nil, aud)
 	xSvc := appexp.New(xStore, eStore, aud, nil, nil)
 
-	auth := rpc.NewAuth([]string{appID}, map[string][]string{appID: {appKey}}, map[string]string{"ops": opKey}, nil, false)
+	auth := rpc.NewAuth([]string{appID}, map[string][]string{appID: {appKey}}, map[string]string{"ops": opKey}, nil)
 	_ = slog.Default()
 
 	var lc net.ListenConfig

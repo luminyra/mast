@@ -182,7 +182,7 @@ func registerService(c *ioc.Container) {
 func newServer(c *ioc.Container, lifecycle *srv.App) (*rest.Server, error) {
 	cfg, logger := c.Need[Config](), c.Need[*slog.Logger]()
 	verifier := c.Need[*wardsdk.Verifier]()
-	auth := rpc.NewAuth(cfg.AppIDs(), cfg.AppKeys(), cfg.Operators, verifier, len(cfg.Auth.GatewaySecrets) > 0)
+	auth := rpc.NewAuth(cfg.AppIDs(), cfg.AppKeys(), cfg.Operators, verifier)
 	auth.ConsoleApp = cfg.Auth.ConsoleApp
 	id := c.Need[membership]().identity
 	middleware := rpc.Middleware(auth, logger)
@@ -238,7 +238,7 @@ func newServer(c *ioc.Container, lifecycle *srv.App) (*rest.Server, error) {
 		TLSConfig:       id.ServerTLS(),
 		HTTPMiddleware:  httpMiddleware,
 		Middleware:      middleware,
-		Gateway:         rest.Options{ForwardHeaders: rpc.IdentityHeaders, CrossOrigin: trustedOrigins(cfg.HTTP.CORSOrigins)},
+		Gateway:         rest.Options{ForwardHeaders: wardsdk.GatewayHeaders, CrossOrigin: trustedOrigins(cfg.HTTP.CORSOrigins)},
 		Ready:           lifecycle.ReadyHandler(),
 		Instrumentation: oteltrans.Instrumentation(c.Need[*telemetry.Instruments]()),
 		TrustedProxies:  cfg.HTTP.TrustedProxies,

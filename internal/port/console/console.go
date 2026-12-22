@@ -13,6 +13,7 @@ import (
 	flagdomain "github.com/luminyra/mast/internal/domain/flags"
 	"github.com/luminyra/mast/internal/port/rpc"
 	"github.com/luminyra/trans"
+	ward "github.com/luminyra/ward/sdk"
 	"google.golang.org/grpc/metadata"
 )
 
@@ -156,7 +157,7 @@ func (h *Handler) settings(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) authenticated(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		md := metadata.MD{}
-		for _, name := range rpc.IdentityHeaders {
+		for _, name := range ward.GatewayHeaders {
 			if v := r.Header.Values(name); len(v) > 0 {
 				md.Set(name, v...)
 			}

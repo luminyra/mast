@@ -8,18 +8,13 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"log/slog"
-	"maps"
 	"slices"
 	"strings"
 
-	"github.com/luminyra/errs"
 	appflags "github.com/luminyra/mast/internal/application/flags"
-	"github.com/luminyra/seal"
-	"github.com/luminyra/seal/pass"
 	"github.com/luminyra/trans"
 	"github.com/luminyra/trans/rpc/mw"
 	ward "github.com/luminyra/ward/sdk"
-	"google.golang.org/grpc/metadata"
 )
 
 // ErrorDomain qualifies mast's API error reasons.
@@ -31,31 +26,13 @@ var (
 	errNoRole          = ErrorDomain.Error(trans.PermissionDenied, "MAST_NO_ROLE", "Your ward account has none of the roles viewer, editor and publisher in this app.")
 )
 
-var statusMap = map[string]trans.Code{
+// ToPublic maps mast domain errors onto trans status codes and public messages.
+var ToPublic = ErrorDomain.MapCodes(map[string]trans.Code{
 	"MAST_NOT_FOUND":        trans.NotFound,
 	"MAST_INVALID_ARGUMENT": trans.InvalidArgument,
 	"MAST_CONFLICT":         trans.AlreadyExists,
-	"MAST_FORBIDDEN":        trans.PermissionDenied,
 	"MAST_RATE_LIMITED":     trans.ResourceExhausted,
-}
-
-// ToPublic maps mast domain errors onto trans status codes and public messages.
-func ToPublic(err error) error {
-	code, _ := errs.Code.Outer(err)
-	status, ok := statusMap[code]
-	if !ok {
-		return err
-	}
-	msg, _ := errs.Public.Outer(err)
-	return errs.Wrap(ErrorDomain.Error(status, code, msg), err.Error())
-}
-
-// IdentityHeaders forwarded from HTTP gateway to gRPC metadata.
-var IdentityHeaders = []string{
-	pass.HeaderIssuer, pass.HeaderSubject, pass.HeaderApp, pass.HeaderSession, pass.HeaderDevice,
-	pass.HeaderPlatform, pass.HeaderRoles, pass.HeaderOrg, pass.HeaderOrgRoles, pass.HeaderScopes,
-	pass.HeaderAuthMethod, pass.HeaderClientIP, pass.HeaderSignature,
-}
+})
 
 type principalKey struct{}
 
@@ -94,7 +71,6 @@ type Caller struct {
 type Auth struct {
 	Apps     []string
 	Verifier *ward.Verifier
-	Gateway  bool
 	// ConsoleApp is the ward app of the web console. The console roles its
 	// users hold in it count in every app mast serves.
 	ConsoleApp string
@@ -104,11 +80,10 @@ type Auth struct {
 }
 
 // NewAuth constructs an Auth instance with constant-time key verification.
-func NewAuth(apps []string, appKeys map[string][]string, operatorKeys map[string]string, verifier *ward.Verifier, gateway bool) *Auth {
+func NewAuth(apps []string, appKeys map[string][]string, operatorKeys map[string]string, verifier *ward.Verifier) *Auth {
 	a := &Auth{
 		Apps:      apps,
 		Verifier:  verifier,
-		Gateway:   gateway,
 		appHashes: map[[sha256.Size]byte]string{},
 		opHashes:  map[[sha256.Size]byte]string{},
 	}
@@ -153,17 +128,6 @@ func (a *Auth) Authenticate(ctx context.Context, authorization string) (context.
 
 	if a.Verifier == nil {
 		return ctx, errUnauthenticated
-	}
-
-	md, _ := metadata.FromIncomingContext(ctx)
-	if a.Gateway && len(md.Get(pass.HeaderSignature)) > 0 {
-		id, err := a.Verifier.ReadIdentity(metadataCarrier(md))
-		if err != nil {
-			return ctx, err
-		}
-		p := id.Pass()
-		ctx = pass.WithIdentity(seal.WithClaims(ctx, p.Claims()), p)
-		return context.WithValue(ctx, principalKey{}, userPrincipal(id)), nil
 	}
 
 	ctx, err := a.Verifier.Authenticate(ctx, authorization)
@@ -267,13 +231,6 @@ func matchHash(table map[[sha256.Size]byte]string, secret string) (string, bool)
 	}
 	return "", false
 }
-
-type metadataCarrier metadata.MD
-
-func (m metadataCarrier) Get(name string) string { return strings.Join(metadata.MD(m).Get(name), "\n") }
-func (m metadataCarrier) Set(name, value string) { metadata.MD(m).Set(name, value) }
-func (m metadataCarrier) Del(name string)        { metadata.MD(m).Delete(name) }
-func (m metadataCarrier) Keys() []string         { return slices.Collect(maps.Keys(m)) }
 
 // Middleware returns the standard trans gRPC/HTTP middleware stack for mast.
 func Middleware(auth *Auth, logger *slog.Logger) []mw.Server {

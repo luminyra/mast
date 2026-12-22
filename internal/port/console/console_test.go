@@ -33,7 +33,7 @@ func get(t *testing.T, h http.Handler, path, token string, into any) int {
 func TestHandler(t *testing.T) {
 	envs := func(context.Context, string) ([]string, error) { return []string{"canary", "prod", "Bad!"}, nil }
 	h := &console.Handler{
-		Auth:     rpc.NewAuth([]string{"shop", "blog"}, map[string][]string{"shop": {"mk_shop"}}, map[string]string{"ops": "mo_ops"}, nil, false),
+		Auth:     rpc.NewAuth([]string{"shop", "blog"}, map[string][]string{"shop": {"mk_shop"}}, map[string]string{"ops": "mo_ops"}, nil),
 		Login:    &console.Login{Issuer: "https://auth.example.com", ClientID: "console"},
 		Settings: func(string) console.Settings { return console.Settings{} },
 		Envs:     func(ctx context.Context, app string) ([]string, error) { return envs(ctx, app) },
