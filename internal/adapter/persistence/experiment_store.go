@@ -108,9 +108,17 @@ func (s *ExperimentStore) CreateExperiment(ctx context.Context, exp domain.Exper
 }
 
 func (s *ExperimentStore) GetExperiment(ctx context.Context, appID, env, id string) (domain.Experiment, bool, error) {
+	return s.getExperiment(ctx, appID, env, id, "")
+}
+
+func (s *ExperimentStore) LockExperiment(ctx context.Context, appID, env, id string) (domain.Experiment, bool, error) {
+	return s.getExperiment(ctx, appID, env, id, " FOR UPDATE")
+}
+
+func (s *ExperimentStore) getExperiment(ctx context.Context, appID, env, id, lock string) (domain.Experiment, bool, error) {
 	row, err := s.db.Get[experimentRow](ctx, `
 		SELECT id, app_id, env, name, hypothesis, flag_key, control_variant, weights_json::text, primary_json::text, guardrails_json::text, state, winning_variant, conclusion, started_at, ended_at, created_at, updated_at
-		FROM experiments WHERE app_id = @app AND env = @env AND id = @id`,
+		FROM experiments WHERE app_id = @app AND env = @env AND id = @id`+lock,
 		cask.Args{"app": appID, "env": env, "id": id})
 	if errors.Is(err, cask.ErrNotFound) {
 		return domain.Experiment{}, false, nil

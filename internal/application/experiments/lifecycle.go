@@ -69,7 +69,7 @@ func (s *Service) Start(ctx context.Context, appID, env, id string, actor Actor)
 	err := s.store.Tx(ctx, func(ctx context.Context) error {
 		var ok bool
 		var err error
-		exp, ok, err = s.store.GetExperiment(ctx, appID, env, id)
+		exp, ok, err = s.store.LockExperiment(ctx, appID, env, id)
 		if err != nil {
 			return err
 		}
@@ -102,7 +102,7 @@ func (s *Service) Pause(ctx context.Context, appID, env, id string, actor Actor)
 	err := s.store.Tx(ctx, func(ctx context.Context) error {
 		var ok bool
 		var err error
-		exp, ok, err = s.store.GetExperiment(ctx, appID, env, id)
+		exp, ok, err = s.store.LockExperiment(ctx, appID, env, id)
 		if err != nil {
 			return err
 		}
@@ -135,7 +135,7 @@ func (s *Service) Conclude(ctx context.Context, appID, env, id, winningVariant, 
 	err := s.store.Tx(ctx, func(ctx context.Context) error {
 		var ok bool
 		var err error
-		exp, ok, err = s.store.GetExperiment(ctx, appID, env, id)
+		exp, ok, err = s.store.LockExperiment(ctx, appID, env, id)
 		if err != nil {
 			return err
 		}

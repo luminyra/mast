@@ -17,6 +17,9 @@ type Store interface {
 
 	CreateExperiment(ctx context.Context, exp domain.Experiment) error
 	GetExperiment(ctx context.Context, appID, env, id string) (domain.Experiment, bool, error)
+	// LockExperiment is GetExperiment for a change: the experiment stays as
+	// it is read until the transaction ends.
+	LockExperiment(ctx context.Context, appID, env, id string) (domain.Experiment, bool, error)
 	ListExperiments(ctx context.Context, appID, env string) ([]domain.Experiment, error)
 	UpdateExperiment(ctx context.Context, exp domain.Experiment) error
 

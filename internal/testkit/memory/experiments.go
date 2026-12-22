@@ -38,6 +38,10 @@ func (m *Experiments) GetExperiment(_ context.Context, app, env, id string) (exp
 	return e, ok, nil
 }
 
+func (m *Experiments) LockExperiment(ctx context.Context, app, env, id string) (expdomain.Experiment, bool, error) {
+	return m.GetExperiment(ctx, app, env, id)
+}
+
 func (m *Experiments) ListExperiments(_ context.Context, app, env string) ([]expdomain.Experiment, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
