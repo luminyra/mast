@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/luminyra/mast/event"
@@ -48,7 +49,8 @@ func (s *Service) IngestBatch(ctx context.Context, appID string, batch []domain.
 	now := s.now()
 	var anonymous []string
 	for _, ev := range batch {
-		if ev.SubjectID == "" && ev.AnonymousID != "" {
+		// PostgreSQL takes no NUL; such an event is rejected below.
+		if ev.SubjectID == "" && ev.AnonymousID != "" && !strings.ContainsRune(ev.AnonymousID, 0) {
 			anonymous = append(anonymous, ev.AnonymousID)
 		}
 	}

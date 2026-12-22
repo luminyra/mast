@@ -55,8 +55,11 @@ func (e Event) Validate() error {
 	if e.Value != nil && (math.IsNaN(*e.Value) || math.IsInf(*e.Value, 0)) {
 		return fault.Invalid("value must be a finite number", nil)
 	}
-	if flag, _ := e.Properties["flag"].(string); e.Name == ExposureEventName && len(flag) > 512 {
-		return fault.Invalid("properties.flag must be at most 512 bytes", nil)
+	// The flag of an exposure is in an index, which holds no long values.
+	if flag, ok := e.Properties["flag"]; ok && e.Name == ExposureEventName {
+		if s, ok := flag.(string); !ok || len(s) > 512 {
+			return fault.Invalid("properties.flag must be a string of at most 512 bytes", nil)
+		}
 	}
 	return nil
 }

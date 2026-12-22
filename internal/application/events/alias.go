@@ -2,6 +2,7 @@ package events
 
 import (
 	"context"
+	"strings"
 
 	domain "github.com/luminyra/mast/internal/domain/events"
 	"github.com/luminyra/mast/internal/domain/fault"
@@ -16,6 +17,9 @@ func (s *Service) AliasIdentity(ctx context.Context, appID, anonymousID, subject
 		veto.Field("subject_id", subjectID, veto.Required, veto.MaxRunes(128)),
 	); err != nil {
 		return fault.Invalid(err.Error(), err)
+	}
+	if strings.ContainsRune(anonymousID+subjectID, 0) {
+		return fault.Invalid("identifiers must not contain NUL characters", nil)
 	}
 	return s.store.UpsertAlias(ctx, domain.Alias{
 		AppID:       appID,

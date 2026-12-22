@@ -68,6 +68,9 @@ func (s *Service) ReportInstance(ctx context.Context, st domain.InstanceStatus) 
 	if st.InstanceID == "" {
 		return domain.InstanceStatus{}, fault.Invalid("instance_id is required", nil)
 	}
+	if len(st.InstanceID) > 1024 { // it is in an index
+		return domain.InstanceStatus{}, fault.Invalid("instance_id must be at most 1024 bytes", nil)
+	}
 	st.LastSeenAt = s.now()
 	if err := s.store.UpsertInstance(ctx, st); err != nil {
 		return domain.InstanceStatus{}, err
