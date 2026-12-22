@@ -73,7 +73,7 @@ func insert(t *testing.T, store *persistence.EventStore, batch ...events.Event) 
 
 // rollUp brings both series up to date and returns their counts of signups
 // and of people, bucket by bucket.
-func rollUp(t *testing.T, store *persistence.EventStore, app string) (hours, days [][2]int64) {
+func rollUp(t *testing.T, store *persistence.EventStore) (hours, days [][2]int64) {
 	t.Helper()
 	series := map[events.Granularity][][2]int64{}
 	for _, g := range []events.Granularity{events.GranularityHour, events.GranularityDay} {
@@ -105,7 +105,7 @@ func TestRollUpFollowsArrivals(t *testing.T) {
 		arrived("3", "bob", day.Add(9*time.Hour+50*time.Minute)),
 		arrived("4", "bob", day.Add(9*time.Hour+55*time.Minute)),
 	)
-	hours, days := rollUp(t, store, app)
+	hours, days := rollUp(t, store)
 	if want := [][2]int64{{1, 1}, {3, 2}}; !slices.Equal(hours, want) {
 		t.Errorf("hours = %v, want %v", hours, want)
 	}
@@ -114,11 +114,11 @@ func TestRollUpFollowsArrivals(t *testing.T) {
 	}
 
 	// The first batch arrived long ago; only what it touched since counts.
-	exec(t, db, `UPDATE events SET received_at = received_at - interval '1 hour' WHERE app_id = @app`, app)
-	exec(t, db, `UPDATE metric_rollups SET event_count = 100 WHERE app_id = @app AND granularity = 'hour'`, app)
+	exec(t, db, `UPDATE events SET received_at = received_at - interval '1 hour'`)
+	exec(t, db, `UPDATE metric_rollups SET event_count = 0 WHERE granularity = 'hour'`)
 	insert(t, store, arrived("5", "cat", day.Add(9*time.Hour)))
-	hours, days = rollUp(t, store, app)
-	if want := [][2]int64{{100, 1}, {4, 3}}; !slices.Equal(hours, want) {
+	hours, days = rollUp(t, store)
+	if want := [][2]int64{{0, 1}, {4, 3}}; !slices.Equal(hours, want) {
 		t.Errorf("hours after a late event = %v, want the second alone counted again: %v", hours, want)
 	}
 	if want := [][2]int64{{5, 3}}; !slices.Equal(days, want) {
@@ -126,9 +126,9 @@ func TestRollUpFollowsArrivals(t *testing.T) {
 	}
 }
 
-func exec(t *testing.T, db *cask.DB, query, app string) {
+func exec(t *testing.T, db *cask.DB, query string) {
 	t.Helper()
-	if _, err := db.Exec(t.Context(), query, cask.Args{"app": app}); err != nil {
+	if _, err := db.Exec(t.Context(), query, cask.Args{}); err != nil {
 		t.Fatal(err)
 	}
 }

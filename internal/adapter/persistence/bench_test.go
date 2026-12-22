@@ -169,7 +169,13 @@ func BenchmarkRollUp(b *testing.B) {
 // BenchmarkArchive moves 100,000 events to a directory.
 func BenchmarkArchive(b *testing.B) {
 	db := open(b)
-	svc := appevents.New(persistence.NewEventStore(db), archive.Dir(b.TempDir()), nil, nil, memory.IDs("ev"), nil)
+	store := persistence.NewEventStore(db)
+	svc := appevents.New(store, archive.Dir(b.TempDir()), nil, nil, memory.IDs("ev"), nil)
+	for _, g := range []events.Granularity{events.GranularityHour, events.GranularityDay} {
+		if _, err := store.RollUp(b.Context(), g, time.Now()); err != nil {
+			b.Fatal(err)
+		}
+	}
 	for b.Loop() {
 		b.StopTimer()
 		if _, err := db.Exec(b.Context(), `

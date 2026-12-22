@@ -57,6 +57,9 @@ type Store interface {
 	RollUp(ctx context.Context, g domain.Granularity, now time.Time) (int, error)
 	QueryMetricSeries(ctx context.Context, appID, env, eventName string, g domain.Granularity, start, end time.Time) ([]domain.MetricPoint, error)
 
+	// CountedTo returns up to when both series count what arrived, or the
+	// zero time before the first RollUp of either.
+	CountedTo(ctx context.Context) (time.Time, error)
 	// StartArchive notes that events before a time are being archived, so
 	// that metrics are no longer counted from what is left of them.
 	StartArchive(ctx context.Context, before time.Time) error

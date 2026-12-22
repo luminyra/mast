@@ -102,6 +102,7 @@ func TestArchiveSparesExperiments(t *testing.T) {
 		return string(b)
 	}
 
+	rollUp(t, store)
 	before := results()
 	n, err := svc.ArchiveBefore(ctx, now.Add(-30*24*time.Hour), 7)
 	if err != nil || n != total-needed || left() != needed+1 {

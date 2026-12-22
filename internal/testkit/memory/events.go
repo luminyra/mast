@@ -159,6 +159,8 @@ func (m *Events) QueryMetricSeries(_ context.Context, _, _, _ string, _ evdomain
 	return nil, nil
 }
 
+func (m *Events) CountedTo(context.Context) (time.Time, error) { return time.Now(), nil }
+
 func (m *Events) StartArchive(_ context.Context, _ time.Time) error { return nil }
 
 func (m *Events) ListArchiveBatch(_ context.Context, before time.Time, _ evdomain.Event, limit int) ([]evdomain.Event, error) {

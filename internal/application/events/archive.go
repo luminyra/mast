@@ -13,6 +13,10 @@ import (
 	domain "github.com/luminyra/mast/internal/domain/events"
 )
 
+// maxSeriesLag is how far the metric series may be behind for events to be
+// archived: further, and they are working off a backlog.
+const maxSeriesLag = 48 * time.Hour
+
 // ArchiveBefore moves raw events that occurred before the UTC day of before
 // from PostgreSQL to the archive, except those that an experiment which has
 // not ended is measured by. They are written batchSize at a time as gzipped
@@ -21,6 +25,10 @@ import (
 func (s *Service) ArchiveBefore(ctx context.Context, before time.Time, batchSize int) (int, error) {
 	if s.archive == nil {
 		return 0, nil
+	}
+	// The metric series may have yet to count what would go.
+	if counted, err := s.store.CountedTo(ctx); err != nil || counted.Before(s.now().Add(-maxSeriesLag)) {
+		return 0, err
 	}
 	// Whole days, so that a day's metrics are never counted again from what
 	// is left of it.

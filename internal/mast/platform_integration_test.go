@@ -60,6 +60,9 @@ interval = "100ms"
 name = "till"
 stream = %q
 subject_prefix = "till_%s"
+[rollup]
+every = "1s"
+day_every = "1s"
 [archive]
 enabled = true
 prefix = "%s/"

@@ -354,20 +354,75 @@ type bucketRow struct {
 // each of them whole, and returns how many there were. Buckets are cut in
 // UTC. One that began before the archived events is left as it is, since its
 // events may be gone.
+//
+// What arrived in the current hour or day comes first. A backlog, such as
+// all of history on the first run, follows one hour or day of arrivals at a
+// time, with the progress kept after each. It gets a 120th of an hour or
+// day, so that the current one is soon counted again; the next run goes on.
 func (s *EventStore) RollUp(ctx context.Context, g domain.Granularity, now time.Time) (int, error) {
 	unit, length := "hour", time.Hour
 	if g == domain.GranularityDay {
 		unit, length = "day", 24*time.Hour
 	}
 	job := "rollup." + unit
-	since, err := s.progress(ctx, job)
+	from, err := s.arrivalsFrom(ctx, job)
 	if err != nil {
 		return 0, err
 	}
+	current := now.UTC().Truncate(length)
+	if from.IsZero() || from.After(current) {
+		current = from
+	}
+	n, err := s.rollUpArrivals(ctx, g, unit, length, current, now.Add(rollupOverlap))
+	if err != nil {
+		return n, err
+	}
+	for started := time.Now(); from.Before(current); {
+		if time.Since(started) > length/120 {
+			return n, nil
+		}
+		to := from.UTC().Truncate(length).Add(length)
+		m, err := s.rollUpArrivals(ctx, g, unit, length, from, to)
+		n += m
+		if err != nil {
+			return n, err
+		}
+		if from = to; from.Before(current) {
+			if err := s.setProgress(ctx, job, from.Add(rollupOverlap)); err != nil {
+				return n, err
+			}
+		}
+	}
+	return n, s.setProgress(ctx, job, now)
+}
+
+// arrivalsFrom returns when the first event may have arrived that job has
+// not counted, or the zero time when there are no events.
+func (s *EventStore) arrivalsFrom(ctx context.Context, job string) (time.Time, error) {
+	done, err := s.progress(ctx, job)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if !done.IsZero() {
+		return done.Add(-rollupOverlap), nil
+	}
+	// Finding the first arrival would read every event. None arrived much
+	// before it occurred, by which there is an index.
+	first, err := s.db.Get[cask.Time](ctx, `SELECT min(occurred_at) FROM events`, cask.Args{})
+	if err != nil || first.IsZero() {
+		return time.Time{}, err
+	}
+	return first.Add(-domain.MaxClockFutureSkew), nil
+}
+
+// rollUpArrivals counts the buckets that the events of [from, to) reached,
+// the latest first.
+func (s *EventStore) rollUpArrivals(ctx context.Context, g domain.Granularity, unit string, length time.Duration, from, to time.Time) (int, error) {
 	buckets, err := s.db.List[bucketRow](ctx, `
 		SELECT DISTINCT app_id, env, name, date_trunc(@unit, occurred_at, 'UTC') AS bucket
-		FROM events WHERE received_at >= @since`,
-		cask.Args{"unit": unit, "since": since.Add(-rollupOverlap)})
+		FROM events WHERE received_at >= @from AND received_at < @to
+		ORDER BY bucket DESC`,
+		cask.Args{"unit": unit, "from": from, "to": to})
 	if err != nil {
 		return 0, err
 	}
@@ -376,11 +431,13 @@ func (s *EventStore) RollUp(ctx context.Context, g domain.Granularity, now time.
 			return 0, err
 		}
 	}
-	return len(buckets), s.setProgress(ctx, job, now)
+	return len(buckets), nil
 }
 
 // rollUpBucket counts one bucket. Grouping by person before counting takes a
-// hash table, where COUNT(DISTINCT) sorts every event.
+// hash table, where COUNT(DISTINCT) sorts every event. Only the archive takes
+// events away, so fewer than were counted before are what it left, and the
+// earlier count stands.
 func (s *EventStore) rollUpBucket(ctx context.Context, g domain.Granularity, b bucketRow, length time.Duration) error {
 	return s.db.Tx(ctx, func(ctx context.Context) error {
 		if _, err := s.db.Exec(ctx, `SET LOCAL work_mem = '64MB'`); err != nil {
@@ -402,7 +459,8 @@ func (s *EventStore) rollUpBucket(ctx context.Context, g domain.Granularity, b b
 			ON CONFLICT (app_id, env, event_name, granularity, bucket) DO UPDATE SET
 				event_count = EXCLUDED.event_count,
 				unique_subjects = EXCLUDED.unique_subjects,
-				value_sum = EXCLUDED.value_sum`,
+				value_sum = EXCLUDED.value_sum
+			WHERE metric_rollups.event_count <= EXCLUDED.event_count`,
 			cask.Args{"app": b.AppID, "env": b.Env, "name": b.Name, "gran": string(g), "from": b.Bucket, "to": b.Bucket.Add(length)})
 		return err
 	})
@@ -456,6 +514,21 @@ func (s *EventStore) QueryMetricSeries(ctx context.Context, appID, env, eventNam
 		})
 	}
 	return out, nil
+}
+
+func (s *EventStore) CountedTo(ctx context.Context) (time.Time, error) {
+	hours, err := s.progress(ctx, "rollup.hour")
+	if err != nil {
+		return time.Time{}, err
+	}
+	days, err := s.progress(ctx, "rollup.day")
+	if err != nil {
+		return time.Time{}, err
+	}
+	if days.Before(hours) {
+		return days, nil
+	}
+	return hours, nil
 }
 
 func (s *EventStore) StartArchive(ctx context.Context, before time.Time) error {

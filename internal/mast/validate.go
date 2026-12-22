@@ -66,6 +66,9 @@ func (c Config) Validate() error {
 	positive(&p, "webhooks.timeout", c.Webhooks.Timeout)
 	positive(&p, "rollup.every", c.Rollup.Every)
 	positive(&p, "rollup.day_every", c.Rollup.DayEvery)
+	if c.Archive.Enabled && max(c.Rollup.Every, c.Rollup.DayEvery) > 24*time.Hour {
+		p.Addf("rollup", "every and day_every must be a day at most with archive.enabled, which waits for them")
+	}
 	p.Check("retention", c.Retention.validate())
 	p.Check("limits", c.Limits.validate())
 	if most := (ordo.Layout{}).MaxNode(); c.NodeID < 0 || c.NodeID > most {
