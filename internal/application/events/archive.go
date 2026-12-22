@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"time"
 
@@ -17,18 +18,29 @@ import (
 // archived: further, and they are working off a backlog.
 const maxSeriesLag = 48 * time.Hour
 
+// ErrSeriesBehind is returned by ArchiveBefore while the metric series are
+// too far behind for anything to be archived.
+var ErrSeriesBehind = errors.New("the metric series are more than two days behind")
+
 // ArchiveBefore moves raw events that occurred before the UTC day of before
 // from PostgreSQL to the archive, except those that an experiment which has
-// not ended is measured by. They are written batchSize at a time as gzipped
-// JSON lines, one object for each app and day of a batch:
+// not ended is measured by and those of days that the metric series have yet
+// to reach. They are written batchSize at a time as gzipped JSON lines, one
+// object for each app and day of a batch:
 // `events/<app>/dt=<YYYY-MM-DD>/<digest>.jsonl.gz`.
 func (s *Service) ArchiveBefore(ctx context.Context, before time.Time, batchSize int) (int, error) {
 	if s.archive == nil {
 		return 0, nil
 	}
-	// The metric series may have yet to count what would go.
-	if counted, err := s.store.CountedTo(ctx); err != nil || counted.Before(s.now().Add(-maxSeriesLag)) {
+	counted, err := s.store.CountedTo(ctx)
+	if err != nil {
 		return 0, err
+	}
+	if counted.Before(s.now().Add(-maxSeriesLag)) {
+		return 0, ErrSeriesBehind
+	}
+	if counted.Before(before) {
+		before = counted
 	}
 	// Whole days, so that a day's metrics are never counted again from what
 	// is left of it.

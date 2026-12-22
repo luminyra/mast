@@ -133,7 +133,7 @@ func TestArchiveWaitsForTheSeries(t *testing.T) {
 	svc := appevents.New(store, archive.Dir(t.TempDir()), nil, nil, memory.IDs("ev"), nil)
 	day := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -5)
 	insert(t, store, arrived("1", "ann", day))
-	if n, err := svc.ArchiveBefore(t.Context(), day.AddDate(0, 0, 2), 10); err != nil || n != 0 {
+	if n, err := svc.ArchiveBefore(t.Context(), day.AddDate(0, 0, 2), 10); !errors.Is(err, appevents.ErrSeriesBehind) || n != 0 {
 		t.Errorf("archived %d, %v before anything was counted", n, err)
 	}
 	hours, days := rollUp(t, store)
@@ -142,5 +142,38 @@ func TestArchiveWaitsForTheSeries(t *testing.T) {
 	}
 	if n, err := svc.ArchiveBefore(t.Context(), day.AddDate(0, 0, 2), 10); err != nil || n != 1 {
 		t.Errorf("archived %d, %v, want 1", n, err)
+	}
+}
+
+// Series that are a little behind do not hold up the archive, but the days
+// they have not reached stay.
+func TestArchiveLeavesWhatIsNotCounted(t *testing.T) {
+	db := open(t)
+	store := persistence.NewEventStore(db)
+	svc := appevents.New(store, archive.Dir(t.TempDir()), nil, nil, memory.IDs("ev"), nil)
+	now := time.Now().UTC()
+	today := now.Truncate(24 * time.Hour)
+	at := func(id string, at time.Time) events.Event {
+		e := arrived(id, "ann", at)
+		e.ReceivedAt = at
+		return e
+	}
+	insert(t, store, at("1", today.AddDate(0, 0, -3)))
+	counted := now.Add(-47 * time.Hour)
+	for _, g := range []events.Granularity{events.GranularityHour, events.GranularityDay} {
+		if _, err := store.RollUp(t.Context(), g, counted); err != nil {
+			t.Fatal(err)
+		}
+	}
+	insert(t, store, at("2", today.Add(-time.Hour)))
+	if n, err := svc.ArchiveBefore(t.Context(), now, 10); err != nil || n != 1 {
+		t.Errorf("archived %d, %v, want the counted event alone", n, err)
+	}
+	want := [][2]int64{{1, 1}, {1, 1}}
+	if hours, days := rollUp(t, store); !slices.Equal(hours, want) || !slices.Equal(days, want) {
+		t.Errorf("hours = %v, days = %v, want %v", hours, days, want)
+	}
+	if n, err := svc.ArchiveBefore(t.Context(), now, 10); err != nil || n != 1 {
+		t.Errorf("archived %d, %v once counted, want 1", n, err)
 	}
 }

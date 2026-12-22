@@ -62,6 +62,10 @@ func jobs(cfg Config, db *cask.DB, flags *appflags.Service, events *appevents.Se
 				if n > 0 {
 					logger.InfoContext(ctx, "archived cold events", slog.Int("count", n))
 				}
+				if errors.Is(err, appevents.ErrSeriesBehind) {
+					logger.WarnContext(ctx, "nothing archived until the rollups catch up", slog.Any("error", err))
+					return nil
+				}
 				return err
 			},
 		})
