@@ -1,7 +1,8 @@
+//go:build integration
+
 package persistence_test
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -17,6 +18,7 @@ import (
 	appevents "github.com/luminyra/mast/internal/application/events"
 	appflags "github.com/luminyra/mast/internal/application/flags"
 	"github.com/luminyra/mast/internal/domain/events"
+	"github.com/luminyra/mast/internal/testkit/memory"
 	"github.com/luminyra/resil"
 	"github.com/luminyra/vane"
 )
@@ -48,7 +50,6 @@ func BenchmarkIngest(b *testing.B) {
 				pub.Outbox = newOutbox(b, db)
 			}
 			svc := appevents.New(persistence.NewEventStore(db), nil, limiter, pub, gen, nil)
-			app := testApp(b, db)
 			n := 0
 			for b.Loop() {
 				batch := make([]events.Event, 500)
@@ -106,7 +107,6 @@ func BenchmarkPoll(b *testing.B) {
 
 func releasedFlags(b *testing.B, n int) (*appflags.Service, string) {
 	db := open(b)
-	app := testApp(b, db)
 	list := make([]string, n)
 	for i := range list {
 		list[i] = fmt.Sprintf(`"flag-%d":{"default":"off","rules":[{"id":"staff","roles":["staff"],"serve":"on"},{"id":"ramp","percent":25,"serve":"on"}]}`, i)
@@ -134,31 +134,11 @@ func newOutbox(tb testing.TB, db *cask.DB) *outbox.Outbox {
 	return box
 }
 
-// testApp returns an app ID of its own and removes the app's rows when the
-// test ends.
-func testApp(tb testing.TB, db *cask.DB) string {
-	tb.Helper()
-	app := fmt.Sprintf("test-%d", time.Now().UnixNano())
-	tb.Cleanup(func() {
-		ctx := context.WithoutCancel(tb.Context())
-		for _, table := range []string{
-			"flag_drafts", "flag_releases", "flag_instances", "events", "event_schemas", "ingest_errors",
-			"identity_aliases", "metric_rollups", "experiments", "experiment_results",
-		} {
-			if _, err := db.Exec(ctx, `DELETE FROM `+table+` WHERE app_id = @app`, cask.Args{"app": app}); err != nil {
-				tb.Errorf("clean %s: %v", table, err)
-			}
-		}
-		_, _ = db.Exec(ctx, `DELETE FROM mast_events_outbox WHERE convert_from(envelope,'UTF8') LIKE @app`, cask.Args{"app": "%" + app + "%"})
-	})
-	return app
-}
-
 // BenchmarkRollUp brings the series up to date while an app sends 10,000
 // events a minute, its limit, and has done so for two hours.
 func BenchmarkRollUp(b *testing.B) {
 	db := open(b)
-	store, app := persistence.NewEventStore(db), testApp(b, db)
+	store := persistence.NewEventStore(db)
 	if _, err := db.Exec(b.Context(), `
 		INSERT INTO events (app_id, event_id, env, name, subject_id, anonymous_id, value, occurred_at, received_at)
 		SELECT @app, i::text, 'prod', (ARRAY['page.viewed','signup','order.paid','search','$mast.exposure'])[1 + i % 5],
@@ -184,8 +164,7 @@ func BenchmarkRollUp(b *testing.B) {
 // BenchmarkArchive moves 100,000 events to a directory.
 func BenchmarkArchive(b *testing.B) {
 	db := open(b)
-	app := testApp(b, db)
-	svc := appevents.New(persistence.NewEventStore(db), archive.Dir(b.TempDir()), nil, nil, nil, nil)
+	svc := appevents.New(persistence.NewEventStore(db), archive.Dir(b.TempDir()), nil, nil, memory.IDs("ev"), nil)
 	for b.Loop() {
 		b.StopTimer()
 		if _, err := db.Exec(b.Context(), `

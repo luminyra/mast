@@ -1,8 +1,6 @@
 package events
 
 import (
-	"fmt"
-	"sync/atomic"
 	"time"
 )
 
@@ -17,17 +15,8 @@ type Service struct {
 	now       func() time.Time
 }
 
-type fallbackIDGen struct{ seq atomic.Int64 }
-
-func (g *fallbackIDGen) Next() (string, error) {
-	return fmt.Sprintf("ev-%d-%d", time.Now().UTC().UnixNano(), g.seq.Add(1)), nil
-}
-
 // New constructs an events Service. A nil audit records nothing.
 func New(store Store, archive Archive, limiter RateLimiter, publisher Publisher, ids IDGen, audit Audit) *Service {
-	if ids == nil {
-		ids = &fallbackIDGen{}
-	}
 	return &Service{
 		store:     store,
 		archive:   archive,

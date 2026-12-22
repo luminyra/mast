@@ -1,0 +1,252 @@
+package memory
+
+import (
+	"context"
+	"slices"
+	"sync"
+	"time"
+
+	appevents "github.com/luminyra/mast/internal/application/events"
+	appexp "github.com/luminyra/mast/internal/application/experiments"
+	evdomain "github.com/luminyra/mast/internal/domain/events"
+	expdomain "github.com/luminyra/mast/internal/domain/experiments"
+)
+
+var (
+	_ appevents.Store            = (*Events)(nil)
+	_ appexp.ExposureEventReader = (*Events)(nil)
+)
+
+// Events is an appevents.Store and an appexp.ExposureEventReader in memory. Its Tx does not roll back.
+type Events struct {
+	mu      sync.Mutex
+	schemas map[string]evdomain.Schema
+	events  []evdomain.Event
+	seen    map[string]struct{}
+	errors  []evdomain.IngestError
+	aliases map[string]string
+}
+
+// NewEvents returns an empty store.
+func NewEvents() *Events {
+	return &Events{
+		schemas: map[string]evdomain.Schema{},
+		seen:    map[string]struct{}{},
+		aliases: map[string]string{},
+	}
+}
+
+func (m *Events) Tx(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) }
+
+func (m *Events) UpsertSchema(_ context.Context, s evdomain.Schema) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.schemas[s.AppID+":"+s.Name] = s
+	return nil
+}
+
+func (m *Events) GetSchema(_ context.Context, app, name string) (evdomain.Schema, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, ok := m.schemas[app+":"+name]
+	return s, ok, nil
+}
+
+func (m *Events) ListSchemas(_ context.Context, app string) ([]evdomain.Schema, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []evdomain.Schema
+	for _, s := range m.schemas {
+		if s.AppID == app {
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
+func (m *Events) DeleteSchema(_ context.Context, app, name string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, ok := m.schemas[app+":"+name]
+	delete(m.schemas, app+":"+name)
+	return ok, nil
+}
+
+func (m *Events) InsertEvents(_ context.Context, batch []evdomain.Event) ([]evdomain.Event, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var inserted []evdomain.Event
+	for _, ev := range batch {
+		k := ev.AppID + ":" + ev.EventID
+		if _, exists := m.seen[k]; exists {
+			continue
+		}
+		m.seen[k] = struct{}{}
+		m.events = append(m.events, ev)
+		inserted = append(inserted, ev)
+	}
+	return inserted, nil
+}
+
+func (m *Events) RecordIngestErrors(_ context.Context, errs []evdomain.IngestError) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.errors = append(m.errors, errs...)
+	return nil
+}
+
+func (m *Events) UpsertAlias(_ context.Context, a evdomain.Alias) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.aliases[a.AppID+":"+a.AnonymousID] = a.SubjectID
+	return nil
+}
+
+func (m *Events) ResolveAliases(_ context.Context, appID string, anonymousIDs []string) (map[string]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := map[string]string{}
+	for _, id := range anonymousIDs {
+		if s, ok := m.aliases[appID+":"+id]; ok {
+			out[id] = s
+		}
+	}
+	return out, nil
+}
+
+func (m *Events) ListRecentEvents(_ context.Context, app, env, name, subj string, _ appevents.Position, limit int) ([]evdomain.Event, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []evdomain.Event
+	for i := len(m.events) - 1; i >= 0 && len(out) < limit; i-- {
+		e := m.events[i]
+		if e.AppID != app {
+			continue
+		}
+		if env != "" && e.Env != env {
+			continue
+		}
+		if name != "" && e.Name != name {
+			continue
+		}
+		if subj != "" && e.SubjectID != subj && e.AnonymousID != subj {
+			continue
+		}
+		out = append(out, e)
+	}
+	return out, nil
+}
+
+func (m *Events) ListIngestErrors(_ context.Context, app string, _ appevents.Position, limit int) ([]evdomain.IngestError, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []evdomain.IngestError
+	for i := len(m.errors) - 1; i >= 0 && len(out) < limit; i-- {
+		if m.errors[i].AppID == app {
+			out = append(out, m.errors[i])
+		}
+	}
+	return out, nil
+}
+
+func (m *Events) DeleteIngestErrors(context.Context, time.Time) error { return nil }
+
+func (m *Events) RollUp(context.Context, evdomain.Granularity, time.Time) (int, error) {
+	return 0, nil
+}
+
+func (m *Events) QueryMetricSeries(_ context.Context, _, _, _ string, _ evdomain.Granularity, _, _ time.Time) ([]evdomain.MetricPoint, error) {
+	return nil, nil
+}
+
+func (m *Events) StartArchive(_ context.Context, _ time.Time) error { return nil }
+
+func (m *Events) ListArchiveBatch(_ context.Context, before time.Time, _ evdomain.Event, limit int) ([]evdomain.Event, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []evdomain.Event
+	for _, e := range m.events {
+		if e.OccurredAt.Before(before) && len(out) < limit {
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}
+
+func (m *Events) DeleteArchivedEvents(_ context.Context, app string, ids []string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.events = slices.DeleteFunc(m.events, func(e evdomain.Event) bool { return e.AppID == app && slices.Contains(ids, e.EventID) })
+	return nil
+}
+
+func (m *Events) ListExposures(_ context.Context, app, env, flagKey string, start, end time.Time) ([]expdomain.Exposure, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []expdomain.Exposure
+	for _, e := range m.events {
+		if e.AppID != app || e.Env != env || e.Name != evdomain.ExposureEventName {
+			continue
+		}
+		if f, _ := e.Properties["flag"].(string); f != flagKey {
+			continue
+		}
+		if !start.IsZero() && e.OccurredAt.Before(start) {
+			continue
+		}
+		if !end.IsZero() && e.OccurredAt.After(end) {
+			continue
+		}
+		subj := e.SubjectID
+		if subj == "" {
+			if mapped, ok := m.aliases[app+":"+e.AnonymousID]; ok {
+				subj = mapped
+			} else {
+				subj = e.AnonymousID
+			}
+		}
+		variant, _ := e.Properties["variant"].(string)
+		out = append(out, expdomain.Exposure{SubjectID: subj, Variant: variant, ExposedAt: e.OccurredAt})
+	}
+	return out, nil
+}
+
+func (m *Events) ListOutcomes(_ context.Context, app, env string, eventNames []string, start, end time.Time) ([]expdomain.OutcomeEvent, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	wanted := map[string]struct{}{}
+	for _, n := range eventNames {
+		wanted[n] = struct{}{}
+	}
+	var out []expdomain.OutcomeEvent
+	for _, e := range m.events {
+		if e.AppID != app || e.Env != env {
+			continue
+		}
+		if _, ok := wanted[e.Name]; !ok {
+			continue
+		}
+		if !start.IsZero() && e.OccurredAt.Before(start) {
+			continue
+		}
+		if !end.IsZero() && e.OccurredAt.After(end) {
+			continue
+		}
+		subj := e.SubjectID
+		if subj == "" {
+			if mapped, ok := m.aliases[app+":"+e.AnonymousID]; ok {
+				subj = mapped
+			} else {
+				subj = e.AnonymousID
+			}
+		}
+		var v float64
+		hasVal := false
+		if e.Value != nil {
+			v = *e.Value
+			hasVal = true
+		}
+		out = append(out, expdomain.OutcomeEvent{SubjectID: subj, EventName: e.Name, Value: v, HasValue: hasVal, OccurredAt: e.OccurredAt})
+	}
+	return out, nil
+}

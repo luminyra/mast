@@ -1,31 +1,22 @@
+//go:build integration
+
 package mast
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
-	"os"
 	"sync"
 	"testing"
 	"time"
 
-	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/luminyra/cask"
+	"github.com/luminyra/cask/casktest"
 	"github.com/luminyra/dove/outbox"
 	"github.com/luminyra/tick"
 )
 
 // Replicas share the jobs: each occurrence runs once, whoever takes it.
 func TestReplicasShareJobs(t *testing.T) {
-	url := os.Getenv("MAST_TEST_DATABASE_URL")
-	if url == "" {
-		t.Skip("MAST_TEST_DATABASE_URL is not set")
-	}
-	db, err := cask.Open("pgx", cask.PoolConfig{URL: url}, cask.Config{Dialect: cask.Postgres})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
+	db := casktest.Open(t, "MAST_TEST_DATABASE_URL", nil)
 	box, err := outbox.New(db.Pool(), outbox.Config{Table: outboxTable, Dialect: outbox.Postgres})
 	if err != nil {
 		t.Fatal(err)
@@ -39,7 +30,7 @@ func TestReplicasShareJobs(t *testing.T) {
 	var mu sync.Mutex
 	runs := map[time.Time]int{}
 	job := tick.Job{
-		Name: fmt.Sprintf("test-%d", time.Now().UnixNano()), Schedule: tick.Every(200 * time.Millisecond), Timeout: time.Second,
+		Name: "test", Schedule: tick.Every(200 * time.Millisecond), Timeout: time.Second,
 		Run: func(ctx context.Context) error {
 			at, _ := tick.Scheduled(ctx)
 			mu.Lock()

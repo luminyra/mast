@@ -1,3 +1,5 @@
+//go:build integration
+
 package persistence_test
 
 import (
@@ -18,6 +20,7 @@ import (
 	appexp "github.com/luminyra/mast/internal/application/experiments"
 	"github.com/luminyra/mast/internal/domain/events"
 	"github.com/luminyra/mast/internal/domain/experiments"
+	"github.com/luminyra/mast/internal/testkit/memory"
 )
 
 // The archive takes everything that is old in one go, except what an
@@ -25,12 +28,11 @@ import (
 // and lets the rest go.
 func TestArchiveSparesExperiments(t *testing.T) {
 	db := open(t)
-	app := testApp(t, db)
 	ctx := t.Context()
 	store := persistence.NewEventStore(db)
 	dir := t.TempDir()
-	svc := appevents.New(store, archive.Dir(dir), nil, nil, nil, nil)
-	exps := appexp.New(persistence.NewExperimentStore(db), store, nil, nil, nil)
+	svc := appevents.New(store, archive.Dir(dir), nil, nil, memory.IDs("ev"), nil)
+	exps := appexp.New(persistence.NewExperimentStore(db), store, nil, nil, memory.IDs("exp"))
 
 	now := time.Now().UTC()
 	start := now.Add(-90 * 24 * time.Hour)

@@ -1,6 +1,5 @@
 GO ?= go
 BUF ?= buf
-COVER_MIN ?= 80
 
 WORKSPACE := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))../go.work)
 export GOWORK ?= $(if $(wildcard $(WORKSPACE)),$(WORKSPACE),off)
@@ -20,15 +19,18 @@ fmt: ## Format Go source files
 fmt-check: ## Verify Go source formatting
 	@files="$$(gofmt -l .)"; if [ -n "$$files" ]; then printf '%s\n' "$$files"; exit 1; fi
 
-vet: ## Run Go static analysis across all modules
-	$(GO) vet ./...
+tidy: ## Verify module metadata against the published dependencies
+	@for dir in . api event sdk; do echo "== $$dir"; (cd "$$dir" && GOWORK=off $(GO) mod tidy -diff) || exit 1; done
+
+vet: ## Run Go static analysis across all modules, the integration tests included
+	$(GO) vet -tags=integration ./...
 	cd api && $(GO) vet ./...
 	cd event && $(GO) vet ./...
 	cd sdk && $(GO) vet ./...
 
 fix: ## Fail if go fix would change a file in any module
 	@status=0; for dir in . api event sdk; do \
-		out=$$(cd "$$dir" && $(GO) fix -diff ./...); \
+		out=$$(cd "$$dir" && $(GO) fix -diff ./... && $(GO) fix -tags=integration -diff ./...); \
 		if [ -n "$$out" ]; then printf '%s\n' "$$out"; status=1; fi; \
 	done; exit $$status
 
@@ -36,16 +38,16 @@ caskvet: ## Check transaction context propagation
 	$(GO) tool caskvet ./...
 
 lint: ## Run golangci-lint
-	golangci-lint run ./...
+	golangci-lint run --build-tags integration ./...
 
 test: ## Run unit tests with the race detector across all modules
 	$(GO) test -race -shuffle=on -count=1 ./...
 	cd event && $(GO) test -race -shuffle=on -count=1 ./...
 	cd sdk && $(GO) test -race -shuffle=on -count=1 -cover ./...
 
-check: fmt-check vet fix caskvet test ## Run repository checks
+check: fmt-check tidy vet fix caskvet test integration ## Run repository checks
 
-integration: ## Run integration tests against a disposable PostgreSQL
+integration: ## Run unit and integration tests against a disposable PostgreSQL and NATS
 	./deploy/integration.sh "$(GO)"
 
 dev: ## Run mast and dependencies with Docker Compose

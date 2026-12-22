@@ -1,4 +1,4 @@
-package events
+package events_test
 
 import (
 	"context"
@@ -12,180 +12,23 @@ import (
 	"time"
 
 	"github.com/luminyra/mast/event"
+	appevents "github.com/luminyra/mast/internal/application/events"
 	domain "github.com/luminyra/mast/internal/domain/events"
+	"github.com/luminyra/mast/internal/testkit/memory"
 )
 
-type memEventStore struct {
-	mu      sync.Mutex
-	schemas map[string]domain.Schema
-	events  []domain.Event
-	seen    map[string]struct{}
-	errors  []domain.IngestError
-	aliases map[string]string
-	// deleteErr fails the next deletion.
-	deleteErr error
+// forgetful fails the first deletion.
+type forgetful struct {
+	*memory.Events
+	failed bool
 }
 
-func newMemEventStore() *memEventStore {
-	return &memEventStore{
-		schemas: map[string]domain.Schema{},
-		seen:    map[string]struct{}{},
-		aliases: map[string]string{},
+func (s *forgetful) DeleteArchivedEvents(ctx context.Context, app string, ids []string) error {
+	if !s.failed {
+		s.failed = true
+		return errors.New("connection lost")
 	}
-}
-
-func (m *memEventStore) Tx(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) }
-
-func (m *memEventStore) UpsertSchema(_ context.Context, s domain.Schema) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.schemas[s.AppID+":"+s.Name] = s
-	return nil
-}
-
-func (m *memEventStore) GetSchema(_ context.Context, appID, name string) (domain.Schema, bool, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	s, ok := m.schemas[appID+":"+name]
-	return s, ok, nil
-}
-
-func (m *memEventStore) ListSchemas(_ context.Context, appID string) ([]domain.Schema, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	var out []domain.Schema
-	for _, s := range m.schemas {
-		if s.AppID == appID {
-			out = append(out, s)
-		}
-	}
-	return out, nil
-}
-
-func (m *memEventStore) DeleteSchema(_ context.Context, appID, name string) (bool, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	k := appID + ":" + name
-	_, ok := m.schemas[k]
-	delete(m.schemas, k)
-	return ok, nil
-}
-
-func (m *memEventStore) InsertEvents(_ context.Context, batch []domain.Event) ([]domain.Event, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	var inserted []domain.Event
-	for _, ev := range batch {
-		k := ev.AppID + ":" + ev.EventID
-		if _, exists := m.seen[k]; exists {
-			continue
-		}
-		m.seen[k] = struct{}{}
-		m.events = append(m.events, ev)
-		inserted = append(inserted, ev)
-	}
-	return inserted, nil
-}
-
-func (m *memEventStore) RecordIngestErrors(_ context.Context, errs []domain.IngestError) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.errors = append(m.errors, errs...)
-	return nil
-}
-
-func (m *memEventStore) UpsertAlias(_ context.Context, a domain.Alias) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.aliases[a.AppID+":"+a.AnonymousID] = a.SubjectID
-	return nil
-}
-
-func (m *memEventStore) ResolveAliases(_ context.Context, appID string, anonymousIDs []string) (map[string]string, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	out := map[string]string{}
-	for _, id := range anonymousIDs {
-		if s, ok := m.aliases[appID+":"+id]; ok {
-			out[id] = s
-		}
-	}
-	return out, nil
-}
-
-func (m *memEventStore) ListRecentEvents(_ context.Context, appID, _, _, _ string, _ Position, limit int) ([]domain.Event, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	var out []domain.Event
-	for _, e := range m.events {
-		if e.AppID == appID {
-			out = append(out, e)
-		}
-	}
-	if len(out) > limit {
-		out = out[:limit]
-	}
-	return out, nil
-}
-
-func (m *memEventStore) DeleteIngestErrors(context.Context, time.Time) error { return nil }
-
-func (m *memEventStore) ListIngestErrors(_ context.Context, appID string, _ Position, _ int) ([]domain.IngestError, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	var out []domain.IngestError
-	for _, e := range m.errors {
-		if e.AppID == appID {
-			out = append(out, e)
-		}
-	}
-	return out, nil
-}
-
-func (m *memEventStore) RollUp(context.Context, domain.Granularity, time.Time) (int, error) {
-	return 0, nil
-}
-
-func (m *memEventStore) QueryMetricSeries(_ context.Context, _, _, _ string, _ domain.Granularity, _, _ time.Time) ([]domain.MetricPoint, error) {
-	return nil, nil
-}
-
-func (m *memEventStore) StartArchive(context.Context, time.Time) error { return nil }
-
-func (m *memEventStore) ListArchiveBatch(_ context.Context, before time.Time, _ domain.Event, limit int) ([]domain.Event, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	var out []domain.Event
-	for _, e := range m.events {
-		if e.OccurredAt.Before(before) && len(out) < limit {
-			out = append(out, e)
-		}
-	}
-	return out, nil
-}
-
-func (m *memEventStore) DeleteArchivedEvents(_ context.Context, appID string, eventIDs []string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if err := m.deleteErr; err != nil {
-		m.deleteErr = nil
-		return err
-	}
-	del := map[string]struct{}{}
-	for _, id := range eventIDs {
-		del[id] = struct{}{}
-	}
-	var kept []domain.Event
-	for _, e := range m.events {
-		if e.AppID == appID {
-			if _, ok := del[e.EventID]; ok {
-				continue
-			}
-		}
-		kept = append(kept, e)
-	}
-	m.events = kept
-	return nil
+	return s.Events.DeleteArchivedEvents(ctx, app, ids)
 }
 
 type memArchive struct {
@@ -209,9 +52,9 @@ func (a *memArchive) PutObject(_ context.Context, key, _ string, r io.Reader, _ 
 
 func TestIngestSchemaAliasAndArchive(t *testing.T) {
 	ctx := context.Background()
-	store := newMemEventStore()
+	store := memory.NewEvents()
 	arch := &memArchive{}
-	svc := New(store, arch, nil, nil, nil, nil)
+	svc := appevents.New(store, arch, nil, nil, memory.IDs("ev"), nil)
 	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
 	svc.SetClock(func() time.Time { return now })
 
@@ -223,7 +66,7 @@ func TestIngestSchemaAliasAndArchive(t *testing.T) {
 			{Name: "plan", Type: domain.FieldString, Required: true},
 			{Name: "secret", Type: domain.FieldString},
 		},
-	}, Actor{})
+	}, appevents.Actor{})
 	if err != nil {
 		t.Fatalf("RegisterSchema: %v", err)
 	}
@@ -290,7 +133,7 @@ func (p *published) PublishEventsIngested(_ context.Context, batch []event.Event
 // the database would refuse does not take the others with it.
 func TestIngestPublishesNewEventsAlone(t *testing.T) {
 	pub := &published{}
-	svc := New(newMemEventStore(), nil, nil, pub, nil, nil)
+	svc := appevents.New(memory.NewEvents(), nil, nil, pub, memory.IDs("ev"), nil)
 	ev := func(id string) domain.Event { return domain.Event{EventID: id, Name: "signup", SubjectID: "u"} }
 	nan := math.NaN()
 	bad := ev("bad")
@@ -316,13 +159,16 @@ func TestIngestPublishesNewEventsAlone(t *testing.T) {
 // object the next time.
 func TestArchiveAgainAfterFailure(t *testing.T) {
 	old := time.Now().Add(-72 * time.Hour).UTC().Truncate(24 * time.Hour)
-	store := newMemEventStore()
+	store := &forgetful{Events: memory.NewEvents()}
 	arch := &memArchive{}
-	svc := New(store, arch, nil, nil, nil, nil)
+	svc := appevents.New(store, arch, nil, nil, memory.IDs("ev"), nil)
+	var batch []domain.Event
 	for i := range 5 {
-		store.events = append(store.events, domain.Event{EventID: fmt.Sprint(i), AppID: "shop", Name: "viewed", OccurredAt: old})
+		batch = append(batch, domain.Event{EventID: fmt.Sprint(i), AppID: "shop", Name: "viewed", OccurredAt: old})
 	}
-	store.deleteErr = errors.New("connection lost")
+	if _, err := store.InsertEvents(t.Context(), batch); err != nil {
+		t.Fatal(err)
+	}
 	if n, err := svc.ArchiveBefore(t.Context(), time.Now(), 3); err == nil || n != 0 {
 		t.Fatalf("ArchiveBefore = %d, %v, want the failure", n, err)
 	}

@@ -1,4 +1,4 @@
-package flags
+package flags_test
 
 import (
 	"context"
@@ -8,131 +8,20 @@ import (
 
 	"github.com/luminyra/errs"
 	"github.com/luminyra/mast/event"
+	appflags "github.com/luminyra/mast/internal/application/flags"
 	"github.com/luminyra/mast/internal/domain/fault"
 	domain "github.com/luminyra/mast/internal/domain/flags"
+	"github.com/luminyra/mast/internal/testkit/memory"
 	"github.com/luminyra/vane"
 	"github.com/luminyra/wake"
 )
 
-type memStore struct {
-	mu        sync.Mutex
-	drafts    map[string]domain.Draft
-	revision  int64
-	releases  map[string][]domain.Release
-	instances map[string]domain.InstanceStatus
-}
-
-func newMemStore() *memStore {
-	return &memStore{
-		drafts:    map[string]domain.Draft{},
-		releases:  map[string][]domain.Release{},
-		instances: map[string]domain.InstanceStatus{},
-	}
-}
-
-func (m *memStore) Tx(ctx context.Context, _, _ string, fn func(context.Context) error) error {
-	return fn(ctx)
-}
-
-func (m *memStore) GetDraft(_ context.Context, appID, env string) (domain.Draft, bool, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	d, ok := m.drafts[appID+":"+env]
-	return d, ok, nil
-}
-
-func (m *memStore) SaveDraft(_ context.Context, d domain.Draft) (int64, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.revision++
-	d.Revision = m.revision
-	m.drafts[d.AppID+":"+d.Env] = d
-	return d.Revision, nil
-}
-
-func (m *memStore) DeleteDraft(_ context.Context, appID, env string) (bool, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	k := appID + ":" + env
-	_, ok := m.drafts[k]
-	delete(m.drafts, k)
-	return ok, nil
-}
-
-func (m *memStore) LatestVersion(ctx context.Context, appID, env string) (int64, error) {
-	r, _, err := m.LatestRelease(ctx, appID, env)
-	return r.Version, err
-}
-
-func (m *memStore) LatestRelease(_ context.Context, appID, env string) (domain.Release, bool, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	list := m.releases[appID+":"+env]
-	if len(list) == 0 {
-		return domain.Release{}, false, nil
-	}
-	return list[len(list)-1], true, nil
-}
-
-func (m *memStore) GetRelease(_ context.Context, appID, env string, version int64) (domain.Release, bool, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, r := range m.releases[appID+":"+env] {
-		if r.Version == version {
-			return r, true, nil
-		}
-	}
-	return domain.Release{}, false, nil
-}
-
-func (m *memStore) ListReleases(_ context.Context, appID, env string, before int64, limit int) ([]domain.Release, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	list := m.releases[appID+":"+env]
-	out := make([]domain.Release, 0, min(len(list), limit))
-	for i := len(list) - 1; i >= 0 && len(out) < limit; i-- {
-		if list[i].Version < before {
-			out = append(out, list[i])
-		}
-	}
-	return out, nil
-}
-
-func (m *memStore) CreateRelease(_ context.Context, r domain.Release) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	k := r.AppID + ":" + r.Env
-	m.releases[k] = append(m.releases[k], r)
-	return nil
-}
-
-func (m *memStore) UpsertInstance(_ context.Context, st domain.InstanceStatus) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.instances[st.AppID+":"+st.Env+":"+st.InstanceID] = st
-	return nil
-}
-
-func (m *memStore) DeleteInstances(context.Context, time.Time) error { return nil }
-
-func (m *memStore) ListInstances(_ context.Context, appID, env string, _ time.Time) ([]domain.InstanceStatus, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	var out []domain.InstanceStatus
-	for _, st := range m.instances {
-		if st.AppID == appID && st.Env == env {
-			out = append(out, st)
-		}
-	}
-	return out, nil
-}
-
 type recAudit struct {
 	mu     sync.Mutex
-	events []AuditEvent
+	events []appflags.AuditEvent
 }
 
-func (a *recAudit) Record(_ context.Context, e AuditEvent) error {
+func (a *recAudit) Record(_ context.Context, e appflags.AuditEvent) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.events = append(a.events, e)
@@ -165,13 +54,13 @@ func (p *recPub) PublishFlagKilled(_ context.Context, d event.FlagKilledData) er
 
 func TestFlagsWorkflowAndLongPoll(t *testing.T) {
 	ctx := context.Background()
-	store := newMemStore()
+	store := memory.NewFlags()
 	audit := &recAudit{}
 	pub := &recPub{}
-	svc := New(store, audit, pub, nil)
+	svc := appflags.New(store, audit, pub, nil)
 
 	docV1 := `{"flags":{"new-editor":{"default":"off","rules":[{"id":"staff","roles":["staff"],"serve":"on"}]}}}`
-	if _, err := svc.PutDraft(ctx, "app1", "prod", docV1, 0, 0, Actor{Kind: "user", ID: "ada"}); err != nil {
+	if _, err := svc.PutDraft(ctx, "app1", "prod", docV1, 0, 0, appflags.Actor{Kind: "user", ID: "ada"}); err != nil {
 		t.Fatalf("PutDraft: %v", err)
 	}
 	baseVer, diff, err := svc.DiffDraft(ctx, "app1", "prod")
@@ -179,7 +68,7 @@ func TestFlagsWorkflowAndLongPoll(t *testing.T) {
 		t.Fatalf("DiffDraft = (%d, %v, %v)", baseVer, diff, err)
 	}
 
-	rel1, err := svc.PublishRelease(ctx, "app1", "prod", Publication{Comment: "initial", DraftRevision: 1}, Actor{Kind: "user", ID: "ada"})
+	rel1, err := svc.PublishRelease(ctx, "app1", "prod", appflags.Publication{Comment: "initial", DraftRevision: 1}, appflags.Actor{Kind: "user", ID: "ada"})
 	if err != nil || rel1.Version != 1 {
 		t.Fatalf("PublishRelease v1 = (%+v, %v)", rel1, err)
 	}
@@ -201,7 +90,7 @@ func TestFlagsWorkflowAndLongPoll(t *testing.T) {
 	}()
 	time.Sleep(30 * time.Millisecond)
 
-	rel2, err := svc.KillFlag(ctx, "app1", "prod", "new-editor", true, "bug", Actor{Kind: "user", ID: "ada"})
+	rel2, err := svc.KillFlag(ctx, "app1", "prod", "new-editor", true, "bug", appflags.Actor{Kind: "user", ID: "ada"})
 	if err != nil || rel2.Version != 2 {
 		t.Fatalf("KillFlag = (%+v, %v)", rel2, err)
 	}
@@ -217,7 +106,7 @@ func TestFlagsWorkflowAndLongPoll(t *testing.T) {
 	}
 
 	// Rollback to v1 -> v3.
-	rel3, err := svc.RollbackRelease(ctx, "app1", "prod", 1, "restore", Actor{Kind: "user", ID: "ada"})
+	rel3, err := svc.RollbackRelease(ctx, "app1", "prod", 1, "restore", appflags.Actor{Kind: "user", ID: "ada"})
 	if err != nil || rel3.Version != 3 {
 		t.Fatalf("RollbackRelease = (%+v, %v)", rel3, err)
 	}
@@ -250,27 +139,27 @@ func TestStaleChangesConflict(t *testing.T) {
 		killed = `{"flags":{"pay":{"default":"on","killed":true},"banner":{"default":"on"}}}`
 	)
 	ctx := t.Context()
-	store := newMemStore()
-	svc := New(store, nil, nil, nil)
-	publish := func(p Publication) error {
-		_, err := svc.PublishRelease(ctx, "shop", "prod", p, Actor{})
+	store := memory.NewFlags()
+	svc := appflags.New(store, nil, nil, nil)
+	publish := func(p appflags.Publication) error {
+		_, err := svc.PublishRelease(ctx, "shop", "prod", p, appflags.Actor{})
 		return err
 	}
 	save := func(doc string, base, revision int64) (domain.Draft, error) {
-		return svc.PutDraft(ctx, "shop", "prod", doc, base, revision, Actor{})
+		return svc.PutDraft(ctx, "shop", "prod", doc, base, revision, appflags.Actor{})
 	}
-	if err := publish(Publication{DocumentJSON: live}); err != nil {
+	if err := publish(appflags.Publication{DocumentJSON: live}); err != nil {
 		t.Fatal(err)
 	}
 	draft, err := save(edited, 1, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.KillFlag(ctx, "shop", "prod", "pay", true, "", Actor{}); err != nil {
+	if _, err := svc.KillFlag(ctx, "shop", "prod", "pay", true, "", appflags.Actor{}); err != nil {
 		t.Fatal(err)
 	}
 
-	for name, p := range map[string]Publication{
+	for name, p := range map[string]appflags.Publication{
 		"draft, base as saved":     {BaseVersion: 1, DraftRevision: draft.Revision},
 		"draft, base as it is now": {BaseVersion: 2, DraftRevision: draft.Revision},
 		"document, no base":        {DocumentJSON: edited},
@@ -292,7 +181,7 @@ func TestStaleChangesConflict(t *testing.T) {
 			t.Errorf("saving over %s = %v, want a conflict", name, err)
 		}
 	}
-	if _, err := svc.DiscardDraft(ctx, "shop", "prod", draft.Revision+1, Actor{}); !conflict(err) {
+	if _, err := svc.DiscardDraft(ctx, "shop", "prod", draft.Revision+1, appflags.Actor{}); !conflict(err) {
 		t.Errorf("discarding another draft = %v, want a conflict", err)
 	}
 	if rel, _ := svc.GetRelease(ctx, "shop", "prod", 0); rel.Version != 2 || !rel.Document.Flags["pay"].Killed {
@@ -300,7 +189,7 @@ func TestStaleChangesConflict(t *testing.T) {
 	}
 
 	// A document of its own leaves the draft alone.
-	if err := publish(Publication{DocumentJSON: killed, BaseVersion: 2}); err != nil {
+	if err := publish(appflags.Publication{DocumentJSON: killed, BaseVersion: 2}); err != nil {
 		t.Fatal(err)
 	}
 	if d, _ := svc.GetDraft(ctx, "shop", "prod"); d.Revision != draft.Revision {
@@ -311,7 +200,7 @@ func TestStaleChangesConflict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := publish(Publication{BaseVersion: 3, DraftRevision: draft.Revision}); err != nil {
+	if err := publish(appflags.Publication{BaseVersion: 3, DraftRevision: draft.Revision}); err != nil {
 		t.Fatal(err)
 	}
 	if d, _ := svc.GetDraft(ctx, "shop", "prod"); d.Revision != 0 {
@@ -320,26 +209,26 @@ func TestStaleChangesConflict(t *testing.T) {
 }
 
 type countingStore struct {
-	*memStore
+	*memory.Flags
 	documents int
 }
 
 func (s *countingStore) LatestRelease(ctx context.Context, app, env string) (domain.Release, bool, error) {
 	s.documents++
-	return s.memStore.LatestRelease(ctx, app, env)
+	return s.Flags.LatestRelease(ctx, app, env)
 }
 
 func (s *countingStore) GetRelease(ctx context.Context, app, env string, v int64) (domain.Release, bool, error) {
 	s.documents++
-	return s.memStore.GetRelease(ctx, app, env, v)
+	return s.Flags.GetRelease(ctx, app, env, v)
 }
 
 // A release is read and compiled once, and the next one takes its place at
 // once. Waiting for one reads no document at all.
 func TestReleasesAreReadOnce(t *testing.T) {
 	ctx := t.Context()
-	store := &countingStore{memStore: newMemStore()}
-	svc := New(store, nil, nil, nil)
+	store := &countingStore{Flags: memory.NewFlags()}
+	svc := appflags.New(store, nil, nil, nil)
 	on := func() bool {
 		t.Helper()
 		snap, err := svc.Snapshot(ctx, "shop", "prod", vane.Context{Subject: "u1"})
@@ -355,7 +244,7 @@ func TestReleasesAreReadOnce(t *testing.T) {
 	if on() {
 		t.Error("pay is on before the first release")
 	}
-	if _, err := svc.PublishRelease(ctx, "shop", "prod", Publication{DocumentJSON: `{"flags":{"pay":{"default":"on"}}}`}, Actor{}); err != nil {
+	if _, err := svc.PublishRelease(ctx, "shop", "prod", appflags.Publication{DocumentJSON: `{"flags":{"pay":{"default":"on"}}}`}, appflags.Actor{}); err != nil {
 		t.Fatal(err)
 	}
 	store.documents = 0
@@ -370,7 +259,7 @@ func TestReleasesAreReadOnce(t *testing.T) {
 	if store.documents != 1 {
 		t.Errorf("the document was read %d times, want once", store.documents)
 	}
-	if _, err := svc.KillFlag(ctx, "shop", "prod", "pay", true, "", Actor{}); err != nil {
+	if _, err := svc.KillFlag(ctx, "shop", "prod", "pay", true, "", appflags.Actor{}); err != nil {
 		t.Fatal(err)
 	}
 	if on() {

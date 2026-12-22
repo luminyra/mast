@@ -2,8 +2,6 @@ package experiments
 
 import (
 	"context"
-	"fmt"
-	"sync/atomic"
 	"time"
 )
 
@@ -17,17 +15,8 @@ type Service struct {
 	now       func() time.Time
 }
 
-type fallbackID struct{ seq atomic.Int64 }
-
-func (f *fallbackID) Next() (string, error) {
-	return fmt.Sprintf("exp-%d-%d", time.Now().UTC().UnixNano(), f.seq.Add(1)), nil
-}
-
 // New constructs an experiments Service.
 func New(store Store, reader ExposureEventReader, audit Audit, publisher Publisher, ids IDGen) *Service {
-	if ids == nil {
-		ids = &fallbackID{}
-	}
 	return &Service{
 		store:     store,
 		reader:    reader,

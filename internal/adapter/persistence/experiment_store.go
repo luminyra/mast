@@ -2,7 +2,6 @@ package persistence
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"time"
@@ -25,23 +24,23 @@ func (s *ExperimentStore) Tx(ctx context.Context, fn func(context.Context) error
 }
 
 type experimentRow struct {
-	ID             string       `db:"id"`
-	AppID          string       `db:"app_id"`
-	Env            string       `db:"env"`
-	Name           string       `db:"name"`
-	Hypothesis     string       `db:"hypothesis"`
-	FlagKey        string       `db:"flag_key"`
-	ControlVariant string       `db:"control_variant"`
-	WeightsJSON    string       `db:"weights_json"`
-	PrimaryJSON    string       `db:"primary_json"`
-	GuardrailsJSON string       `db:"guardrails_json"`
-	State          string       `db:"state"`
-	WinningVariant string       `db:"winning_variant"`
-	Conclusion     string       `db:"conclusion"`
-	StartedAt      sql.NullTime `db:"started_at"`
-	EndedAt        sql.NullTime `db:"ended_at"`
-	CreatedAt      time.Time    `db:"created_at"`
-	UpdatedAt      time.Time    `db:"updated_at"`
+	ID             string    `db:"id"`
+	AppID          string    `db:"app_id"`
+	Env            string    `db:"env"`
+	Name           string    `db:"name"`
+	Hypothesis     string    `db:"hypothesis"`
+	FlagKey        string    `db:"flag_key"`
+	ControlVariant string    `db:"control_variant"`
+	WeightsJSON    string    `db:"weights_json"`
+	PrimaryJSON    string    `db:"primary_json"`
+	GuardrailsJSON string    `db:"guardrails_json"`
+	State          string    `db:"state"`
+	WinningVariant string    `db:"winning_variant"`
+	Conclusion     string    `db:"conclusion"`
+	StartedAt      cask.Time `db:"started_at"`
+	EndedAt        cask.Time `db:"ended_at"`
+	CreatedAt      time.Time `db:"created_at"`
+	UpdatedAt      time.Time `db:"updated_at"`
 }
 
 func (r experimentRow) toDomain() (domain.Experiment, error) {
@@ -59,7 +58,7 @@ func (r experimentRow) toDomain() (domain.Experiment, error) {
 			return domain.Experiment{}, err
 		}
 	}
-	exp := domain.Experiment{
+	return domain.Experiment{
 		ID:               r.ID,
 		AppID:            r.AppID,
 		Env:              r.Env,
@@ -73,16 +72,11 @@ func (r experimentRow) toDomain() (domain.Experiment, error) {
 		State:            domain.State(r.State),
 		WinningVariant:   r.WinningVariant,
 		Conclusion:       r.Conclusion,
+		StartedAt:        r.StartedAt.UTC(),
+		EndedAt:          r.EndedAt.UTC(),
 		CreatedAt:        r.CreatedAt.UTC(),
 		UpdatedAt:        r.UpdatedAt.UTC(),
-	}
-	if r.StartedAt.Valid {
-		exp.StartedAt = r.StartedAt.Time.UTC()
-	}
-	if r.EndedAt.Valid {
-		exp.EndedAt = r.EndedAt.Time.UTC()
-	}
-	return exp, nil
+	}, nil
 }
 
 func (s *ExperimentStore) CreateExperiment(ctx context.Context, exp domain.Experiment) error {
@@ -106,8 +100,8 @@ func (s *ExperimentStore) CreateExperiment(ctx context.Context, exp domain.Exper
 			"flag": exp.FlagKey, "ctrl": exp.ControlVariant, "weights": string(weights),
 			"primary": string(primary), "guards": string(guardrails), "state": string(exp.State),
 			"win": exp.WinningVariant, "conc": exp.Conclusion,
-			"started": sql.NullTime{Time: exp.StartedAt, Valid: !exp.StartedAt.IsZero()},
-			"ended":   sql.NullTime{Time: exp.EndedAt, Valid: !exp.EndedAt.IsZero()},
+			"started": cask.Time{Time: exp.StartedAt},
+			"ended":   cask.Time{Time: exp.EndedAt},
 			"created": exp.CreatedAt, "updated": exp.UpdatedAt,
 		})
 	return err
@@ -161,8 +155,8 @@ func (s *ExperimentStore) UpdateExperiment(ctx context.Context, exp domain.Exper
 		cask.Args{
 			"app": exp.AppID, "env": exp.Env, "id": exp.ID,
 			"state": string(exp.State), "win": exp.WinningVariant, "conc": exp.Conclusion,
-			"started": sql.NullTime{Time: exp.StartedAt, Valid: !exp.StartedAt.IsZero()},
-			"ended":   sql.NullTime{Time: exp.EndedAt, Valid: !exp.EndedAt.IsZero()},
+			"started": cask.Time{Time: exp.StartedAt},
+			"ended":   cask.Time{Time: exp.EndedAt},
 			"updated": exp.UpdatedAt,
 		})
 	return err

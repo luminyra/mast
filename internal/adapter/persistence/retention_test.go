@@ -1,3 +1,5 @@
+//go:build integration
+
 package persistence_test
 
 import (
@@ -16,6 +18,7 @@ import (
 	"github.com/luminyra/mast/internal/domain/events"
 	"github.com/luminyra/mast/internal/domain/fault"
 	domain "github.com/luminyra/mast/internal/domain/flags"
+	"github.com/luminyra/mast/internal/testkit/memory"
 	"github.com/luminyra/wake"
 )
 
@@ -23,7 +26,6 @@ import (
 func TestInstancesExpire(t *testing.T) {
 	db := open(t)
 	ctx := t.Context()
-	app := testApp(t, db)
 	svc := appflags.New(persistence.NewFlagStore(db), nil, nil, nil)
 	report := func(id string) {
 		t.Helper()
@@ -56,9 +58,8 @@ func TestInstancesExpire(t *testing.T) {
 func TestPages(t *testing.T) {
 	db := open(t)
 	ctx := t.Context()
-	app := testApp(t, db)
 	store := persistence.NewEventStore(db)
-	svc := appevents.New(store, nil, nil, nil, nil, nil)
+	svc := appevents.New(store, nil, nil, nil, memory.IDs("ev"), nil)
 	now := time.Now().UTC().Truncate(time.Microsecond)
 
 	var want []string
@@ -69,7 +70,7 @@ func TestPages(t *testing.T) {
 			VALUES (@id, @app, @id, 'signup', 'bad', '{}', @at)`, cask.Args{"id": app + id, "app": app, "at": at}); err != nil {
 			t.Fatal(err)
 		}
-		e := arrived(app, app+id, "ann", at)
+		e := arrived(app+id, "ann", at)
 		if _, err := store.InsertEvents(ctx, []events.Event{e}); err != nil {
 			t.Fatal(err)
 		}
@@ -161,8 +162,7 @@ func TestPages(t *testing.T) {
 func TestForgetIngestErrors(t *testing.T) {
 	db := open(t)
 	ctx := t.Context()
-	app := testApp(t, db)
-	svc := appevents.New(persistence.NewEventStore(db), nil, nil, nil, nil, nil)
+	svc := appevents.New(persistence.NewEventStore(db), nil, nil, nil, memory.IDs("ev"), nil)
 	now := time.Now().UTC()
 	for _, age := range []time.Duration{8 * 24 * time.Hour, time.Hour} {
 		svc.SetClock(func() time.Time { return now.Add(-age) })
@@ -201,9 +201,8 @@ func (*auditLog) Query(context.Context, string, wake.Query) (wake.Page, error) {
 func TestSchemaChangesAreAudited(t *testing.T) {
 	db := open(t)
 	ctx := t.Context()
-	app := testApp(t, db)
 	var log auditLog
-	svc := appevents.New(persistence.NewEventStore(db), nil, nil, nil, nil, &log)
+	svc := appevents.New(persistence.NewEventStore(db), nil, nil, nil, memory.IDs("ev"), &log)
 	ann := appflags.Actor{Kind: "user", ID: "ann"}
 	if _, err := svc.RegisterSchema(ctx, events.Schema{AppID: app, Name: "signup", Strict: true, Fields: []events.Field{{Name: "plan", Type: events.FieldString}}}, ann); err != nil {
 		t.Fatal(err)

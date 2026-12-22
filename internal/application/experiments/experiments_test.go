@@ -1,76 +1,15 @@
-package experiments
+package experiments_test
 
 import (
 	"context"
 	"fmt"
-	"sync"
 	"testing"
 	"time"
 
+	appexp "github.com/luminyra/mast/internal/application/experiments"
 	domain "github.com/luminyra/mast/internal/domain/experiments"
+	"github.com/luminyra/mast/internal/testkit/memory"
 )
-
-type memExpStore struct {
-	mu      sync.Mutex
-	exps    map[string]domain.Experiment
-	results map[string]domain.Results
-}
-
-func newMemExpStore() *memExpStore {
-	return &memExpStore{
-		exps:    map[string]domain.Experiment{},
-		results: map[string]domain.Results{},
-	}
-}
-
-func (m *memExpStore) Tx(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) }
-
-func (m *memExpStore) CreateExperiment(_ context.Context, exp domain.Experiment) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.exps[exp.AppID+":"+exp.Env+":"+exp.ID] = exp
-	return nil
-}
-
-func (m *memExpStore) GetExperiment(_ context.Context, appID, env, id string) (domain.Experiment, bool, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	e, ok := m.exps[appID+":"+env+":"+id]
-	return e, ok, nil
-}
-
-func (m *memExpStore) ListExperiments(_ context.Context, appID, env string) ([]domain.Experiment, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	var out []domain.Experiment
-	for _, e := range m.exps {
-		if e.AppID == appID && e.Env == env {
-			out = append(out, e)
-		}
-	}
-	return out, nil
-}
-
-func (m *memExpStore) UpdateExperiment(_ context.Context, exp domain.Experiment) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.exps[exp.AppID+":"+exp.Env+":"+exp.ID] = exp
-	return nil
-}
-
-func (m *memExpStore) SaveResults(_ context.Context, appID, env string, res domain.Results) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.results[appID+":"+env+":"+res.ExperimentID] = res
-	return nil
-}
-
-func (m *memExpStore) GetResults(_ context.Context, appID, env, id string) (domain.Results, bool, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	r, ok := m.results[appID+":"+env+":"+id]
-	return r, ok, nil
-}
 
 type staticReader struct {
 	exposures []domain.Exposure
@@ -102,7 +41,7 @@ func TestExperimentServiceFlow(t *testing.T) {
 		}
 	}
 
-	svc := New(newMemExpStore(), staticReader{exposures: exposures, outcomes: outcomes}, nil, nil, nil)
+	svc := appexp.New(memory.NewExperiments(), staticReader{exposures: exposures, outcomes: outcomes}, nil, nil, memory.IDs("exp"))
 	svc.SetClock(func() time.Time { return now })
 
 	created, err := svc.Create(ctx, domain.Experiment{
@@ -120,11 +59,11 @@ func TestExperimentServiceFlow(t *testing.T) {
 			EventName: "till.payment.succeeded",
 			Kind:      domain.MetricConversion,
 		},
-	}, Actor{Kind: "user", ID: "ada"})
+	}, appexp.Actor{Kind: "user", ID: "ada"})
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	if _, err := svc.Start(ctx, "app1", "prod", created.ID, Actor{Kind: "user", ID: "ada"}); err != nil {
+	if _, err := svc.Start(ctx, "app1", "prod", created.ID, appexp.Actor{Kind: "user", ID: "ada"}); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
 
@@ -136,7 +75,7 @@ func TestExperimentServiceFlow(t *testing.T) {
 		t.Fatalf("unexpected results: srm=%+v primary=%+v", res.SRM, res.Primary.Variants[1])
 	}
 
-	concluded, err := svc.Conclude(ctx, "app1", "prod", created.ID, "treatment", "shipped", Actor{Kind: "user", ID: "ada"})
+	concluded, err := svc.Conclude(ctx, "app1", "prod", created.ID, "treatment", "shipped", appexp.Actor{Kind: "user", ID: "ada"})
 	if err != nil || concluded.State != domain.StateConcluded {
 		t.Fatalf("Conclude = (%+v, %v)", concluded, err)
 	}

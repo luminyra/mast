@@ -1,16 +1,16 @@
+//go:build integration
+
 package persistence_test
 
 import (
-	"context"
 	"fmt"
-	"os"
 	"slices"
 	"sync"
 	"testing"
 	"time"
 
-	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/luminyra/cask"
+	"github.com/luminyra/cask/casktest"
 	"github.com/luminyra/errs"
 	"github.com/luminyra/mast/internal/adapter/persistence"
 	"github.com/luminyra/mast/internal/adapter/persistence/migrations"
@@ -18,25 +18,17 @@ import (
 	appflags "github.com/luminyra/mast/internal/application/flags"
 	"github.com/luminyra/mast/internal/domain/events"
 	"github.com/luminyra/mast/internal/domain/fault"
+	"github.com/luminyra/mast/internal/testkit/memory"
 )
 
-// open returns PostgreSQL at MAST_TEST_DATABASE_URL, a database that tests
-// may write to, or skips the test.
+// app is the app of every test, each of which has a schema of its own.
+const app = "shop"
+
+// open returns a schema of its own with mast's tables, in the PostgreSQL of
+// MAST_TEST_DATABASE_URL.
 func open(t testing.TB) *cask.DB {
 	t.Helper()
-	url := os.Getenv("MAST_TEST_DATABASE_URL")
-	if url == "" {
-		t.Skip("MAST_TEST_DATABASE_URL is not set")
-	}
-	db, err := cask.Open("pgx", cask.PoolConfig{URL: url}, cask.Config{Dialect: cask.Postgres})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	if err := db.Migrate(t.Context(), migrations.FS); err != nil {
-		t.Fatal(err)
-	}
-	return db
+	return casktest.Open(t, "MAST_TEST_DATABASE_URL", migrations.FS)
 }
 
 // A row that is not there is an answer, not an error: an environment starts
@@ -45,10 +37,6 @@ func TestFirstReleaseOfAnEnvironment(t *testing.T) {
 	db := open(t)
 	ctx := t.Context()
 	store := persistence.NewFlagStore(db)
-	app := fmt.Sprintf("test-%d", time.Now().UnixNano())
-	t.Cleanup(func() {
-		_, _ = db.Exec(context.WithoutCancel(ctx), `DELETE FROM flag_releases WHERE app_id = @app`, cask.Args{"app": app})
-	})
 	svc := appflags.New(store, nil, nil, nil)
 	if d, err := svc.GetDraft(ctx, app, "prod"); err != nil || d.BaseVersion != 0 {
 		t.Fatalf("GetDraft = %+v, %v", d, err)
@@ -72,7 +60,7 @@ func TestFirstReleaseOfAnEnvironment(t *testing.T) {
 }
 
 // arrived returns a signup of subject that occurred at and reached mast now.
-func arrived(app, id, subject string, at time.Time) events.Event {
+func arrived(id, subject string, at time.Time) events.Event {
 	return events.Event{EventID: id, AppID: app, Env: "prod", Name: "signup", SubjectID: subject, OccurredAt: at, ReceivedAt: time.Now().UTC()}
 }
 
@@ -109,13 +97,13 @@ func rollUp(t *testing.T, store *persistence.EventStore, app string) (hours, day
 // reached are left alone.
 func TestRollUpFollowsArrivals(t *testing.T) {
 	db := open(t)
-	store, app := persistence.NewEventStore(db), testApp(t, db)
+	store := persistence.NewEventStore(db)
 	day := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -5)
 	insert(t, store,
-		arrived(app, "1", "ann", day.Add(time.Hour)),
-		arrived(app, "2", "ann", day.Add(9*time.Hour+5*time.Minute)),
-		arrived(app, "3", "bob", day.Add(9*time.Hour+50*time.Minute)),
-		arrived(app, "4", "bob", day.Add(9*time.Hour+55*time.Minute)),
+		arrived("1", "ann", day.Add(time.Hour)),
+		arrived("2", "ann", day.Add(9*time.Hour+5*time.Minute)),
+		arrived("3", "bob", day.Add(9*time.Hour+50*time.Minute)),
+		arrived("4", "bob", day.Add(9*time.Hour+55*time.Minute)),
 	)
 	hours, days := rollUp(t, store, app)
 	if want := [][2]int64{{1, 1}, {3, 2}}; !slices.Equal(hours, want) {
@@ -128,7 +116,7 @@ func TestRollUpFollowsArrivals(t *testing.T) {
 	// The first batch arrived long ago; only what it touched since counts.
 	exec(t, db, `UPDATE events SET received_at = received_at - interval '1 hour' WHERE app_id = @app`, app)
 	exec(t, db, `UPDATE metric_rollups SET event_count = 100 WHERE app_id = @app AND granularity = 'hour'`, app)
-	insert(t, store, arrived(app, "5", "cat", day.Add(9*time.Hour)))
+	insert(t, store, arrived("5", "cat", day.Add(9*time.Hour)))
 	hours, days = rollUp(t, store, app)
 	if want := [][2]int64{{100, 1}, {4, 3}}; !slices.Equal(hours, want) {
 		t.Errorf("hours after a late event = %v, want the second alone counted again: %v", hours, want)
@@ -149,13 +137,13 @@ func exec(t *testing.T, db *cask.DB, query, app string) {
 // and what an event holds comes back as it was.
 func TestIngestOnPostgres(t *testing.T) {
 	db := open(t)
-	store, app := persistence.NewEventStore(db), testApp(t, db)
-	svc := appevents.New(store, nil, nil, nil, nil, nil)
+	store := persistence.NewEventStore(db)
+	svc := appevents.New(store, nil, nil, nil, memory.IDs("ev"), nil)
 	ctx := t.Context()
 	if err := svc.AliasIdentity(ctx, app, "anon", "ann"); err != nil {
 		t.Fatal(err)
 	}
-	insert(t, store, arrived(app, "old", "u", time.Now()))
+	insert(t, store, arrived("old", "u", time.Now()))
 	value := 19.99
 	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
 	res, err := svc.IngestBatch(ctx, app, []events.Event{
@@ -187,7 +175,6 @@ func TestIngestOnPostgres(t *testing.T) {
 // first is kept and the others are conflicts; kill switches are all applied.
 func TestConcurrentReleases(t *testing.T) {
 	db := open(t)
-	app := testApp(t, db)
 	ctx := t.Context()
 	svc := appflags.New(persistence.NewFlagStore(db), nil, nil, nil)
 	const n = 8
