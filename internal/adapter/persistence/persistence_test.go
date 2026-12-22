@@ -13,6 +13,7 @@ import (
 	"github.com/luminyra/mast/internal/adapter/persistence"
 	"github.com/luminyra/mast/internal/adapter/persistence/migrations"
 	appflags "github.com/luminyra/mast/internal/application/flags"
+	"github.com/luminyra/mast/internal/domain/events"
 )
 
 // open returns PostgreSQL at MAST_TEST_DATABASE_URL, a database that tests
@@ -63,5 +64,47 @@ func TestFirstReleaseOfAnEnvironment(t *testing.T) {
 	}
 	if _, ok, err := exps.GetResults(ctx, app, "prod", "none"); ok || err != nil {
 		t.Errorf("GetResults = %v, %v", ok, err)
+	}
+}
+
+// The rollup looks a few hours back at a time; a day's count must still
+// hold the whole day.
+func TestRollupKeepsTheWholeDay(t *testing.T) {
+	db := open(t)
+	ctx := t.Context()
+	store := persistence.NewEventStore(db)
+	app := fmt.Sprintf("test-%d", time.Now().UnixNano())
+	t.Cleanup(func() {
+		for _, table := range []string{"events", "metric_rollups"} {
+			_, _ = db.Exec(context.WithoutCancel(ctx), `DELETE FROM `+table+` WHERE app_id = @app`, cask.Args{"app": app})
+		}
+	})
+	day := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	var batch []events.Event
+	for i, at := range []time.Duration{time.Hour, 9*time.Hour + 5*time.Minute, 9*time.Hour + 50*time.Minute, 11 * time.Hour} {
+		batch = append(batch, events.Event{
+			EventID: fmt.Sprintf("%s-%d", app, i), AppID: app, Env: "prod", Name: "signup", SubjectID: "u",
+			OccurredAt: day.Add(at), ReceivedAt: day.Add(at),
+		})
+	}
+	if _, _, err := store.InsertEvents(ctx, batch); err != nil {
+		t.Fatal(err)
+	}
+	now := day.Add(11*time.Hour + 30*time.Minute)
+	if _, err := store.RollupRange(ctx, now.Add(-2*time.Hour), now); err != nil {
+		t.Fatal(err)
+	}
+	for g, want := range map[events.Granularity][]int64{events.GranularityDay: {4}, events.GranularityHour: {2, 1}} {
+		points, err := store.QueryMetricSeries(ctx, app, "prod", "signup", g, day, day.Add(24*time.Hour))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []int64
+		for _, p := range points {
+			got = append(got, p.Count)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s = %v, want %v", g, got, want)
+		}
 	}
 }

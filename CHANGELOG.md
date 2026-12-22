@@ -15,3 +15,4 @@ All notable changes to mast are documented in this file.
 - An environment without a release or a draft reads as empty on PostgreSQL instead of failing with 404, so the first release can be published. Set `MAST_TEST_DATABASE_URL` to run the persistence tests against a disposable database.
 - The webhook queue, event outbox and rate limit tables are created at startup. Without them every ingest counted as unlimited and publishing for an app with a webhook failed.
 - `http.cors_origins` covers the management API as well as the edge endpoints, so a console on its own origin can call it.
+- A day's metric bucket counts the whole day. The rollup overwrote it every minute with the events of the last `rollup.lookback` alone, and cut the oldest hour short the same way. Buckets are cut in UTC whatever the database's time zone.

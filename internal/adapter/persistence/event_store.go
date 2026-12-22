@@ -296,12 +296,15 @@ func (s *EventStore) ListIngestErrors(ctx context.Context, appID string, limit i
 	return out, nil
 }
 
+// RollupRange aggregates the events of [from, to) by hour and by day. It
+// starts at the beginning of from's bucket: a bucket is written whole, so
+// one counted in part would lose what came before from.
 func (s *EventStore) RollupRange(ctx context.Context, from, to time.Time) (int64, error) {
 	var total int64
 	for _, g := range []domain.Granularity{domain.GranularityHour, domain.GranularityDay} {
-		trunc := "hour"
+		trunc, start := "hour", from.UTC().Truncate(time.Hour)
 		if g == domain.GranularityDay {
-			trunc = "day"
+			trunc, start = "day", from.UTC().Truncate(24*time.Hour)
 		}
 		res, err := s.db.Exec(ctx, `
 			INSERT INTO metric_rollups (app_id, env, event_name, granularity, bucket, event_count, unique_subjects, value_sum)
@@ -310,19 +313,19 @@ func (s *EventStore) RollupRange(ctx context.Context, from, to time.Time) (int64
 				e.env,
 				e.name,
 				@gran,
-				date_trunc('`+trunc+`', e.occurred_at),
+				date_trunc('`+trunc+`', e.occurred_at, 'UTC'),
 				COUNT(*),
 				COUNT(DISTINCT COALESCE(NULLIF(e.subject_id, ''), a.subject_id, e.anonymous_id)),
 				COALESCE(SUM(e.value), 0)
 			FROM events e
 			LEFT JOIN identity_aliases a ON a.app_id = e.app_id AND a.anonymous_id = e.anonymous_id
 			WHERE e.occurred_at >= @from AND e.occurred_at < @to
-			GROUP BY e.app_id, e.env, e.name, date_trunc('`+trunc+`', e.occurred_at)
+			GROUP BY e.app_id, e.env, e.name, date_trunc('`+trunc+`', e.occurred_at, 'UTC')
 			ON CONFLICT (app_id, env, event_name, granularity, bucket) DO UPDATE SET
 				event_count = EXCLUDED.event_count,
 				unique_subjects = EXCLUDED.unique_subjects,
 				value_sum = EXCLUDED.value_sum`,
-			cask.Args{"gran": string(g), "from": from, "to": to})
+			cask.Args{"gran": string(g), "from": start, "to": to})
 		if err != nil {
 			return total, err
 		}
