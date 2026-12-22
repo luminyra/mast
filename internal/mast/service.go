@@ -258,7 +258,7 @@ func newServer(c *ioc.Container, lifecycle *srv.App) (*rest.Server, error) {
 		TLSConfig:       id.ServerTLS(),
 		HTTPMiddleware:  httpMiddleware,
 		Middleware:      middleware,
-		Gateway:         rest.Options{ForwardHeaders: rpc.IdentityHeaders},
+		Gateway:         rest.Options{ForwardHeaders: rpc.IdentityHeaders, CrossOrigin: trustedOrigins(cfg.HTTP.CORSOrigins)},
 		Ready:           lifecycle.ReadyHandler(),
 		Instrumentation: oteltrans.Instrumentation(c.Need[*telemetry.Instruments]()),
 		TrustedProxies:  cfg.HTTP.TrustedProxies,
@@ -273,6 +273,17 @@ func newServer(c *ioc.Container, lifecycle *srv.App) (*rest.Server, error) {
 		return nil, err
 	}
 	return server, nil
+}
+
+// trustedOrigins lets pages of the origins listed one by one, such as the
+// web console's, make changes through the management API. A wildcard cannot
+// be trusted this way: pages it admits read only.
+func trustedOrigins(origins []string) *http.CrossOriginProtection {
+	protection := http.NewCrossOriginProtection()
+	for _, o := range origins {
+		_ = protection.AddTrustedOrigin(o)
+	}
+	return protection
 }
 
 func newConsole(c *ioc.Container, auth *rpc.Auth) *console.Handler {

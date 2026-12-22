@@ -2,6 +2,8 @@ package mast
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -47,5 +49,21 @@ func TestConsoleAppNeedsIssuer(t *testing.T) {
 	c.HTTP.CORSOrigins = []string{"https://console.example.com/"}
 	if err := c.Validate(); err == nil {
 		t.Error("an origin with a path is accepted")
+	}
+}
+
+func TestTrustedOrigins(t *testing.T) {
+	protection := trustedOrigins([]string{"https://console.example.com", "https://*.example.org", "*"})
+	for origin, want := range map[string]bool{
+		"https://console.example.com": true,
+		"https://pages.example.org":   false,
+		"https://evil.example.net":    false,
+	} {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPut, "https://mast.example.com/v1/apps/shop/envs/prod/draft", nil)
+		r.Header.Set("Origin", origin)
+		r.Header.Set("Sec-Fetch-Site", "cross-site")
+		if got := protection.Check(r) == nil; got != want {
+			t.Errorf("a change from %s passes = %v, want %v", origin, got, want)
+		}
 	}
 }
