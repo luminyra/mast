@@ -1,0 +1,127 @@
+package events
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/luminyra/veto"
+)
+
+// ExposureEventName is the reserved event name for vane flag exposures.
+const ExposureEventName = "$mast.exposure"
+
+// MaxClockFutureSkew clamps client timestamps that are unreasonably far ahead.
+const MaxClockFutureSkew = 5 * time.Minute
+
+// MaxClockPastAge clamps client timestamps older than 30 days.
+const MaxClockPastAge = 30 * 24 * time.Hour
+
+// Event is an incoming event ready to be validated, redacted, and persisted.
+type Event struct {
+	EventID     string
+	AppID       string
+	Env         string
+	Name        string
+	SubjectID   string
+	AnonymousID string
+	OrgID       string
+	Source      string
+	Value       *float64
+	Properties  map[string]any
+	OccurredAt  time.Time
+	ReceivedAt  time.Time
+}
+
+// EffectiveSubject returns SubjectID if present, else AnonymousID.
+func (e Event) EffectiveSubject() string {
+	if e.SubjectID != "" {
+		return e.SubjectID
+	}
+	return e.AnonymousID
+}
+
+// Validate checks envelope invariants of an Event.
+func (e Event) Validate() error {
+	if err := veto.All(
+		veto.Field("app_id", e.AppID, veto.Required, veto.MaxRunes(128)),
+		veto.Field("env", e.Env, veto.Required, veto.MaxRunes(64)),
+		veto.Field("name", e.Name, veto.Required, veto.MaxRunes(128)),
+	); err != nil {
+		return ErrInvalid(err.Error(), err)
+	}
+	if strings.TrimSpace(e.SubjectID) == "" && strings.TrimSpace(e.AnonymousID) == "" {
+		return ErrInvalid("either subject_id or anonymous_id is required", nil)
+	}
+	return nil
+}
+
+// NormalizeTimestamp applies clock-skew adjustment when clientSentAt is set
+// and clamps timestamps to a sane window around receivedAt.
+func NormalizeTimestamp(occurredAt, clientSentAt, receivedAt time.Time) time.Time {
+	if receivedAt.IsZero() {
+		receivedAt = time.Now().UTC()
+	}
+	if occurredAt.IsZero() {
+		return receivedAt.UTC()
+	}
+	ts := occurredAt.UTC()
+	if !clientSentAt.IsZero() {
+		skew := receivedAt.UTC().Sub(clientSentAt.UTC())
+		ts = ts.Add(skew)
+	}
+	if ts.After(receivedAt.Add(MaxClockFutureSkew)) {
+		return receivedAt.UTC()
+	}
+	if ts.Before(receivedAt.Add(-MaxClockPastAge)) {
+		return receivedAt.Add(-MaxClockPastAge).UTC()
+	}
+	return ts
+}
+
+// IngestError records a rejected event for schema governance visibility.
+type IngestError struct {
+	ID          string
+	AppID       string
+	EventID     string
+	EventName   string
+	Reason      string
+	PayloadJSON string
+	OccurredAt  time.Time
+}
+
+// Alias links a pre-login anonymous_id to an authenticated ward subject_id.
+type Alias struct {
+	AppID       string
+	AnonymousID string
+	SubjectID   string
+	CreatedAt   time.Time
+}
+
+// Granularity controls rollup time bucketing.
+type Granularity string
+
+const (
+	GranularityHour Granularity = "hour"
+	GranularityDay  Granularity = "day"
+)
+
+// ParseGranularity validates and parses a rollup granularity string.
+func ParseGranularity(s string) (Granularity, error) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "", "hour":
+		return GranularityHour, nil
+	case "day":
+		return GranularityDay, nil
+	default:
+		return "", ErrInvalid(fmt.Sprintf("unsupported granularity %q (want hour or day)", s), nil)
+	}
+}
+
+// MetricPoint is one bucket of a pre-aggregated metric series.
+type MetricPoint struct {
+	Bucket         time.Time
+	Count          int64
+	UniqueSubjects int64
+	ValueSum       float64
+}

@@ -1,0 +1,123 @@
+// Package flags implements the feature flag control-plane use cases: draft
+// editing, versioned release publishing, rollback, kill switches, evaluation,
+// client snapshots, long-poll synchronization, and instance reporting.
+package flags
+
+import (
+	"context"
+	"sync"
+	"time"
+
+	"github.com/luminyra/mast/api/event"
+	domain "github.com/luminyra/mast/internal/domain/flags"
+	"github.com/luminyra/wake"
+)
+
+// Store persists flag drafts, immutable releases, and instance heartbeats.
+type Store interface {
+	Tx(ctx context.Context, fn func(ctx context.Context) error) error
+
+	GetDraft(ctx context.Context, appID, env string) (domain.Draft, bool, error)
+	SaveDraft(ctx context.Context, d domain.Draft) error
+	DeleteDraft(ctx context.Context, appID, env string) (bool, error)
+
+	LatestRelease(ctx context.Context, appID, env string) (domain.Release, bool, error)
+	GetRelease(ctx context.Context, appID, env string, version int64) (domain.Release, bool, error)
+	ListReleases(ctx context.Context, appID, env string, limit int) ([]domain.Release, error)
+	CreateRelease(ctx context.Context, r domain.Release) error
+
+	UpsertInstance(ctx context.Context, st domain.InstanceStatus) error
+	ListInstances(ctx context.Context, appID, env string) ([]domain.InstanceStatus, error)
+}
+
+// AuditEvent is written to the tamper-evident wake audit trail.
+type AuditEvent struct {
+	App        string
+	ActorKind  string
+	ActorID    string
+	Action     string
+	Resource   string
+	ResourceID string
+	Outcome    string
+	Reason     string
+	Attrs      map[string]any
+}
+
+// Audit records and queries tamper-evident audit logs.
+type Audit interface {
+	Record(ctx context.Context, e AuditEvent) error
+	Query(ctx context.Context, app string, q wake.Query) (wake.Page, error)
+}
+
+// Publisher stages integration events in the same database transaction.
+type Publisher interface {
+	PublishRelease(ctx context.Context, d event.ReleasePublishedData) error
+	PublishFlagKilled(ctx context.Context, d event.FlagKilledData) error
+}
+
+// Hub fans out release-change notifications to in-process long-poll waiters.
+type Hub struct {
+	mu      sync.Mutex
+	waiters map[string]map[chan struct{}]struct{}
+}
+
+// NewHub returns an initialized release notification Hub.
+func NewHub() *Hub {
+	return &Hub{waiters: map[string]map[chan struct{}]struct{}{}}
+}
+
+func hubKey(appID, env string) string { return appID + "\x00" + env }
+
+// Subscribe returns a channel closed when a new release is published for (appID, env),
+// and an unsubscribe function.
+func (h *Hub) Subscribe(appID, env string) (<-chan struct{}, func()) {
+	ch := make(chan struct{})
+	k := hubKey(appID, env)
+	h.mu.Lock()
+	if h.waiters[k] == nil {
+		h.waiters[k] = map[chan struct{}]struct{}{}
+	}
+	h.waiters[k][ch] = struct{}{}
+	h.mu.Unlock()
+	return ch, func() {
+		h.mu.Lock()
+		if m := h.waiters[k]; m != nil {
+			delete(m, ch)
+			if len(m) == 0 {
+				delete(h.waiters, k)
+			}
+		}
+		h.mu.Unlock()
+	}
+}
+
+// Notify wakes every waiter currently blocked on (appID, env).
+func (h *Hub) Notify(appID, env string) {
+	k := hubKey(appID, env)
+	h.mu.Lock()
+	m := h.waiters[k]
+	delete(h.waiters, k)
+	h.mu.Unlock()
+	for ch := range m {
+		close(ch)
+	}
+}
+
+// Actor identifies who invoked a control-plane mutation.
+type Actor struct {
+	Kind string // "user", "service", "system"
+	ID   string
+}
+
+func (a Actor) norm() Actor {
+	if a.Kind == "" {
+		a.Kind = "service"
+	}
+	if a.ID == "" {
+		a.ID = "system"
+	}
+	return a
+}
+
+// NowFunc supplies wall-clock time (injectable for tests).
+type NowFunc func() time.Time

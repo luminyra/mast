@@ -1,0 +1,219 @@
+syntax = "proto3";
+
+package mast.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "trans/v1/access.proto";
+
+option go_package = "github.com/luminyra/mast/api/gen/go/mast/v1;mastv1";
+
+// EventService handles event schema governance, batched event ingestion,
+// anonymous-to-authenticated identity aliasing, and lightweight metric queries.
+service EventService {
+  rpc RegisterSchema(RegisterSchemaRequest) returns (EventSchema) {
+    option (google.api.http) = {
+      put: "/v1/apps/{app_id}/schemas/{name}"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  rpc ListSchemas(ListSchemasRequest) returns (ListSchemasResponse) {
+    option (google.api.http) = {get: "/v1/apps/{app_id}/schemas"};
+    option (trans.v1.access) = {};
+  }
+
+  rpc DeleteSchema(DeleteSchemaRequest) returns (DeleteSchemaResponse) {
+    option (google.api.http) = {delete: "/v1/apps/{app_id}/schemas/{name}"};
+    option (trans.v1.access) = {};
+  }
+
+  rpc IngestEvents(IngestEventsRequest) returns (IngestEventsResponse) {
+    option (google.api.http) = {
+      post: "/v1/apps/{app_id}/events:ingest"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  rpc AliasIdentity(AliasIdentityRequest) returns (AliasIdentityResponse) {
+    option (google.api.http) = {
+      post: "/v1/apps/{app_id}/identities:alias"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  rpc ListRecentEvents(ListRecentEventsRequest) returns (ListRecentEventsResponse) {
+    option (google.api.http) = {get: "/v1/apps/{app_id}/events"};
+    option (trans.v1.access) = {};
+  }
+
+  rpc ListIngestErrors(ListIngestErrorsRequest) returns (ListIngestErrorsResponse) {
+    option (google.api.http) = {get: "/v1/apps/{app_id}/events:errors"};
+    option (trans.v1.access) = {};
+  }
+
+  rpc QueryMetricSeries(QueryMetricSeriesRequest) returns (QueryMetricSeriesResponse) {
+    option (google.api.http) = {get: "/v1/apps/{app_id}/metrics:series"};
+    option (trans.v1.access) = {};
+  }
+}
+
+enum SchemaFieldType {
+  SCHEMA_FIELD_TYPE_UNSPECIFIED = 0;
+  SCHEMA_FIELD_TYPE_STRING = 1;
+  SCHEMA_FIELD_TYPE_NUMBER = 2;
+  SCHEMA_FIELD_TYPE_BOOL = 3;
+}
+
+message SchemaField {
+  string name = 1;
+  SchemaFieldType type = 2;
+  bool required = 3;
+  repeated string enum_values = 4;
+}
+
+message EventSchema {
+  string app_id = 1;
+  string name = 2;
+  string description = 3;
+  bool strict = 4;
+  repeated SchemaField fields = 5;
+  google.protobuf.Timestamp updated_at = 6;
+}
+
+message EventInput {
+  // Client-supplied idempotency key; generated if omitted.
+  string event_id = 1;
+  string name = 2;
+  string env = 3;
+  string subject_id = 4;
+  string anonymous_id = 5;
+  string org_id = 6;
+  string source = 7;
+  // Optional numeric value for value-based experiment metrics (e.g., revenue, latency_ms).
+  double value = 8;
+  bool has_value = 9;
+  // JSON-encoded flat or nested properties object.
+  string properties_json = 10;
+  google.protobuf.Timestamp occurred_at = 11;
+}
+
+message StoredEvent {
+  string event_id = 1;
+  string app_id = 2;
+  string env = 3;
+  string name = 4;
+  string subject_id = 5;
+  string anonymous_id = 6;
+  string org_id = 7;
+  string source = 8;
+  double value = 9;
+  bool has_value = 10;
+  string properties_json = 11;
+  google.protobuf.Timestamp occurred_at = 12;
+  google.protobuf.Timestamp received_at = 13;
+}
+
+message IngestErrorRecord {
+  string id = 1;
+  string app_id = 2;
+  string event_id = 3;
+  string event_name = 4;
+  string reason = 5;
+  string payload_json = 6;
+  google.protobuf.Timestamp occurred_at = 7;
+}
+
+message MetricPoint {
+  google.protobuf.Timestamp bucket = 1;
+  int64 count = 2;
+  int64 unique_subjects = 3;
+  double value_sum = 4;
+}
+
+message RegisterSchemaRequest {
+  string app_id = 1;
+  string name = 2;
+  string description = 3;
+  bool strict = 4;
+  repeated SchemaField fields = 5;
+}
+
+message ListSchemasRequest {
+  string app_id = 1;
+}
+
+message ListSchemasResponse {
+  repeated EventSchema schemas = 1;
+}
+
+message DeleteSchemaRequest {
+  string app_id = 1;
+  string name = 2;
+}
+
+message DeleteSchemaResponse {
+  bool deleted = 1;
+}
+
+message IngestEventsRequest {
+  string app_id = 1;
+  repeated EventInput events = 2;
+  // Optional client wall clock at send time for clock-skew adjustment.
+  google.protobuf.Timestamp sent_at = 3;
+}
+
+message IngestEventsResponse {
+  int32 accepted = 1;
+  int32 deduplicated = 2;
+  int32 rejected = 3;
+  repeated string errors = 4;
+}
+
+message AliasIdentityRequest {
+  string app_id = 1;
+  string anonymous_id = 2;
+  string subject_id = 3;
+}
+
+message AliasIdentityResponse {
+  bool linked = 1;
+}
+
+message ListRecentEventsRequest {
+  string app_id = 1;
+  string env = 2;
+  string name = 3;
+  string subject_id = 4;
+  int32 limit = 5;
+}
+
+message ListRecentEventsResponse {
+  repeated StoredEvent events = 1;
+}
+
+message ListIngestErrorsRequest {
+  string app_id = 1;
+  int32 limit = 2;
+}
+
+message ListIngestErrorsResponse {
+  repeated IngestErrorRecord errors = 1;
+}
+
+message QueryMetricSeriesRequest {
+  string app_id = 1;
+  string env = 2;
+  string event_name = 3;
+  // "hour" or "day"
+  string granularity = 4;
+  google.protobuf.Timestamp start_time = 5;
+  google.protobuf.Timestamp end_time = 6;
+}
+
+message QueryMetricSeriesResponse {
+  repeated MetricPoint points = 1;
+}

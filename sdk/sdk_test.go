@@ -1,0 +1,127 @@
+package mast_test
+
+import (
+	"context"
+	"net"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	mastv1 "github.com/luminyra/mast/api/gen/go/mast/v1"
+	mast "github.com/luminyra/mast/sdk"
+	"github.com/luminyra/vane"
+	"google.golang.org/grpc"
+)
+
+type fakeFlagServer struct {
+	mastv1.UnimplementedFlagServiceServer
+	mu       sync.Mutex
+	version  int64
+	docJSON  string
+	reported *mastv1.ReportInstanceRequest
+}
+
+func (f *fakeFlagServer) PollRelease(_ context.Context, r *mastv1.PollReleaseRequest) (*mastv1.PollReleaseResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.version > r.GetSinceVersion() {
+		return &mastv1.PollReleaseResponse{
+			Changed: true,
+			Release: &mastv1.Release{
+				AppId:        r.GetAppId(),
+				Env:          r.GetEnv(),
+				Version:      f.version,
+				DocumentJson: f.docJSON,
+			},
+		}, nil
+	}
+	return &mastv1.PollReleaseResponse{Changed: false}, nil
+}
+
+func (f *fakeFlagServer) ReportInstance(_ context.Context, r *mastv1.ReportInstanceRequest) (*mastv1.InstanceStatus, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.reported = r
+	return &mastv1.InstanceStatus{AppliedVersion: r.GetAppliedVersion()}, nil
+}
+
+type fakeEventServer struct {
+	mastv1.UnimplementedEventServiceServer
+	mu     sync.Mutex
+	events []*mastv1.EventInput
+}
+
+func (f *fakeEventServer) IngestEvents(_ context.Context, r *mastv1.IngestEventsRequest) (*mastv1.IngestEventsResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.events = append(f.events, r.GetEvents()...)
+	return &mastv1.IngestEventsResponse{Accepted: int32(len(r.GetEvents()))}, nil
+}
+
+func TestSyncerCacheAndReporterObserve(t *testing.T) {
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	flagSrv := &fakeFlagServer{
+		version: 4,
+		docJSON: `{"flags":{"new-ui":{"default":"off","rules":[{"id":"all","serve":"on"}]}}}`,
+	}
+	evSrv := &fakeEventServer{}
+	gs := grpc.NewServer()
+	mastv1.RegisterFlagServiceServer(gs, flagSrv)
+	mastv1.RegisterEventServiceServer(gs, evSrv)
+	go func() { _ = gs.Serve(lis) }()
+	defer gs.Stop()
+
+	client, err := mast.Dial(mast.ClientConfig{Address: lis.Addr().String(), Key: "mk_test", Insecure: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = client.Close() }()
+
+	reporter := mast.NewReporter(client, mast.ReporterConfig{
+		AppID:         "demo",
+		Env:           "prod",
+		BatchSize:     10,
+		FlushInterval: 50 * time.Millisecond,
+	})
+	flags, err := vane.New(vane.Document{}, vane.Options{Observe: reporter.Observe})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cachePath := filepath.Join(t.TempDir(), "flags.json")
+	syncer := mast.NewSyncer(client, flags, mast.SyncConfig{
+		AppID:     "demo",
+		Env:       "prod",
+		Service:   "checkout",
+		CachePath: cachePath,
+	})
+	changed, err := syncer.SyncOnce(context.Background())
+	if err != nil || !changed || syncer.Version() != 4 {
+		t.Fatalf("SyncOnce = (%v, %v), ver=%d", changed, err, syncer.Version())
+	}
+
+	evalCtx := vane.NewContext(context.Background(), vane.Context{Subject: "user-7"})
+	if !flags.Bool(evalCtx, "new-ui", false) {
+		t.Fatalf("expected new-ui=true after sync")
+	}
+	if err := reporter.Flush(context.Background()); err != nil {
+		t.Fatalf("Flush: %v", err)
+	}
+	if len(evSrv.events) != 1 || evSrv.events[0].GetName() != "$mast.exposure" {
+		t.Fatalf("expected 1 $mast.exposure event, got %+v", evSrv.events)
+	}
+
+	// Verify offline cache reload on a fresh vane.Flags instance.
+	freshFlags, _ := vane.New(vane.Document{}, vane.Options{})
+	freshSyncer := mast.NewSyncer(client, freshFlags, mast.SyncConfig{AppID: "demo", Env: "prod", CachePath: cachePath})
+	if err := freshSyncer.LoadCache(); err != nil {
+		t.Fatalf("LoadCache: %v", err)
+	}
+	if !freshFlags.Bool(evalCtx, "new-ui", false) {
+		t.Fatalf("expected new-ui=true loaded from disk cache")
+	}
+}

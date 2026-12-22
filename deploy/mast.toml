@@ -1,0 +1,72 @@
+# Reference configuration for mast.
+# Copy to deploy/mast.local.toml (or run ./deploy/dev.sh) and fill in secrets.
+
+node_id = 1
+
+[database]
+url = "postgres://mast:mast@localhost:5432/mast?sslmode=disable"
+
+[http]
+addr = ":8080"
+cors_origins = ["http://localhost:5173"]
+
+[grpc]
+addr = ":9090"
+
+[internal]
+addr = ":9100"
+
+[operators]
+# Generated with: mast key -operator
+ops = "mo_change_me"
+
+[[apps]]
+id = "demo"
+# Generated with: mast key
+keys = ["mk_change_me"]
+
+[auth]
+# Optional ward OIDC / JWT verification for console and edge clients.
+# issuer = "https://auth.example.com"
+# jwks_url = "https://auth.example.com/.well-known/jwks.json"
+
+[events]
+enabled = false
+stream = "MAST_EVENTS"
+subject_prefix = "mast.events"
+max_age = "168h"
+interval = "1s"
+concurrency = 4
+retention = "24h"
+
+# Optional Luminyra platform NATS streams to ingest automatically:
+# [[platform]]
+# name = "till"
+# stream = "TILL_EVENTS"
+# subject_prefix = "till.events"
+# env = "prod"
+#
+# [[platform]]
+# name = "ward"
+# stream = "WARD_EVENTS"
+# subject_prefix = "ward.events"
+# env = "prod"
+
+[rollup]
+every = "1m"
+lookback = "2h"
+
+[archive]
+enabled = false
+dir = "./tmp/archive"
+every = "10m"
+hot_max_age = "720h"
+batch_size = 1000
+
+[limits]
+ingest_per_window = 10000
+window = "1m"
+
+[log]
+level = "info"
+format = "json"

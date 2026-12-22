@@ -1,0 +1,39 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: mast
+      POSTGRES_PASSWORD: mast
+      POSTGRES_DB: mast
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mast"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+
+  nats:
+    image: nats:2.11-alpine
+    command: ["-js"]
+    ports:
+      - "4222:4222"
+
+  mast:
+    build:
+      context: ../..
+      dockerfile: mast/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./mast.local.toml:/etc/mast/mast.toml:ro
+    ports:
+      - "8080:8080"
+      - "9090:9090"
+      - "9100:9100"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9100/readyz || exit 1"]
+      interval: 3s
+      timeout: 2s
+      retries: 15

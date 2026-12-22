@@ -1,0 +1,63 @@
+// Package events implements event schema governance, batched ingestion with
+// idempotent deduplication and PII redaction, identity aliasing, metric
+// rollups, and S3/R2/MinIO cold archival.
+package events
+
+import (
+	"context"
+	"io"
+	"time"
+
+	"github.com/luminyra/mast/api/event"
+	domain "github.com/luminyra/mast/internal/domain/events"
+)
+
+// Store persists schemas, raw events, ingest error records, identity aliases,
+// and pre-aggregated metric rollups.
+type Store interface {
+	Tx(ctx context.Context, fn func(ctx context.Context) error) error
+
+	UpsertSchema(ctx context.Context, s domain.Schema) error
+	GetSchema(ctx context.Context, appID, name string) (domain.Schema, bool, error)
+	ListSchemas(ctx context.Context, appID string) ([]domain.Schema, error)
+	DeleteSchema(ctx context.Context, appID, name string) (bool, error)
+
+	// InsertEvents inserts a batch of events, skipping duplicates on (app_id, event_id).
+	// Returns the count of newly inserted rows and deduplicated rows.
+	InsertEvents(ctx context.Context, batch []domain.Event) (accepted int, deduplicated int, err error)
+	RecordIngestErrors(ctx context.Context, errs []domain.IngestError) error
+
+	UpsertAlias(ctx context.Context, a domain.Alias) error
+	ResolveAlias(ctx context.Context, appID, anonymousID string) (string, bool, error)
+
+	ListRecentEvents(ctx context.Context, appID, env, name, subjectID string, limit int) ([]domain.Event, error)
+	ListIngestErrors(ctx context.Context, appID string, limit int) ([]domain.IngestError, error)
+
+	// RollupRange aggregates raw events in [from, to) into pre-aggregated rollup buckets.
+	RollupRange(ctx context.Context, from, to time.Time) (int64, error)
+	QueryMetricSeries(ctx context.Context, appID, env, eventName string, g domain.Granularity, start, end time.Time) ([]domain.MetricPoint, error)
+
+	// ListArchiveBatch returns events older than before for cold archival, ordered by occurred_at.
+	ListArchiveBatch(ctx context.Context, before time.Time, limit int) ([]domain.Event, error)
+	DeleteArchivedEvents(ctx context.Context, appID string, eventIDs []string) error
+}
+
+// Archive writes cold event batches to S3-compatible object storage (silo).
+type Archive interface {
+	PutObject(ctx context.Context, key string, contentType string, r io.Reader, size int64) error
+}
+
+// RateLimiter caps ingest volume per app or caller key.
+type RateLimiter interface {
+	Allow(ctx context.Context, key string, n int) (bool, error)
+}
+
+// Publisher forwards accepted, redacted events to NATS JetStream / webhooks.
+type Publisher interface {
+	PublishEventIngested(ctx context.Context, d event.EventIngestedData) error
+}
+
+// IDGen issues unique time-ordered string IDs.
+type IDGen interface {
+	Next() (string, error)
+}

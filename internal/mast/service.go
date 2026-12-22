@@ -1,0 +1,314 @@
+package mast
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"time"
+
+	"github.com/luminyra/cask"
+	"github.com/luminyra/conf"
+	"github.com/luminyra/dove"
+	dovenats "github.com/luminyra/dove/nats"
+	"github.com/luminyra/dove/outbox"
+	"github.com/luminyra/hail"
+	"github.com/luminyra/ioc"
+	mastv1 "github.com/luminyra/mast/api/gen/go/mast/v1"
+	"github.com/luminyra/mast/internal/adapter/outbound"
+	"github.com/luminyra/mast/internal/adapter/persistence/migrations"
+	appevents "github.com/luminyra/mast/internal/application/events"
+	appexp "github.com/luminyra/mast/internal/application/experiments"
+	appflags "github.com/luminyra/mast/internal/application/flags"
+	"github.com/luminyra/mast/internal/port/edge"
+	"github.com/luminyra/mast/internal/port/platform"
+	"github.com/luminyra/mast/internal/port/rpc"
+	"github.com/luminyra/obs/oteldove"
+	"github.com/luminyra/obs/otelhail"
+	"github.com/luminyra/obs/otelresil"
+	"github.com/luminyra/obs/oteltrans"
+	"github.com/luminyra/obs/telemetry"
+	"github.com/luminyra/resil"
+	"github.com/luminyra/srv"
+	"github.com/luminyra/trans/rest"
+	"github.com/luminyra/trans/rpc/mw"
+	"github.com/luminyra/wake"
+	wardsdk "github.com/luminyra/ward/sdk"
+	"github.com/nats-io/nats.go/jetstream"
+)
+
+// Service is the assembled mast process managed by srv.App.
+type Service struct {
+	lifecycle *srv.App
+	logger    *slog.Logger
+}
+
+// Watch subscribes to config changes and logs restart-required updates.
+func (s *Service) Watch(live *conf.Live[Config]) {
+	live.OnError(func(err error) {
+		if errors.Is(err, conf.ErrRestart) {
+			s.logger.Warn("configuration change takes effect after a restart", slog.Any("error", err))
+			return
+		}
+		s.logger.Error("configuration not reloaded; keeping previous", slog.Any("error", err))
+	})
+	s.lifecycle.Add(srv.Worker("config", live.Run))
+}
+
+// Run serves until ctx is canceled, then drains and shuts down cleanly.
+func (s *Service) Run(ctx context.Context) error { return s.lifecycle.Run(ctx) }
+
+func registerService(c *ioc.Container) {
+	c.Provide(func(c *ioc.Container) (*Service, error) {
+		cfg, logger, db := c.Need[Config](), c.Need[*slog.Logger](), c.Need[*cask.DB]()
+		life := cfg.Lifecycle
+		life.Logger = logger
+		announcer := c.Need[membership]().announcer
+		if announcer != nil && life.WithdrawTimeout == 0 {
+			life.WithdrawTimeout = cmp.Or(cfg.Discovery.Announce.Timeout, 5*time.Second)
+		}
+		lifecycle, err := srv.New(life)
+		if err != nil {
+			return nil, srv.UsageError(err)
+		}
+		lifecycle.Check("postgres", db.Ping)
+		s := &Service{lifecycle: lifecycle, logger: logger}
+
+		addrs := map[string]func() net.Addr{}
+		if !cfg.Internal.Disabled {
+			routes := map[string]http.Handler{
+				"GET /metrics": c.Need[*telemetry.Instruments]().PrometheusHandler(),
+			}
+			internal := lifecycle.InternalServer(cfg.Internal.Addr, routes)
+			addrs["internal"] = internal.Addr
+			lifecycle.Add(srv.Serve("internal", internal))
+		}
+
+		server, err := newServer(c, lifecycle)
+		if err != nil {
+			return nil, err
+		}
+		addrs["http"], addrs["grpc"] = server.HTTPAddr, server.GRPCAddr
+
+		dispatcher, err := newDispatcher(c)
+		if err != nil {
+			return nil, err
+		}
+		wakeStore := c.Need[*wake.SQL]()
+		eventsSvc := c.Need[*appevents.Service]()
+		counters := c.Need[*resil.SQLCounterStore]()
+
+		lifecycle.Add(
+			srv.Hook("migrations", func(ctx context.Context) error {
+				if err := db.Migrate(ctx, migrations.FS); err != nil {
+					return err
+				}
+				return wakeStore.CreateTables(ctx)
+			}, nil),
+			srv.Serve("webhooks", dispatcher),
+			srv.Worker("rollup", func(ctx context.Context) error {
+				return every(ctx, cfg.Rollup.Every, func(ctx context.Context) {
+					now := time.Now().UTC()
+					if _, err := eventsSvc.RollupMetrics(ctx, now.Add(-cfg.Rollup.Lookback), now); err != nil {
+						logger.WarnContext(ctx, "metric rollup failed", slog.Any("error", err))
+					}
+					_, _ = counters.DeleteExpired(ctx)
+				})
+			}),
+		)
+
+		if cfg.Archive.Enabled {
+			lifecycle.Add(srv.Worker("archive", func(ctx context.Context) error {
+				return every(ctx, cfg.Archive.Every, func(ctx context.Context) {
+					cutoff := time.Now().UTC().Add(-cfg.Archive.HotMaxAge)
+					if n, err := eventsSvc.ArchiveBefore(ctx, cutoff, cfg.Archive.BatchSize); err != nil {
+						logger.WarnContext(ctx, "event archive failed", slog.Any("error", err))
+					} else if n > 0 {
+						logger.InfoContext(ctx, "archived cold events", slog.Int("count", n))
+					}
+				})
+			}))
+		}
+
+		needNATS := cfg.Events.Enabled || len(cfg.Platform) > 0
+		if needNATS {
+			nc := c.Need[natsConn]()
+			lifecycle.Check("nats", func(context.Context) error {
+				if !nc.IsConnected() {
+					return errors.New("not connected to NATS")
+				}
+				return nil
+			})
+		}
+		if cfg.Events.Enabled {
+			lifecycle.Add(srv.Serve("events-relay", newEventRelay(c)))
+		}
+		for _, src := range cfg.Platform {
+			consumer := &platform.Consumer{
+				JS:         c.Need[jetstream.JetStream](),
+				Config:     src,
+				Events:     eventsSvc,
+				Apps:       cfg.AppIDs(),
+				Middleware: []dove.Middleware{oteldove.Middleware(c.Need[*telemetry.Instruments]())},
+				Logger:     logger,
+			}
+			lifecycle.Add(srv.Worker("platform-"+src.Name, consumer.Run))
+		}
+
+		lifecycle.Add(srv.Serve("server", server))
+		if announcer != nil {
+			lifecycle.Add(srv.Serve("announce", announcer))
+		}
+
+		started := c.Need[Options]().Started
+		lifecycle.Add(srv.Hook("started", func(context.Context) error {
+			bound := map[string]net.Addr{}
+			for name, addr := range addrs {
+				if a := addr(); a != nil {
+					bound[name] = a
+					logger.Info("listening", slog.String("listener", name), slog.String("address", a.String()))
+				}
+			}
+			logger.Info("mast serving", slog.Any("apps", cfg.AppIDs()))
+			if started != nil {
+				started(bound)
+			}
+			return nil
+		}, nil))
+		return s, nil
+	})
+}
+
+func newServer(c *ioc.Container, lifecycle *srv.App) (*rest.Server, error) {
+	cfg, logger := c.Need[Config](), c.Need[*slog.Logger]()
+	verifier := c.Need[*wardsdk.Verifier]()
+	auth := rpc.NewAuth(cfg.AppIDs(), cfg.AppKeys(), cfg.Operators, verifier, len(cfg.Auth.GatewaySecrets) > 0)
+	id := c.Need[membership]().identity
+	middleware := rpc.Middleware(auth, logger)
+
+	edgeHandler := &edge.Handler{
+		Flags:          c.Need[*appflags.Service](),
+		Verifier:       verifier,
+		AllowedApps:    cfg.AppIDs(),
+		AllowedOrigins: cfg.HTTP.CORSOrigins,
+	}
+	edgeIngester := &edge.Ingester{
+		Events: c.Need[*appevents.Service](),
+		Base:   edgeHandler,
+	}
+	edgeMux := http.NewServeMux()
+	edgeHandler.Register(edgeMux, edgeIngester)
+
+	httpMiddleware := []func(http.Handler) http.Handler{
+		// Route /v1/edge/... directly to the lightweight edge handler before trans gateway auth.
+		func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if len(r.URL.Path) >= 9 && r.URL.Path[:9] == "/v1/edge/" {
+					edgeMux.ServeHTTP(w, r)
+					return
+				}
+				next.ServeHTTP(w, r)
+			})
+		},
+	}
+	if id != nil {
+		middleware = append([]mw.Server{mw.Workload(id.Authenticate)}, middleware...)
+		httpMiddleware = append([]func(http.Handler) http.Handler{id.HTTP}, httpMiddleware...)
+		lifecycle.Add(srv.Worker("identity", id.Run))
+	}
+
+	server := rest.NewServer(rest.ServerOptions{
+		GRPCAddr:        cfg.GRPC.Addr,
+		HTTPAddr:        cfg.HTTP.Addr,
+		Logger:          logger,
+		GRPCTLS:         id.ServerTLS(),
+		TLSConfig:       id.ServerTLS(),
+		HTTPMiddleware:  httpMiddleware,
+		Middleware:      middleware,
+		Gateway:         rest.Options{ForwardHeaders: rpc.IdentityHeaders},
+		Ready:           lifecycle.ReadyHandler(),
+		Instrumentation: oteltrans.Instrumentation(c.Need[*telemetry.Instruments]()),
+		TrustedProxies:  cfg.HTTP.TrustedProxies,
+	})
+	if err := mastv1.RegisterFlagServiceTrans(server.Gateway(), &rpc.Flags{Service: c.Need[*appflags.Service](), Auth: auth}); err != nil {
+		return nil, err
+	}
+	if err := mastv1.RegisterEventServiceTrans(server.Gateway(), &rpc.Events{Service: c.Need[*appevents.Service](), Auth: auth}); err != nil {
+		return nil, err
+	}
+	if err := mastv1.RegisterExperimentServiceTrans(server.Gateway(), &rpc.Experiments{Service: c.Need[*appexp.Service](), Auth: auth}); err != nil {
+		return nil, err
+	}
+	return server, nil
+}
+
+func newEventRelay(c *ioc.Container) *outbox.Relay {
+	cfg, box := c.Need[Config](), c.Need[*outbox.Outbox]()
+	js := c.Need[jetstream.JetStream]()
+	pub := &outbound.StreamPublisher{
+		Next: dovenats.NewPublisher(js),
+		Ensure: func(ctx context.Context) error {
+			return outbound.EnsureStream(ctx, js, cfg.Events.Stream, cfg.Events.SubjectPrefix, cfg.Events.MaxAge)
+		},
+	}
+	return box.Relay(pub, outbox.RelayConfig{
+		Interval:    cfg.Events.Interval,
+		Concurrency: cfg.Events.Concurrency,
+		Retention:   cfg.Events.Retention,
+		Retry:       c.Need[*otelresil.Metrics]().Retry("events", resil.Retry{Delay: 100 * time.Millisecond, MaxDelay: 30 * time.Second}),
+		Claimer:     box.Claimer(),
+		Logger:      c.Need[baseLogger]().Logger,
+	})
+}
+
+func newDispatcher(c *ioc.Container) (*hail.Dispatcher, error) {
+	cfg, logger := c.Need[Config](), c.Need[*slog.Logger]()
+	ins := c.Need[*telemetry.Instruments]()
+	endpoints := cfg.WebhookEndpoints()
+	var send hail.Handler
+	if cfg.Webhooks.AllowPrivateNetworks {
+		base := http.DefaultTransport.(*http.Transport).Clone()
+		base.MaxIdleConnsPerHost = hail.DefaultInFlight
+		sender := &hail.Sender{
+			UserAgent: "mast",
+			Client: &http.Client{
+				Transport:     base,
+				CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+			},
+		}
+		send = sender.Send
+	} else {
+		send = (&hail.Sender{UserAgent: "mast"}).Send
+	}
+	return hail.NewDispatcher(c.Need[*hail.Queue](), hail.ResolverFunc(func(_ context.Context, app string) (hail.Endpoint, error) {
+		if ep, ok := endpoints[app]; ok {
+			return ep, nil
+		}
+		return hail.Endpoint{}, hail.ErrNoEndpoint
+	}), hail.DispatcherConfig{
+		Lifetime:   cfg.Webhooks.Lifetime,
+		Timeout:    cfg.Webhooks.Timeout,
+		Logger:     logger,
+		Send:       send,
+		Middleware: []hail.Middleware{otelhail.Middleware(ins)},
+		Extract:    otelhail.Extract(ins),
+	})
+}
+
+func every(ctx context.Context, d time.Duration, fn func(context.Context)) error {
+	if d <= 0 {
+		d = time.Minute
+	}
+	ticker := time.NewTicker(d)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+			fn(ctx)
+		}
+	}
+}

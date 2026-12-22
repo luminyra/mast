@@ -1,0 +1,58 @@
+# mast
+
+mast is the feature flag, A/B experimentation, and event hub service of the Luminyra platform. It pairs with [vane](https://github.com/luminyra/vane) so your apps share one control plane for gradual rollouts, instant kill switches, client snapshots, governed product/exposure events, and frequentist A/B experiment statistics — all in one Go binary backed by PostgreSQL.
+
+- **Multi-app flag control plane.** Drafts, diffs (`vane.Diff`), immutable versioned releases, one-click rollback, emergency kill switches (`killed = true`), and live rule explanation (`vane.Evaluate`), isolated per [ward](https://github.com/luminyra/ward) `app_id` and environment (`dev`, `staging`, `prod`).
+- **Low-latency sync for Go services (`mast/sdk`).** Backends long-poll mast for new releases, keep a local disk cache for offline startup, evaluate flags in-memory at ~70 ns with zero network I/O, and report their applied version back.
+- **Direct edge endpoints for Web & Flutter (`sail`).** `GET /v1/edge/apps/{app_id}/envs/{env}/snapshot` serves user-specific snapshots with `ETag`/`304 Not Modified`; `POST /v1/edge/apps/{app_id}/events` accepts batched JSON, `gzip`, and browser `navigator.sendBeacon` payloads.
+- **Event schema governance & redaction.** Register schemas validated with [veto](https://github.com/luminyra/veto) (strict or loose), link pre-login `anonymous_id` to ward `subject_id` via `AliasIdentity`, automatically redact secrets/PII, and inspect rejected payloads in `ingest_errors`.
+- **Automatic platform events.** Subscribe to NATS JetStream ([dove](https://github.com/luminyra/dove)) streams from `ward`, `till`, `lark`, `weir`, and `berth` so registrations, payments, subscriptions, and LLM cost/latency feed experiment metrics without duplicate tracking code.
+- **Pure-Go A/B experiment statistics.** First-exposure deduplication, configurable attribution windows, two-proportion Z-test (conversion rates), Welch's t-test (continuous values like revenue/latency/cost), 95% confidence intervals, and Sample Ratio Mismatch (SRM) chi-square alerts (`p < 0.001`).
+- **Cold archive & outbound hub.** Pre-aggregated hourly/daily rollups in PostgreSQL; cold raw events exported as gzipped JSONL partitioned by `events/<app>/dt=<YYYY-MM-DD>/` via [silo](https://github.com/luminyra/silo); release, kill, experiment, and cleaned event notifications via NATS and [hail](https://github.com/luminyra/hail) Standard Webhooks; tamper-evident audit trail via [wake](https://github.com/luminyra/wake).
+
+## Modules
+
+| Module | Purpose |
+| --- | --- |
+| `github.com/luminyra/mast` | The service (`cmd/mast`) |
+| `github.com/luminyra/mast/api` | Protobuf definitions, generated Go/gRPC/trans bindings, and `api/event` |
+| `github.com/luminyra/mast/sdk` | Go SDK: `Client`, `Syncer` (for `*vane.Flags`), `Reporter` (`Observe` + `Track`), `VerifyAndDispatch` |
+| `web/` | Static web console (`@luminyra/theme`, Vite, React, TypeScript) |
+
+## Quick start
+
+```sh
+./deploy/dev.sh                    # generates deploy/mast.local.toml with fresh mo_ and mk_ keys
+go run ./cmd/mast check -config deploy/mast.toml
+make dev                           # starts PostgreSQL, NATS and mast (:8080 HTTP/edge, :9090 gRPC, :9100 internal)
+```
+
+## Go SDK example
+
+```go
+client, _ := mast.Dial(mast.ClientConfig{
+	Address:  "mast.internal:9090",
+	Key:      os.Getenv("MAST_KEY"),
+	Insecure: true,
+})
+defer client.Close()
+
+reporter := mast.NewReporter(client, mast.ReporterConfig{AppID: "demo", Env: "prod"})
+flags, _ := vane.New(vane.Document{}, vane.Options{Observe: reporter.Observe})
+syncer := mast.NewSyncer(client, flags, mast.SyncConfig{
+	AppID:     "demo",
+	Env:       "prod",
+	Service:   "checkout",
+	CachePath: "/var/cache/mast/flags.json",
+})
+// Run syncer.Run and reporter.Run as srv.Workers.
+```
+
+## Development
+
+```sh
+make generate   # regenerate api/gen/go from api/proto/mast
+make check      # fmt-check, vet, fix, caskvet, race tests across root/api/sdk
+make build      # build bin/mast
+make web        # build web/dist
+```

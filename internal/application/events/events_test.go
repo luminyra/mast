@@ -1,0 +1,257 @@
+package events
+
+import (
+	"context"
+	"io"
+	"sync"
+	"testing"
+	"time"
+
+	domain "github.com/luminyra/mast/internal/domain/events"
+)
+
+type memEventStore struct {
+	mu      sync.Mutex
+	schemas map[string]domain.Schema
+	events  []domain.Event
+	seen    map[string]struct{}
+	errors  []domain.IngestError
+	aliases map[string]string
+}
+
+func newMemEventStore() *memEventStore {
+	return &memEventStore{
+		schemas: map[string]domain.Schema{},
+		seen:    map[string]struct{}{},
+		aliases: map[string]string{},
+	}
+}
+
+func (m *memEventStore) Tx(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) }
+
+func (m *memEventStore) UpsertSchema(_ context.Context, s domain.Schema) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.schemas[s.AppID+":"+s.Name] = s
+	return nil
+}
+
+func (m *memEventStore) GetSchema(_ context.Context, appID, name string) (domain.Schema, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, ok := m.schemas[appID+":"+name]
+	return s, ok, nil
+}
+
+func (m *memEventStore) ListSchemas(_ context.Context, appID string) ([]domain.Schema, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []domain.Schema
+	for _, s := range m.schemas {
+		if s.AppID == appID {
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
+func (m *memEventStore) DeleteSchema(_ context.Context, appID, name string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	k := appID + ":" + name
+	_, ok := m.schemas[k]
+	delete(m.schemas, k)
+	return ok, nil
+}
+
+func (m *memEventStore) InsertEvents(_ context.Context, batch []domain.Event) (int, int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	acc, dup := 0, 0
+	for _, ev := range batch {
+		k := ev.AppID + ":" + ev.EventID
+		if _, exists := m.seen[k]; exists {
+			dup++
+			continue
+		}
+		m.seen[k] = struct{}{}
+		m.events = append(m.events, ev)
+		acc++
+	}
+	return acc, dup, nil
+}
+
+func (m *memEventStore) RecordIngestErrors(_ context.Context, errs []domain.IngestError) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.errors = append(m.errors, errs...)
+	return nil
+}
+
+func (m *memEventStore) UpsertAlias(_ context.Context, a domain.Alias) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.aliases[a.AppID+":"+a.AnonymousID] = a.SubjectID
+	return nil
+}
+
+func (m *memEventStore) ResolveAlias(_ context.Context, appID, anonymousID string) (string, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, ok := m.aliases[appID+":"+anonymousID]
+	return s, ok, nil
+}
+
+func (m *memEventStore) ListRecentEvents(_ context.Context, appID, _, _, _ string, limit int) ([]domain.Event, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []domain.Event
+	for _, e := range m.events {
+		if e.AppID == appID {
+			out = append(out, e)
+		}
+	}
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+func (m *memEventStore) ListIngestErrors(_ context.Context, appID string, _ int) ([]domain.IngestError, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []domain.IngestError
+	for _, e := range m.errors {
+		if e.AppID == appID {
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}
+
+func (m *memEventStore) RollupRange(_ context.Context, _, _ time.Time) (int64, error) { return 1, nil }
+
+func (m *memEventStore) QueryMetricSeries(_ context.Context, _, _, _ string, _ domain.Granularity, _, _ time.Time) ([]domain.MetricPoint, error) {
+	return nil, nil
+}
+
+func (m *memEventStore) ListArchiveBatch(_ context.Context, before time.Time, limit int) ([]domain.Event, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []domain.Event
+	for _, e := range m.events {
+		if e.OccurredAt.Before(before) && len(out) < limit {
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}
+
+func (m *memEventStore) DeleteArchivedEvents(_ context.Context, appID string, eventIDs []string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	del := map[string]struct{}{}
+	for _, id := range eventIDs {
+		del[id] = struct{}{}
+	}
+	var kept []domain.Event
+	for _, e := range m.events {
+		if e.AppID == appID {
+			if _, ok := del[e.EventID]; ok {
+				continue
+			}
+		}
+		kept = append(kept, e)
+	}
+	m.events = kept
+	return nil
+}
+
+type memArchive struct {
+	mu      sync.Mutex
+	objects map[string][]byte
+}
+
+func (a *memArchive) PutObject(_ context.Context, key, _ string, r io.Reader, _ int64) error {
+	b, err := io.ReadAll(r)
+	if err != nil {
+		return err
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.objects == nil {
+		a.objects = map[string][]byte{}
+	}
+	a.objects[key] = b
+	return nil
+}
+
+func TestIngestSchemaAliasAndArchive(t *testing.T) {
+	ctx := context.Background()
+	store := newMemEventStore()
+	arch := &memArchive{}
+	svc := New(store, arch, nil, nil, nil)
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	svc.SetClock(func() time.Time { return now })
+
+	_, err := svc.RegisterSchema(ctx, domain.Schema{
+		AppID:  "app1",
+		Name:   "order.paid",
+		Strict: true,
+		Fields: []domain.Field{
+			{Name: "plan", Type: domain.FieldString, Required: true},
+			{Name: "secret", Type: domain.FieldString},
+		},
+	})
+	if err != nil {
+		t.Fatalf("RegisterSchema: %v", err)
+	}
+	if err := svc.AliasIdentity(ctx, "app1", "anon-1", "user-42"); err != nil {
+		t.Fatalf("AliasIdentity: %v", err)
+	}
+
+	res, err := svc.IngestBatch(ctx, "app1", []domain.Event{
+		{
+			EventID:     "e1",
+			Name:        "order.paid",
+			AnonymousID: "anon-1",
+			Properties:  map[string]any{"plan": "pro", "secret": "raw-token"},
+			OccurredAt:  now.Add(-48 * time.Hour),
+		},
+		{
+			EventID:   "e2",
+			Name:      "order.paid",
+			SubjectID: "user-42",
+			// Missing required "plan" -> rejected into ingest_errors.
+			Properties: map[string]any{"extra": "bad"},
+		},
+	}, time.Time{})
+	if err != nil {
+		t.Fatalf("IngestBatch: %v", err)
+	}
+	if res.Accepted != 1 || res.Rejected != 1 {
+		t.Fatalf("unexpected ingest result: %+v", res)
+	}
+
+	// Deduplicate replay of e1.
+	resDup, err := svc.IngestBatch(ctx, "app1", []domain.Event{
+		{EventID: "e1", Name: "order.paid", SubjectID: "user-42", Properties: map[string]any{"plan": "pro"}},
+	}, time.Time{})
+	if err != nil || resDup.Deduplicated != 1 || resDup.Accepted != 0 {
+		t.Fatalf("expected deduplication: %+v, err=%v", resDup, err)
+	}
+
+	recent, _ := svc.ListRecentEvents(ctx, "app1", "", "", "", 10)
+	if len(recent) != 1 || recent[0].SubjectID != "user-42" || recent[0].Properties["secret"] != domain.RedactedValue {
+		t.Fatalf("alias resolution or redaction failed: %+v", recent)
+	}
+	errs, _ := svc.ListIngestErrors(ctx, "app1", 10)
+	if len(errs) != 1 || errs[0].EventID != "e2" {
+		t.Fatalf("expected 1 ingest error, got %+v", errs)
+	}
+
+	n, err := svc.ArchiveBefore(ctx, now.Add(-24*time.Hour), 100)
+	if err != nil || n != 1 || len(arch.objects) != 1 {
+		t.Fatalf("ArchiveBefore = (%d, %v), objects=%d", n, err, len(arch.objects))
+	}
+}

@@ -1,0 +1,237 @@
+// Package persistence stores mast's flag releases, events, schemas, rollups,
+// and experiments in PostgreSQL through cask.
+package persistence
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"time"
+
+	"github.com/luminyra/cask"
+	appflags "github.com/luminyra/mast/internal/application/flags"
+	domain "github.com/luminyra/mast/internal/domain/flags"
+)
+
+// FlagStore implements application/flags.Store on PostgreSQL.
+type FlagStore struct{ db *cask.DB }
+
+var _ appflags.Store = (*FlagStore)(nil)
+
+// NewFlagStore returns a FlagStore backed by db.
+func NewFlagStore(db *cask.DB) *FlagStore { return &FlagStore{db: db} }
+
+func (s *FlagStore) Tx(ctx context.Context, fn func(context.Context) error) error {
+	return s.db.Tx(ctx, fn)
+}
+
+type draftRow struct {
+	AppID        string    `db:"app_id"`
+	Env          string    `db:"env"`
+	DocumentJSON string    `db:"document_json"`
+	BaseVersion  int64     `db:"base_version"`
+	UpdatedBy    string    `db:"updated_by"`
+	UpdatedAt    time.Time `db:"updated_at"`
+}
+
+func (r draftRow) toDomain() (domain.Draft, error) {
+	doc, canon, _, err := domain.ParseDocument(r.DocumentJSON)
+	if err != nil {
+		return domain.Draft{}, err
+	}
+	return domain.Draft{
+		AppID:       r.AppID,
+		Env:         r.Env,
+		Document:    doc,
+		RawJSON:     canon,
+		BaseVersion: r.BaseVersion,
+		UpdatedBy:   r.UpdatedBy,
+		UpdatedAt:   r.UpdatedAt.UTC(),
+	}, nil
+}
+
+type releaseRow struct {
+	AppID        string    `db:"app_id"`
+	Env          string    `db:"env"`
+	Version      int64     `db:"version"`
+	DocumentJSON string    `db:"document_json"`
+	SHA256       string    `db:"sha256"`
+	Comment      string    `db:"comment"`
+	PublishedBy  string    `db:"published_by"`
+	PublishedAt  time.Time `db:"published_at"`
+}
+
+func (r releaseRow) toDomain() (domain.Release, error) {
+	doc, canon, _, err := domain.ParseDocument(r.DocumentJSON)
+	if err != nil {
+		return domain.Release{}, err
+	}
+	return domain.Release{
+		AppID:       r.AppID,
+		Env:         r.Env,
+		Version:     r.Version,
+		Document:    doc,
+		RawJSON:     canon,
+		SHA256:      r.SHA256,
+		Comment:     r.Comment,
+		PublishedBy: r.PublishedBy,
+		PublishedAt: r.PublishedAt.UTC(),
+	}, nil
+}
+
+type instanceRow struct {
+	AppID           string    `db:"app_id"`
+	Env             string    `db:"env"`
+	InstanceID      string    `db:"instance_id"`
+	Service         string    `db:"service"`
+	AppliedVersion  int64     `db:"applied_version"`
+	RejectedVersion int64     `db:"rejected_version"`
+	RejectReason    string    `db:"reject_reason"`
+	SDKVersion      string    `db:"sdk_version"`
+	LastSeenAt      time.Time `db:"last_seen_at"`
+}
+
+func (s *FlagStore) GetDraft(ctx context.Context, appID, env string) (domain.Draft, bool, error) {
+	row, err := s.db.Get[draftRow](ctx, `
+		SELECT app_id, env, document_json::text, base_version, updated_by, updated_at
+		FROM flag_drafts WHERE app_id = @app AND env = @env`,
+		cask.Args{"app": appID, "env": env})
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.Draft{}, false, nil
+	}
+	if err != nil {
+		return domain.Draft{}, false, err
+	}
+	d, err := row.toDomain()
+	return d, err == nil, err
+}
+
+func (s *FlagStore) SaveDraft(ctx context.Context, d domain.Draft) error {
+	_, err := s.db.Exec(ctx, `
+		INSERT INTO flag_drafts (app_id, env, document_json, base_version, updated_by, updated_at)
+		VALUES (@app, @env, @doc::jsonb, @base, @by, @at)
+		ON CONFLICT (app_id, env) DO UPDATE SET
+			document_json = EXCLUDED.document_json,
+			base_version = EXCLUDED.base_version,
+			updated_by = EXCLUDED.updated_by,
+			updated_at = EXCLUDED.updated_at`,
+		cask.Args{"app": d.AppID, "env": d.Env, "doc": d.RawJSON, "base": d.BaseVersion, "by": d.UpdatedBy, "at": d.UpdatedAt})
+	return err
+}
+
+func (s *FlagStore) DeleteDraft(ctx context.Context, appID, env string) (bool, error) {
+	res, err := s.db.Exec(ctx, `DELETE FROM flag_drafts WHERE app_id = @app AND env = @env`,
+		cask.Args{"app": appID, "env": env})
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+func (s *FlagStore) LatestRelease(ctx context.Context, appID, env string) (domain.Release, bool, error) {
+	row, err := s.db.Get[releaseRow](ctx, `
+		SELECT app_id, env, version, document_json::text, sha256, comment, published_by, published_at
+		FROM flag_releases WHERE app_id = @app AND env = @env
+		ORDER BY version DESC LIMIT 1`,
+		cask.Args{"app": appID, "env": env})
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.Release{}, false, nil
+	}
+	if err != nil {
+		return domain.Release{}, false, err
+	}
+	rel, err := row.toDomain()
+	return rel, err == nil, err
+}
+
+func (s *FlagStore) GetRelease(ctx context.Context, appID, env string, version int64) (domain.Release, bool, error) {
+	row, err := s.db.Get[releaseRow](ctx, `
+		SELECT app_id, env, version, document_json::text, sha256, comment, published_by, published_at
+		FROM flag_releases WHERE app_id = @app AND env = @env AND version = @ver`,
+		cask.Args{"app": appID, "env": env, "ver": version})
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.Release{}, false, nil
+	}
+	if err != nil {
+		return domain.Release{}, false, err
+	}
+	rel, err := row.toDomain()
+	return rel, err == nil, err
+}
+
+func (s *FlagStore) ListReleases(ctx context.Context, appID, env string, limit int) ([]domain.Release, error) {
+	rows, err := s.db.List[releaseRow](ctx, `
+		SELECT app_id, env, version, document_json::text, sha256, comment, published_by, published_at
+		FROM flag_releases WHERE app_id = @app AND env = @env
+		ORDER BY version DESC LIMIT @lim`,
+		cask.Args{"app": appID, "env": env, "lim": limit})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.Release, 0, len(rows))
+	for _, r := range rows {
+		rel, err := r.toDomain()
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rel)
+	}
+	return out, nil
+}
+
+func (s *FlagStore) CreateRelease(ctx context.Context, r domain.Release) error {
+	_, err := s.db.Exec(ctx, `
+		INSERT INTO flag_releases (app_id, env, version, document_json, sha256, comment, published_by, published_at)
+		VALUES (@app, @env, @ver, @doc::jsonb, @sha, @comment, @by, @at)`,
+		cask.Args{
+			"app": r.AppID, "env": r.Env, "ver": r.Version, "doc": r.RawJSON,
+			"sha": r.SHA256, "comment": r.Comment, "by": r.PublishedBy, "at": r.PublishedAt,
+		})
+	return err
+}
+
+func (s *FlagStore) UpsertInstance(ctx context.Context, st domain.InstanceStatus) error {
+	_, err := s.db.Exec(ctx, `
+		INSERT INTO flag_instances (app_id, env, instance_id, service, applied_version, rejected_version, reject_reason, sdk_version, last_seen_at)
+		VALUES (@app, @env, @id, @svc, @applied, @rejected, @reason, @sdk, @seen)
+		ON CONFLICT (app_id, env, instance_id) DO UPDATE SET
+			service = EXCLUDED.service,
+			applied_version = EXCLUDED.applied_version,
+			rejected_version = EXCLUDED.rejected_version,
+			reject_reason = EXCLUDED.reject_reason,
+			sdk_version = EXCLUDED.sdk_version,
+			last_seen_at = EXCLUDED.last_seen_at`,
+		cask.Args{
+			"app": st.AppID, "env": st.Env, "id": st.InstanceID, "svc": st.Service,
+			"applied": st.AppliedVersion, "rejected": st.RejectedVersion, "reason": st.RejectReason,
+			"sdk": st.SDKVersion, "seen": st.LastSeenAt,
+		})
+	return err
+}
+
+func (s *FlagStore) ListInstances(ctx context.Context, appID, env string) ([]domain.InstanceStatus, error) {
+	rows, err := s.db.List[instanceRow](ctx, `
+		SELECT app_id, env, instance_id, service, applied_version, rejected_version, reject_reason, sdk_version, last_seen_at
+		FROM flag_instances WHERE app_id = @app AND env = @env
+		ORDER BY last_seen_at DESC`,
+		cask.Args{"app": appID, "env": env})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.InstanceStatus, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, domain.InstanceStatus{
+			AppID:           r.AppID,
+			Env:             r.Env,
+			InstanceID:      r.InstanceID,
+			Service:         r.Service,
+			AppliedVersion:  r.AppliedVersion,
+			RejectedVersion: r.RejectedVersion,
+			RejectReason:    r.RejectReason,
+			SDKVersion:      r.SDKVersion,
+			LastSeenAt:      r.LastSeenAt.UTC(),
+		})
+	}
+	return out, nil
+}

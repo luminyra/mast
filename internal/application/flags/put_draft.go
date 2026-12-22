@@ -1,0 +1,127 @@
+package flags
+
+import (
+	"context"
+
+	domain "github.com/luminyra/mast/internal/domain/flags"
+)
+
+// GetDraft returns the current unpublished draft or synthesizes one from the latest release.
+func (s *Service) GetDraft(ctx context.Context, appID, env string) (domain.Draft, error) {
+	if err := domain.ValidateEnv(env); err != nil {
+		return domain.Draft{}, err
+	}
+	if d, ok, err := s.store.GetDraft(ctx, appID, env); err != nil {
+		return domain.Draft{}, err
+	} else if ok {
+		return d, nil
+	}
+	rel, err := s.GetRelease(ctx, appID, env, 0)
+	if err != nil {
+		return domain.Draft{}, err
+	}
+	return domain.Draft{
+		AppID:       appID,
+		Env:         env,
+		Document:    rel.Document,
+		RawJSON:     rel.RawJSON,
+		BaseVersion: rel.Version,
+		UpdatedAt:   rel.PublishedAt,
+	}, nil
+}
+
+// PutDraft validates and saves a draft for (appID, env). If expectedBaseVersion > 0
+// and does not match the current latest release version, a conflict error is returned.
+func (s *Service) PutDraft(ctx context.Context, appID, env, documentJSON string, expectedBaseVersion int64, actor Actor) (domain.Draft, error) {
+	if err := domain.ValidateEnv(env); err != nil {
+		return domain.Draft{}, err
+	}
+	doc, canon, _, err := domain.ParseDocument(documentJSON)
+	if err != nil {
+		return domain.Draft{}, err
+	}
+	actor = actor.norm()
+	var saved domain.Draft
+	err = s.store.Tx(ctx, func(ctx context.Context) error {
+		latest, ok, err := s.store.LatestRelease(ctx, appID, env)
+		if err != nil {
+			return err
+		}
+		var baseVer int64
+		if ok {
+			baseVer = latest.Version
+		}
+		if expectedBaseVersion > 0 && expectedBaseVersion != baseVer {
+			return domain.ErrConflict("draft base version is stale; reload the latest release")
+		}
+		saved = domain.Draft{
+			AppID:       appID,
+			Env:         env,
+			Document:    doc,
+			RawJSON:     canon,
+			BaseVersion: baseVer,
+			UpdatedBy:   actor.ID,
+			UpdatedAt:   s.now(),
+		}
+		if err := s.store.SaveDraft(ctx, saved); err != nil {
+			return err
+		}
+		return s.recordAudit(ctx, AuditEvent{
+			App:        appID,
+			ActorKind:  actor.Kind,
+			ActorID:    actor.ID,
+			Action:     "flag.draft.updated",
+			Resource:   "env",
+			ResourceID: env,
+			Outcome:    "success",
+			Attrs:      map[string]any{"base_version": baseVer, "flag_count": len(doc.Flags)},
+		})
+	})
+	return saved, err
+}
+
+// DiscardDraft deletes any unpublished draft for (appID, env).
+func (s *Service) DiscardDraft(ctx context.Context, appID, env string, actor Actor) (bool, error) {
+	if err := domain.ValidateEnv(env); err != nil {
+		return false, err
+	}
+	actor = actor.norm()
+	var discarded bool
+	err := s.store.Tx(ctx, func(ctx context.Context) error {
+		var err error
+		discarded, err = s.store.DeleteDraft(ctx, appID, env)
+		if err != nil || !discarded {
+			return err
+		}
+		return s.recordAudit(ctx, AuditEvent{
+			App:        appID,
+			ActorKind:  actor.Kind,
+			ActorID:    actor.ID,
+			Action:     "flag.draft.discarded",
+			Resource:   "env",
+			ResourceID: env,
+			Outcome:    "success",
+		})
+	})
+	return discarded, err
+}
+
+// DiffDraft compares the current draft against the latest published release.
+func (s *Service) DiffDraft(ctx context.Context, appID, env string) (int64, []domain.Change, error) {
+	if err := domain.ValidateEnv(env); err != nil {
+		return 0, nil, err
+	}
+	rel, err := s.GetRelease(ctx, appID, env, 0)
+	if err != nil {
+		return 0, nil, err
+	}
+	draft, ok, err := s.store.GetDraft(ctx, appID, env)
+	if err != nil {
+		return 0, nil, err
+	}
+	if !ok {
+		return rel.Version, nil, nil
+	}
+	changes, err := domain.DiffDocuments(rel.Document, draft.Document)
+	return rel.Version, changes, err
+}

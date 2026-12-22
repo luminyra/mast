@@ -1,0 +1,311 @@
+syntax = "proto3";
+
+package mast.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "mast/v1/common.proto";
+import "trans/v1/access.proto";
+
+option go_package = "github.com/luminyra/mast/api/gen/go/mast/v1;mastv1";
+
+// FlagService manages feature flag drafts, versioned releases, live evaluation,
+// client snapshots, backend long-poll synchronization, and instance reporting.
+service FlagService {
+  rpc GetDraft(GetDraftRequest) returns (Draft) {
+    option (google.api.http) = {get: "/v1/apps/{app_id}/envs/{env}/draft"};
+    option (trans.v1.access) = {};
+  }
+
+  rpc PutDraft(PutDraftRequest) returns (Draft) {
+    option (google.api.http) = {
+      put: "/v1/apps/{app_id}/envs/{env}/draft"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  rpc DiscardDraft(DiscardDraftRequest) returns (DiscardDraftResponse) {
+    option (google.api.http) = {delete: "/v1/apps/{app_id}/envs/{env}/draft"};
+    option (trans.v1.access) = {};
+  }
+
+  rpc DiffDraft(DiffDraftRequest) returns (DiffDraftResponse) {
+    option (google.api.http) = {get: "/v1/apps/{app_id}/envs/{env}/draft:diff"};
+    option (trans.v1.access) = {};
+  }
+
+  rpc PublishRelease(PublishReleaseRequest) returns (Release) {
+    option (google.api.http) = {
+      post: "/v1/apps/{app_id}/envs/{env}/releases"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  rpc RollbackRelease(RollbackReleaseRequest) returns (Release) {
+    option (google.api.http) = {
+      post: "/v1/apps/{app_id}/envs/{env}/releases:rollback"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  rpc KillFlag(KillFlagRequest) returns (Release) {
+    option (google.api.http) = {
+      post: "/v1/apps/{app_id}/envs/{env}/flags/{flag_key}:kill"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  rpc GetRelease(GetReleaseRequest) returns (Release) {
+    option (google.api.http) = {get: "/v1/apps/{app_id}/envs/{env}/releases/{version}"};
+    option (trans.v1.access) = {};
+  }
+
+  rpc ListReleases(ListReleasesRequest) returns (ListReleasesResponse) {
+    option (google.api.http) = {get: "/v1/apps/{app_id}/envs/{env}/releases"};
+    option (trans.v1.access) = {};
+  }
+
+  rpc Evaluate(EvaluateRequest) returns (EvaluateResponse) {
+    option (google.api.http) = {
+      post: "/v1/apps/{app_id}/envs/{env}:evaluate"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  rpc Snapshot(SnapshotRequest) returns (SnapshotResponse) {
+    option (google.api.http) = {
+      post: "/v1/apps/{app_id}/envs/{env}:snapshot"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  rpc PollRelease(PollReleaseRequest) returns (PollReleaseResponse) {
+    option (google.api.http) = {get: "/v1/apps/{app_id}/envs/{env}/sync"};
+    option (trans.v1.access) = {};
+  }
+
+  rpc ReportInstance(ReportInstanceRequest) returns (InstanceStatus) {
+    option (google.api.http) = {
+      post: "/v1/apps/{app_id}/envs/{env}/instances:report"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  rpc ListInstances(ListInstancesRequest) returns (ListInstancesResponse) {
+    option (google.api.http) = {get: "/v1/apps/{app_id}/envs/{env}/instances"};
+    option (trans.v1.access) = {};
+  }
+
+  rpc ListAudit(ListAuditRequest) returns (ListAuditResponse) {
+    option (google.api.http) = {get: "/v1/apps/{app_id}/audit"};
+    option (trans.v1.access) = {};
+  }
+}
+
+enum ChangeKind {
+  CHANGE_KIND_UNSPECIFIED = 0;
+  CHANGE_KIND_ADDED = 1;
+  CHANGE_KIND_UPDATED = 2;
+  CHANGE_KIND_REMOVED = 3;
+}
+
+message Draft {
+  string app_id = 1;
+  string env = 2;
+  // JSON-encoded vane.Document.
+  string document_json = 3;
+  int64 base_version = 4;
+  string updated_by = 5;
+  google.protobuf.Timestamp updated_at = 6;
+}
+
+message Release {
+  string app_id = 1;
+  string env = 2;
+  int64 version = 3;
+  // JSON-encoded vane.Document.
+  string document_json = 4;
+  string sha256 = 5;
+  string comment = 6;
+  string published_by = 7;
+  google.protobuf.Timestamp published_at = 8;
+}
+
+message FlagChange {
+  string key = 1;
+  ChangeKind kind = 2;
+  string old_json = 3;
+  string new_json = 4;
+}
+
+message InstanceStatus {
+  string app_id = 1;
+  string env = 2;
+  string instance_id = 3;
+  string service = 4;
+  int64 applied_version = 5;
+  int64 rejected_version = 6;
+  string reject_reason = 7;
+  string sdk_version = 8;
+  google.protobuf.Timestamp last_seen_at = 9;
+}
+
+message GetDraftRequest {
+  string app_id = 1;
+  string env = 2;
+}
+
+message PutDraftRequest {
+  string app_id = 1;
+  string env = 2;
+  string document_json = 3;
+  int64 expected_base_version = 4;
+}
+
+message DiscardDraftRequest {
+  string app_id = 1;
+  string env = 2;
+}
+
+message DiscardDraftResponse {
+  bool discarded = 1;
+}
+
+message DiffDraftRequest {
+  string app_id = 1;
+  string env = 2;
+}
+
+message DiffDraftResponse {
+  int64 base_version = 1;
+  repeated FlagChange changes = 2;
+}
+
+message PublishReleaseRequest {
+  string app_id = 1;
+  string env = 2;
+  string comment = 3;
+  // Optional: publish a document directly without editing the draft first.
+  string document_json = 4;
+}
+
+message RollbackReleaseRequest {
+  string app_id = 1;
+  string env = 2;
+  int64 target_version = 3;
+  string comment = 4;
+}
+
+message KillFlagRequest {
+  string app_id = 1;
+  string env = 2;
+  string flag_key = 3;
+  bool killed = 4;
+  string comment = 5;
+}
+
+message GetReleaseRequest {
+  string app_id = 1;
+  string env = 2;
+  // 0 returns the latest active release.
+  int64 version = 3;
+}
+
+message ListReleasesRequest {
+  string app_id = 1;
+  string env = 2;
+  int32 limit = 3;
+}
+
+message ListReleasesResponse {
+  repeated Release releases = 1;
+}
+
+message EvaluateRequest {
+  string app_id = 1;
+  string env = 2;
+  string flag_key = 3;
+  CallerContext caller = 4;
+  // Optional: evaluate against draft instead of published release.
+  bool use_draft = 5;
+}
+
+message EvaluateResponse {
+  string key = 1;
+  string value_json = 2;
+  string variant = 3;
+  string reason = 4;
+  string rule = 5;
+  int32 bucket = 6;
+  int64 release_version = 7;
+}
+
+message SnapshotRequest {
+  string app_id = 1;
+  string env = 2;
+  CallerContext caller = 3;
+}
+
+message SnapshotFlag {
+  string value_json = 1;
+  string variant = 2;
+}
+
+message SnapshotResponse {
+  int64 release_version = 1;
+  string etag = 2;
+  map<string, SnapshotFlag> flags = 3;
+}
+
+message PollReleaseRequest {
+  string app_id = 1;
+  string env = 2;
+  int64 since_version = 3;
+  // Seconds to wait before returning changed=false (capped at 55s).
+  int32 wait_seconds = 4;
+}
+
+message PollReleaseResponse {
+  bool changed = 1;
+  Release release = 2;
+}
+
+message ReportInstanceRequest {
+  string app_id = 1;
+  string env = 2;
+  string instance_id = 3;
+  string service = 4;
+  int64 applied_version = 5;
+  int64 rejected_version = 6;
+  string reject_reason = 7;
+  string sdk_version = 8;
+}
+
+message ListInstancesRequest {
+  string app_id = 1;
+  string env = 2;
+}
+
+message ListInstancesResponse {
+  repeated InstanceStatus instances = 1;
+}
+
+message ListAuditRequest {
+  string app_id = 1;
+  string action = 2;
+  string resource_type = 3;
+  int32 page_size = 4;
+  string page_token = 5;
+}
+
+message ListAuditResponse {
+  repeated AuditEntry entries = 1;
+  string next_page_token = 2;
+}

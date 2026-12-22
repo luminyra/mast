@@ -1,0 +1,241 @@
+package mast
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+
+	_ "github.com/jackc/pgx/v5/stdlib" // registers pgx driver
+	"github.com/luminyra/cask"
+	"github.com/luminyra/disc"
+	discovery "github.com/luminyra/disc/consul"
+	dovenats "github.com/luminyra/dove/nats"
+	"github.com/luminyra/dove/outbox"
+	"github.com/luminyra/hail"
+	"github.com/luminyra/ioc"
+	"github.com/luminyra/mast/internal/adapter/archive"
+	"github.com/luminyra/mast/internal/adapter/audit"
+	"github.com/luminyra/mast/internal/adapter/ids"
+	"github.com/luminyra/mast/internal/adapter/limits"
+	"github.com/luminyra/mast/internal/adapter/outbound"
+	"github.com/luminyra/mast/internal/adapter/persistence"
+	appevents "github.com/luminyra/mast/internal/application/events"
+	appexp "github.com/luminyra/mast/internal/application/experiments"
+	appflags "github.com/luminyra/mast/internal/application/flags"
+	"github.com/luminyra/obs/otelcask"
+	"github.com/luminyra/obs/otelhail"
+	"github.com/luminyra/obs/otelresil"
+	"github.com/luminyra/obs/telemetry"
+	"github.com/luminyra/resil"
+	"github.com/luminyra/seal/workload"
+	"github.com/luminyra/silo"
+	"github.com/luminyra/srv"
+	"github.com/luminyra/wake"
+	wardsdk "github.com/luminyra/ward/sdk"
+	natsgo "github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
+)
+
+type membership struct {
+	discoverer disc.Discoverer
+	announcer  *disc.Announcer
+	identity   *workload.Identity
+}
+
+type natsConn struct{ *natsgo.Conn }
+
+func (c natsConn) Close() error {
+	if c.Conn != nil {
+		c.Conn.Close()
+	}
+	return nil
+}
+
+type (
+	eventIDGen struct{ *ids.Generator }
+	expIDGen   struct{ *ids.Generator }
+)
+
+func registerAdapters(c *ioc.Container) {
+	c.Provide(func(c *ioc.Container) (*telemetry.Instruments, error) {
+		cfg, o := c.Need[Config](), c.Need[Options]()
+		tc := cfg.Telemetry
+		tc.Prometheus = tc.Prometheus || !cfg.Internal.Disabled
+		ins, err := telemetry.Setup(context.Background(), tc,
+			telemetry.WithService("mast", o.Version),
+			telemetry.WithErrorLogger(c.Need[baseLogger]().Logger))
+		if err != nil {
+			return nil, fmt.Errorf("telemetry: %w", err)
+		}
+		return ins, nil
+	})
+	c.Provide(func(c *ioc.Container) (*otelresil.Metrics, error) {
+		return otelresil.New(c.Need[*telemetry.Instruments]()), nil
+	})
+	c.Provide(func(c *ioc.Container) (*cask.DB, error) {
+		db, err := cask.Open("pgx", c.Need[Config]().Database, cask.Config{
+			Dialect: cask.Postgres,
+			Hook:    otelcask.Hook(c.Need[*telemetry.Instruments]()),
+		})
+		if err != nil {
+			return nil, fmt.Errorf("database: %w", err)
+		}
+		return db, nil
+	})
+	c.Provide(func(c *ioc.Container) (*wake.SQL, error) {
+		return wake.NewSQL(c.Need[*cask.DB](), wake.SQLConfig{})
+	})
+	c.Provide(func(c *ioc.Container) (*wake.Recorder, error) {
+		return wake.New(c.Need[*wake.SQL](), wake.Options{Chain: true})
+	})
+	c.Provide(func(c *ioc.Container) (appflags.Audit, error) {
+		return audit.Wake{R: c.Need[*wake.Recorder]()}, nil
+	})
+	c.Provide(func(c *ioc.Container) (*persistence.FlagStore, error) {
+		return persistence.NewFlagStore(c.Need[*cask.DB]()), nil
+	})
+	c.Provide(func(c *ioc.Container) (*persistence.EventStore, error) {
+		return persistence.NewEventStore(c.Need[*cask.DB]()), nil
+	})
+	c.Provide(func(c *ioc.Container) (*persistence.ExperimentStore, error) {
+		return persistence.NewExperimentStore(c.Need[*cask.DB]()), nil
+	})
+	c.Provide(func(c *ioc.Container) (*outbox.Outbox, error) {
+		return outbox.New(c.Need[*cask.DB]().Pool(), outbox.Config{Table: "mast_events_outbox", Dialect: outbox.Postgres})
+	})
+	c.Provide(func(c *ioc.Container) (*hail.Queue, error) {
+		db := c.Need[*cask.DB]()
+		return hail.NewQueue(db.Pool(), hail.QueueConfig{
+			Table:  "mast_webhooks",
+			TxOf:   db.TxOf,
+			Inject: otelhail.Inject(c.Need[*telemetry.Instruments]()),
+		})
+	})
+	c.Provide(func(c *ioc.Container) (*resil.SQLCounterStore, error) {
+		return resil.NewSQLCounterStore(c.Need[*cask.DB]().Pool(), "mast_limits")
+	})
+	c.Provide(func(c *ioc.Container) (*limits.Limiter, error) {
+		cfg, logger := c.Need[Config](), c.Need[*slog.Logger]()
+		return limits.New(c.Need[*resil.SQLCounterStore](), cfg.Limits.IngestPerWindow, cfg.Limits.Window, func(err error) {
+			logger.Warn("ingest rate limit store unavailable", slog.Any("error", err))
+		})
+	})
+	c.Provide(func(c *ioc.Container) (eventIDGen, error) {
+		g, err := ids.New(context.Background(), c.Need[Config]().NodeID, "ev_")
+		return eventIDGen{g}, err
+	})
+	c.Provide(func(c *ioc.Container) (expIDGen, error) {
+		g, err := ids.New(context.Background(), c.Need[Config]().NodeID, "exp_")
+		return expIDGen{g}, err
+	})
+	c.Provide(func(c *ioc.Container) (*outbound.Publisher, error) {
+		cfg := c.Need[Config]()
+		var box *outbox.Outbox
+		if cfg.Events.Enabled {
+			box = c.Need[*outbox.Outbox]()
+		}
+		return &outbound.Publisher{
+			DB:      c.Need[*cask.DB](),
+			Outbox:  box,
+			Queue:   c.Need[*hail.Queue](),
+			Prefix:  cfg.Events.SubjectPrefix,
+			Accepts: cfg.AcceptsWebhook,
+			IDs:     c.Need[eventIDGen]().Next,
+		}, nil
+	})
+	c.Provide(func(c *ioc.Container) (appevents.Archive, error) {
+		cfg := c.Need[Config]().Archive
+		if !cfg.Enabled {
+			return nil, nil
+		}
+		if cfg.Dir != "" {
+			return archive.Dir(cfg.Dir), nil
+		}
+		sc, err := silo.New(silo.Config{
+			Endpoint:        cfg.Silo.Endpoint,
+			Region:          cfg.Silo.Region,
+			Bucket:          cfg.Silo.Bucket,
+			AccessKeyID:     cfg.Silo.AccessKeyID,
+			SecretAccessKey: cfg.Silo.SecretAccessKey,
+			PathStyle:       cfg.Silo.PathStyle,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("archive silo: %w", err)
+		}
+		return archive.Silo{Client: sc, Prefix: cfg.Prefix}, nil
+	})
+	c.Provide(func(c *ioc.Container) (membership, error) {
+		cfg, logger := c.Need[Config](), c.Need[*slog.Logger]()
+		d, a, err := discovery.Join(cfg.Discovery, "mast", nil, logger)
+		if err != nil {
+			return membership{}, srv.UsageError(fmt.Errorf("discovery: %w", err))
+		}
+		id, err := workload.New(cfg.Identity, "mast", logger)
+		if err != nil {
+			return membership{}, srv.UsageError(fmt.Errorf("identity: %w", err))
+		}
+		return membership{discoverer: d, announcer: a, identity: id}, nil
+	})
+	c.Provide(func(c *ioc.Container) (*wardsdk.Verifier, error) {
+		cfg := c.Need[Config]()
+		if cfg.Auth.Issuer == "" && cfg.Auth.JWKSURL == "" {
+			return nil, nil
+		}
+		jwks := cfg.Auth.JWKS
+		if id := c.Need[membership]().identity; id != nil {
+			jwks.Client = id.HTTPClient("ward")
+		}
+		v, err := wardsdk.NewVerifier(wardsdk.VerifierConfig{
+			Issuer:         cfg.Auth.Issuer,
+			Apps:           cfg.AppIDs(),
+			JWKSURL:        cfg.Auth.JWKSURL,
+			JWKS:           jwks,
+			Leeway:         cfg.Auth.Leeway,
+			GatewaySecrets: cfg.Auth.GatewaySecrets,
+		})
+		if err != nil {
+			return nil, srv.UsageError(fmt.Errorf("auth: %w", err))
+		}
+		return v, nil
+	})
+	c.Provide(func(c *ioc.Container) (natsConn, error) {
+		nc, err := dovenats.Connect(c.Need[Config]().NATS, dovenats.ConnectOptions{
+			Name:   "mast",
+			Logger: c.Need[*slog.Logger](),
+		})
+		if err != nil {
+			return natsConn{}, fmt.Errorf("nats: %w", err)
+		}
+		return natsConn{nc}, nil
+	})
+	c.Provide(func(c *ioc.Container) (jetstream.JetStream, error) {
+		js, err := jetstream.New(c.Need[natsConn]().Conn)
+		if err != nil {
+			return nil, fmt.Errorf("jetstream: %w", err)
+		}
+		return js, nil
+	})
+
+	// Application services.
+	c.Provide(func(c *ioc.Container) (*appflags.Service, error) {
+		return appflags.New(c.Need[*persistence.FlagStore](), c.Need[appflags.Audit](), c.Need[*outbound.Publisher](), appflags.NewHub()), nil
+	})
+	c.Provide(func(c *ioc.Container) (*appevents.Service, error) {
+		return appevents.New(
+			c.Need[*persistence.EventStore](),
+			c.Need[appevents.Archive](),
+			c.Need[*limits.Limiter](),
+			c.Need[*outbound.Publisher](),
+			c.Need[eventIDGen](),
+		), nil
+	})
+	c.Provide(func(c *ioc.Container) (*appexp.Service, error) {
+		return appexp.New(
+			c.Need[*persistence.ExperimentStore](),
+			c.Need[*persistence.EventStore](),
+			c.Need[appflags.Audit](),
+			c.Need[*outbound.Publisher](),
+			c.Need[expIDGen](),
+		), nil
+	})
+}

@@ -1,0 +1,181 @@
+package mast
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"sync/atomic"
+	"time"
+
+	mastv1 "github.com/luminyra/mast/api/gen/go/mast/v1"
+	"github.com/luminyra/vane"
+)
+
+// SyncConfig configures how Syncer keeps a local *vane.Flags synchronized with mast.
+type SyncConfig struct {
+	AppID       string
+	Env         string
+	Service     string
+	InstanceID  string
+	SDKVersion  string
+	CachePath   string
+	PollSeconds int32
+	RetryDelay  time.Duration
+	Logger      *slog.Logger
+}
+
+type cachedRelease struct {
+	Version      int64  `json:"version"`
+	DocumentJSON string `json:"document_json"`
+}
+
+// Syncer long-polls mast for flag releases, updates a local *vane.Flags
+// atomically, persists a disk cache for offline startup, and reports applied
+// or rejected versions back to mast.
+type Syncer struct {
+	client  *Client
+	flags   *vane.Flags
+	cfg     SyncConfig
+	version atomic.Int64
+}
+
+// NewSyncer constructs a Syncer bound to client and flags.
+func NewSyncer(client *Client, flags *vane.Flags, cfg SyncConfig) *Syncer {
+	if cfg.Env == "" {
+		cfg.Env = "prod"
+	}
+	if cfg.PollSeconds <= 0 {
+		cfg.PollSeconds = 25
+	}
+	if cfg.RetryDelay <= 0 {
+		cfg.RetryDelay = 2 * time.Second
+	}
+	if cfg.InstanceID == "" {
+		host, _ := os.Hostname()
+		cfg.InstanceID = fmt.Sprintf("%s-%d", host, os.Getpid())
+	}
+	if cfg.SDKVersion == "" {
+		cfg.SDKVersion = "mast-go/0.1.0"
+	}
+	return &Syncer{client: client, flags: flags, cfg: cfg}
+}
+
+// Version returns the latest applied release version.
+func (s *Syncer) Version() int64 { return s.version.Load() }
+
+// LoadCache loads the last saved release from CachePath (if present) so the
+// service can start even while mast is unreachable.
+func (s *Syncer) LoadCache() error {
+	if s.cfg.CachePath == "" {
+		return nil
+	}
+	b, err := os.ReadFile(s.cfg.CachePath)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var cr cachedRelease
+	if err := json.Unmarshal(b, &cr); err != nil {
+		return err
+	}
+	doc, err := vane.Parse([]byte(cr.DocumentJSON), nil)
+	if err != nil {
+		return err
+	}
+	if err := s.flags.Update(doc); err != nil {
+		return err
+	}
+	s.version.Store(cr.Version)
+	return nil
+}
+
+// SyncOnce performs a single poll iteration and applies any newer release.
+func (s *Syncer) SyncOnce(ctx context.Context) (bool, error) {
+	resp, err := s.client.Flags.PollRelease(ctx, &mastv1.PollReleaseRequest{
+		AppId:        s.cfg.AppID,
+		Env:          s.cfg.Env,
+		SinceVersion: s.version.Load(),
+		WaitSeconds:  s.cfg.PollSeconds,
+	})
+	if err != nil {
+		return false, err
+	}
+	if !resp.GetChanged() || resp.GetRelease() == nil {
+		return false, nil
+	}
+	rel := resp.GetRelease()
+	doc, err := vane.Parse([]byte(rel.GetDocumentJson()), nil)
+	if err != nil {
+		s.report(ctx, s.version.Load(), rel.GetVersion(), err.Error())
+		return false, err
+	}
+	if err := s.flags.Update(doc); err != nil {
+		s.report(ctx, s.version.Load(), rel.GetVersion(), err.Error())
+		return false, err
+	}
+	s.version.Store(rel.GetVersion())
+	_ = s.writeCache(rel.GetVersion(), rel.GetDocumentJson())
+	s.report(ctx, rel.GetVersion(), 0, "")
+	return true, nil
+}
+
+// Run loads any local cache and continuously long-polls mast until ctx ends.
+// Fits srv.Worker directly.
+func (s *Syncer) Run(ctx context.Context) error {
+	_ = s.LoadCache()
+	log := s.cfg.Logger
+	if log == nil {
+		log = slog.Default()
+	}
+	for {
+		if _, err := s.SyncOnce(ctx); err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			log.WarnContext(ctx, "mast flag sync failed; retrying", slog.Any("error", err))
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-time.After(s.cfg.RetryDelay):
+			}
+		}
+	}
+}
+
+func (s *Syncer) writeCache(ver int64, raw string) error {
+	if s.cfg.CachePath == "" {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(s.cfg.CachePath), 0o700); err != nil {
+		return err
+	}
+	b, err := json.Marshal(cachedRelease{Version: ver, DocumentJSON: raw})
+	if err != nil {
+		return err
+	}
+	tmp := s.cfg.CachePath + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, s.cfg.CachePath)
+}
+
+func (s *Syncer) report(ctx context.Context, applied, rejected int64, reason string) {
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	_, _ = s.client.Flags.ReportInstance(rctx, &mastv1.ReportInstanceRequest{
+		AppId:           s.cfg.AppID,
+		Env:             s.cfg.Env,
+		InstanceId:      s.cfg.InstanceID,
+		Service:         s.cfg.Service,
+		AppliedVersion:  applied,
+		RejectedVersion: rejected,
+		RejectReason:    reason,
+		SdkVersion:      s.cfg.SDKVersion,
+	})
+}

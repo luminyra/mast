@@ -1,0 +1,36 @@
+syntax = "proto3";
+
+package mast.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/luminyra/mast/api/gen/go/mast/v1;mastv1";
+
+// CallerContext describes the subject being evaluated against feature flags.
+message CallerContext {
+  string subject = 1;
+  string app = 2;
+  string org = 3;
+  repeated string roles = 4;
+  repeated string org_roles = 5;
+  repeated string scopes = 6;
+  string auth_method = 7;
+  string platform = 8;
+  string client_version = 9;
+  map<string, string> attrs = 10;
+}
+
+// AuditEntry is a tamper-evident audit record written via wake.
+message AuditEntry {
+  string id = 1;
+  string stream = 2;
+  string actor_kind = 3;
+  string actor_id = 4;
+  string action = 5;
+  string resource_type = 6;
+  string resource_id = 7;
+  string outcome = 8;
+  string reason = 9;
+  string attrs_json = 10;
+  google.protobuf.Timestamp occurred_at = 11;
+}

@@ -1,0 +1,197 @@
+syntax = "proto3";
+
+package mast.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "trans/v1/access.proto";
+
+option go_package = "github.com/luminyra/mast/api/gen/go/mast/v1;mastv1";
+
+// ExperimentService manages A/B experiments bound to vane split flags and
+// computes exposure-attributed metrics, confidence intervals, and SRM checks.
+service ExperimentService {
+  rpc CreateExperiment(CreateExperimentRequest) returns (Experiment) {
+    option (google.api.http) = {
+      post: "/v1/apps/{app_id}/envs/{env}/experiments"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  rpc GetExperiment(GetExperimentRequest) returns (Experiment) {
+    option (google.api.http) = {get: "/v1/apps/{app_id}/envs/{env}/experiments/{id}"};
+    option (trans.v1.access) = {};
+  }
+
+  rpc ListExperiments(ListExperimentsRequest) returns (ListExperimentsResponse) {
+    option (google.api.http) = {get: "/v1/apps/{app_id}/envs/{env}/experiments"};
+    option (trans.v1.access) = {};
+  }
+
+  rpc StartExperiment(StartExperimentRequest) returns (Experiment) {
+    option (google.api.http) = {
+      post: "/v1/apps/{app_id}/envs/{env}/experiments/{id}:start"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  rpc PauseExperiment(PauseExperimentRequest) returns (Experiment) {
+    option (google.api.http) = {
+      post: "/v1/apps/{app_id}/envs/{env}/experiments/{id}:pause"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  rpc ConcludeExperiment(ConcludeExperimentRequest) returns (Experiment) {
+    option (google.api.http) = {
+      post: "/v1/apps/{app_id}/envs/{env}/experiments/{id}:conclude"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  rpc GetExperimentResults(GetExperimentResultsRequest) returns (ExperimentResults) {
+    option (google.api.http) = {get: "/v1/apps/{app_id}/envs/{env}/experiments/{id}/results"};
+    option (trans.v1.access) = {};
+  }
+}
+
+enum ExperimentState {
+  EXPERIMENT_STATE_UNSPECIFIED = 0;
+  EXPERIMENT_STATE_DRAFT = 1;
+  EXPERIMENT_STATE_RUNNING = 2;
+  EXPERIMENT_STATE_PAUSED = 3;
+  EXPERIMENT_STATE_CONCLUDED = 4;
+}
+
+enum MetricKind {
+  METRIC_KIND_UNSPECIFIED = 0;
+  // Binary conversion rate: fraction of exposed subjects who triggered event_name.
+  METRIC_KIND_CONVERSION = 1;
+  // Continuous per-subject value mean (e.g., revenue, latency_ms, token cost).
+  METRIC_KIND_MEAN = 2;
+}
+
+message MetricDefinition {
+  string name = 1;
+  string event_name = 2;
+  MetricKind kind = 3;
+  bool guardrail = 4;
+  // Attribution window after first exposure, in seconds (0 = until experiment end).
+  int64 window_seconds = 5;
+}
+
+message VariantWeight {
+  string variant = 1;
+  double weight = 2;
+}
+
+message Experiment {
+  string id = 1;
+  string app_id = 2;
+  string env = 3;
+  string name = 4;
+  string hypothesis = 5;
+  string flag_key = 6;
+  string control_variant = 7;
+  repeated VariantWeight expected_weights = 8;
+  MetricDefinition primary_metric = 9;
+  repeated MetricDefinition guardrail_metrics = 10;
+  ExperimentState state = 11;
+  string winning_variant = 12;
+  string conclusion = 13;
+  google.protobuf.Timestamp started_at = 14;
+  google.protobuf.Timestamp ended_at = 15;
+  google.protobuf.Timestamp created_at = 16;
+  google.protobuf.Timestamp updated_at = 17;
+}
+
+message VariantMetricStats {
+  string variant = 1;
+  int64 exposures = 2;
+  int64 conversions = 3;
+  double mean = 4;
+  double variance = 5;
+  double lift = 6;
+  double relative_lift = 7;
+  double ci_low = 8;
+  double ci_high = 9;
+  double p_value = 10;
+  bool significant = 11;
+}
+
+message MetricResult {
+  MetricDefinition metric = 1;
+  repeated VariantMetricStats variants = 2;
+}
+
+message SRMCheck {
+  double chi_square = 1;
+  double p_value = 2;
+  bool mismatch = 3;
+  int64 total_exposures = 4;
+}
+
+message ExperimentResults {
+  string experiment_id = 1;
+  SRMCheck srm = 2;
+  MetricResult primary = 3;
+  repeated MetricResult guardrails = 4;
+  google.protobuf.Timestamp computed_at = 5;
+}
+
+message CreateExperimentRequest {
+  string app_id = 1;
+  string env = 2;
+  string name = 3;
+  string hypothesis = 4;
+  string flag_key = 5;
+  string control_variant = 6;
+  repeated VariantWeight expected_weights = 7;
+  MetricDefinition primary_metric = 8;
+  repeated MetricDefinition guardrail_metrics = 9;
+}
+
+message GetExperimentRequest {
+  string app_id = 1;
+  string env = 2;
+  string id = 3;
+}
+
+message ListExperimentsRequest {
+  string app_id = 1;
+  string env = 2;
+}
+
+message ListExperimentsResponse {
+  repeated Experiment experiments = 1;
+}
+
+message StartExperimentRequest {
+  string app_id = 1;
+  string env = 2;
+  string id = 3;
+}
+
+message PauseExperimentRequest {
+  string app_id = 1;
+  string env = 2;
+  string id = 3;
+}
+
+message ConcludeExperimentRequest {
+  string app_id = 1;
+  string env = 2;
+  string id = 3;
+  string winning_variant = 4;
+  string conclusion = 5;
+}
+
+message GetExperimentResultsRequest {
+  string app_id = 1;
+  string env = 2;
+  string id = 3;
+}

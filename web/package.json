@@ -1,0 +1,27 @@
+{
+  "name": "mast-console",
+  "private": true,
+  "description": "mast web console: feature flags, A/B experiments, schemas, instances, and audit trail.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "types:check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "lucide-react": "^1.9.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@luminyra/theme": "file:../../theme",
+    "@tailwindcss/vite": "^4.1.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.2"
+  }
+}
