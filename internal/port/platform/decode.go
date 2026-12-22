@@ -12,7 +12,7 @@ import (
 	"github.com/luminyra/dove"
 	lark "github.com/luminyra/lark/event"
 	evdomain "github.com/luminyra/mast/internal/domain/events"
-	till "github.com/luminyra/till/api/event"
+	till "github.com/luminyra/till/event"
 	ward "github.com/luminyra/ward/event"
 )
 
@@ -32,6 +32,9 @@ func Sources() []string { return slices.Sorted(maps.Keys(sources)) }
 // errUnknownType marks an event of a type that came after this version of
 // mast.
 var errUnknownType = errors.New("unknown event type")
+
+// errNotTaken marks an event of a type that mast leaves out on purpose.
+var errNotTaken = errors.New("event type not taken")
 
 // Decode returns the event of source in msg as mast stores it, named after
 // both: till.payment.succeeded. Its subject is the user it is about, or
@@ -152,6 +155,8 @@ func decodeLark(typ string, body []byte) (evdomain.Event, error) {
 		m, err := read[lark.Message[lark.ConversationData]](body)
 		d := m.Data
 		return chat(d.Conversation, d.ActorID, m.Timestamp, map[string]any{"member_count": len(d.MemberIDs)}), err
+	case lark.MessageReactionAdded, lark.MessageReactionRemoved:
+		return evdomain.Event{}, errNotTaken
 	}
 	return evdomain.Event{}, errUnknownType
 }

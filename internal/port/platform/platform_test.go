@@ -11,7 +11,7 @@ import (
 	"github.com/luminyra/dove"
 	lark "github.com/luminyra/lark/event"
 	evdomain "github.com/luminyra/mast/internal/domain/events"
-	till "github.com/luminyra/till/api/event"
+	till "github.com/luminyra/till/event"
 	ward "github.com/luminyra/ward/event"
 )
 
@@ -130,16 +130,17 @@ func TestDecodeKnowsEveryType(t *testing.T) {
 func TestDecodeRefuses(t *testing.T) {
 	for name, tt := range map[string]struct {
 		source, body string
-		unknown      bool
+		want         error
 	}{
-		"a type of the future": {"ward", `{"type":"user.promoted","data":{"appId":"shop"}}`, true},
-		"no type":              {"till", `{"app":"shop"}`, true},
-		"not JSON":             {"till", `oops`, false},
-		"other data":           {"till", `{"type":"payment.succeeded","app":"shop","data":{"payment":{"amount":"49.99"}}}`, false},
-		"no app":               {"lark", `{"type":"message.created","data":{}}`, false},
+		"a type of the future": {"ward", `{"type":"user.promoted","data":{"appId":"shop"}}`, errUnknownType},
+		"no type":              {"till", `{"app":"shop"}`, errUnknownType},
+		"a reaction":           {"lark", `{"type":"message.reaction_added","data":{"appId":"shop"}}`, errNotTaken},
+		"not JSON":             {"till", `oops`, nil},
+		"other data":           {"till", `{"type":"payment.succeeded","app":"shop","data":{"payment":{"amount":"49.99"}}}`, nil},
+		"no app":               {"lark", `{"type":"message.created","data":{}}`, nil},
 	} {
 		_, err := Decode(tt.source, dove.Message{ID: "m1", Payload: []byte(tt.body)})
-		if err == nil || errors.Is(err, errUnknownType) != tt.unknown {
+		if err == nil || tt.want != nil && !errors.Is(err, tt.want) {
 			t.Errorf("%s = %v", name, err)
 		}
 	}

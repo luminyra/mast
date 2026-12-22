@@ -115,6 +115,9 @@ func (c *Consumer) consume(ctx context.Context, log *slog.Logger) error {
 func (c *Consumer) handle(ctx context.Context, msg dove.Message) error {
 	log := cmp.Or(c.Logger, slog.Default()).With(slog.String("source", c.Config.Name), slog.String("id", msg.ID))
 	ev, err := Decode(c.Config.Name, msg)
+	if errors.Is(err, errNotTaken) {
+		return nil
+	}
 	if err != nil {
 		// No retry would read it.
 		log.WarnContext(ctx, "platform event skipped", slog.Any("error", err))

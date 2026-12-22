@@ -30,7 +30,6 @@ require (
 	github.com/luminyra/sl v0.7.1
 	github.com/luminyra/srv v0.8.2
 	github.com/luminyra/tick v0.3.1
-	github.com/luminyra/till/api v0.4.1
 	github.com/luminyra/trans v0.7.1
 	github.com/luminyra/trans/rest v0.6.1
 	github.com/luminyra/trans/rpc v0.7.1
