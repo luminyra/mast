@@ -2,9 +2,7 @@ package flags
 
 import (
 	"context"
-	"fmt"
 
-	"github.com/luminyra/mast/event"
 	"github.com/luminyra/mast/internal/domain/fault"
 	domain "github.com/luminyra/mast/internal/domain/flags"
 )
@@ -25,87 +23,41 @@ type Publication struct {
 // conflict when another release or draft than p names is current, so that a
 // draft cannot take back a kill switch thrown after it was started.
 func (s *Service) PublishRelease(ctx context.Context, appID, env string, p Publication, actor Actor) (domain.Release, error) {
-	if err := domain.ValidateEnv(env); err != nil {
-		return domain.Release{}, err
-	}
-	actor = actor.norm()
-	var rel domain.Release
-	err := s.store.Tx(ctx, appID, env, func(ctx context.Context) error {
-		latest, _, err := s.store.LatestRelease(ctx, appID, env)
-		if err != nil {
-			return err
-		}
+	return s.release(ctx, appID, env, actor.norm(), func(ctx context.Context, latest domain.Release, rel *domain.Release) (AuditEvent, error) {
 		if p.BaseVersion != latest.Version {
-			return errReleased(latest.Version)
+			return AuditEvent{}, errReleased(latest.Version)
 		}
 		raw := p.DocumentJSON
 		if raw == "" || p.DraftRevision != 0 {
 			draft, ok, err := s.store.GetDraft(ctx, appID, env)
 			switch {
 			case err != nil:
-				return err
+				return AuditEvent{}, err
 			case !ok && p.DraftRevision == 0:
-				return fault.Invalid("no draft to publish", nil)
+				return AuditEvent{}, fault.Invalid("no draft to publish", nil)
 			case draft.Revision != p.DraftRevision:
-				return errDraftChanged()
+				return AuditEvent{}, errDraftChanged()
 			case raw == "" && draft.BaseVersion != latest.Version:
-				return errReleased(latest.Version)
+				return AuditEvent{}, errReleased(latest.Version)
 			case raw == "":
 				raw = draft.RawJSON
 			}
 		}
-		doc, canon, sha, err := domain.ParseDocument(raw)
-		if err != nil {
-			return err
-		}
-
-		rel = domain.Release{
-			AppID:       appID,
-			Env:         env,
-			Version:     latest.Version + 1,
-			Document:    doc,
-			RawJSON:     canon,
-			SHA256:      sha,
-			Comment:     p.Comment,
-			PublishedBy: actor.ID,
-			PublishedAt: s.now(),
-		}
-		if err := s.store.CreateRelease(ctx, rel); err != nil {
-			return err
+		var err error
+		if rel.Document, rel.RawJSON, rel.SHA256, err = domain.ParseDocument(raw); err != nil {
+			return AuditEvent{}, err
 		}
 		if p.DraftRevision != 0 {
 			if _, err := s.store.DeleteDraft(ctx, appID, env); err != nil {
-				return err
+				return AuditEvent{}, err
 			}
 		}
-		if err := s.recordAudit(ctx, AuditEvent{
-			App:        appID,
-			ActorKind:  actor.Kind,
-			ActorID:    actor.ID,
+		rel.Comment = p.Comment
+		return AuditEvent{
 			Action:     "flag.release.published",
 			Resource:   "release",
-			ResourceID: fmt.Sprintf("%s@v%d", env, rel.Version),
-			Outcome:    "success",
-			Reason:     p.Comment,
-			Attrs:      map[string]any{"env": env, "version": rel.Version, "sha256": rel.SHA256, "flag_count": len(doc.Flags)},
-		}); err != nil {
-			return err
-		}
-		if s.publisher != nil {
-			return s.publisher.PublishRelease(ctx, event.ReleasePublishedData{
-				AppID:       appID,
-				Env:         env,
-				Version:     rel.Version,
-				SHA256:      rel.SHA256,
-				Comment:     p.Comment,
-				PublishedBy: actor.ID,
-			})
-		}
-		return nil
+			ResourceID: releaseID(rel),
+			Attrs:      map[string]any{"env": env, "version": rel.Version, "sha256": rel.SHA256, "flag_count": len(rel.Document.Flags)},
+		}, nil
 	})
-	if err != nil {
-		return domain.Release{}, err
-	}
-	s.hub.Notify(appID, env)
-	return rel, nil
 }

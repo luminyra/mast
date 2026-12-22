@@ -1,8 +1,8 @@
 package flags
 
 import (
+	"cmp"
 	"context"
-	"fmt"
 
 	"github.com/luminyra/mast/event"
 	"github.com/luminyra/mast/internal/domain/fault"
@@ -12,57 +12,20 @@ import (
 // KillFlag toggles the emergency kill switch on one flag and immediately
 // publishes a new release without disturbing any pending draft.
 func (s *Service) KillFlag(ctx context.Context, appID, env, flagKey string, killed bool, comment string, actor Actor) (domain.Release, error) {
-	if err := domain.ValidateEnv(env); err != nil {
-		return domain.Release{}, err
-	}
 	actor = actor.norm()
-	var rel domain.Release
-	err := s.store.Tx(ctx, appID, env, func(ctx context.Context) error {
-		latest, ok, err := s.store.LatestRelease(ctx, appID, env)
-		if err != nil {
-			return err
+	return s.release(ctx, appID, env, actor, func(ctx context.Context, latest domain.Release, rel *domain.Release) (AuditEvent, error) {
+		if latest.Version == 0 {
+			return AuditEvent{}, fault.NotFound("no release published yet")
 		}
-		if !ok {
-			return fault.NotFound("no release published yet")
+		var err error
+		if rel.Document, rel.RawJSON, rel.SHA256, err = domain.ApplyKill(latest.Document, flagKey, killed); err != nil {
+			return AuditEvent{}, err
 		}
-		doc, canon, sha, err := domain.ApplyKill(latest.Document, flagKey, killed)
-		if err != nil {
-			return err
+		verb := "restore"
+		if killed {
+			verb = "kill"
 		}
-		if comment == "" {
-			if killed {
-				comment = fmt.Sprintf("kill flag %s", flagKey)
-			} else {
-				comment = fmt.Sprintf("restore flag %s", flagKey)
-			}
-		}
-		rel = domain.Release{
-			AppID:       appID,
-			Env:         env,
-			Version:     latest.Version + 1,
-			Document:    doc,
-			RawJSON:     canon,
-			SHA256:      sha,
-			Comment:     comment,
-			PublishedBy: actor.ID,
-			PublishedAt: s.now(),
-		}
-		if err := s.store.CreateRelease(ctx, rel); err != nil {
-			return err
-		}
-		if err := s.recordAudit(ctx, AuditEvent{
-			App:        appID,
-			ActorKind:  actor.Kind,
-			ActorID:    actor.ID,
-			Action:     "flag.killed",
-			Resource:   "flag",
-			ResourceID: flagKey,
-			Outcome:    "success",
-			Reason:     comment,
-			Attrs:      map[string]any{"env": env, "flag_key": flagKey, "killed": killed, "version": rel.Version},
-		}); err != nil {
-			return err
-		}
+		rel.Comment = cmp.Or(comment, verb+" flag "+flagKey)
 		if s.publisher != nil {
 			if err := s.publisher.PublishFlagKilled(ctx, event.FlagKilledData{
 				AppID:   appID,
@@ -72,22 +35,14 @@ func (s *Service) KillFlag(ctx context.Context, appID, env, flagKey string, kill
 				Version: rel.Version,
 				Actor:   actor.ID,
 			}); err != nil {
-				return err
+				return AuditEvent{}, err
 			}
-			return s.publisher.PublishRelease(ctx, event.ReleasePublishedData{
-				AppID:       appID,
-				Env:         env,
-				Version:     rel.Version,
-				SHA256:      rel.SHA256,
-				Comment:     comment,
-				PublishedBy: actor.ID,
-			})
 		}
-		return nil
+		return AuditEvent{
+			Action:     "flag.killed",
+			Resource:   "flag",
+			ResourceID: flagKey,
+			Attrs:      map[string]any{"env": env, "flag_key": flagKey, "killed": killed, "version": rel.Version},
+		}, nil
 	})
-	if err != nil {
-		return domain.Release{}, err
-	}
-	s.hub.Notify(appID, env)
-	return rel, nil
 }

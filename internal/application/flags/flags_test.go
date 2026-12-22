@@ -2,6 +2,7 @@ package flags_test
 
 import (
 	"context"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -32,23 +33,16 @@ func (a *recAudit) Query(_ context.Context, _ string, _ wake.Query) (wake.Page, 
 	return wake.Page{}, nil
 }
 
-type recPub struct {
-	mu       sync.Mutex
-	releases []event.ReleasePublishedData
-	killed   []event.FlagKilledData
-}
+// recPub records what is published, in order.
+type recPub struct{ events []any }
 
 func (p *recPub) PublishRelease(_ context.Context, d event.ReleasePublishedData) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.releases = append(p.releases, d)
+	p.events = append(p.events, d)
 	return nil
 }
 
 func (p *recPub) PublishFlagKilled(_ context.Context, d event.FlagKilledData) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.killed = append(p.killed, d)
+	p.events = append(p.events, d)
 	return nil
 }
 
@@ -267,5 +261,49 @@ func TestReleasesAreReadOnce(t *testing.T) {
 	}
 	if rel, changed, err := svc.PollRelease(ctx, "shop", "prod", 1, time.Nanosecond); !changed || err != nil || rel.Version != 2 || !rel.Document.Flags["pay"].Killed {
 		t.Errorf("PollRelease = %+v, %v, %v", rel, changed, err)
+	}
+}
+
+// Publishing, killing and rolling back each audit an action of their own and
+// tell of a release; killing tells of the flag first.
+func TestReleasesAreToldOf(t *testing.T) {
+	ctx, audit, pub := t.Context(), &recAudit{}, &recPub{}
+	svc := appflags.New(memory.NewFlags(), audit, pub, nil)
+	ada := appflags.Actor{Kind: "user", ID: "ada"}
+	var sha [3]string
+	for i, do := range []func() (domain.Release, error){
+		func() (domain.Release, error) {
+			return svc.PublishRelease(ctx, "shop", "prod", appflags.Publication{Comment: "first", DocumentJSON: `{"flags":{"pay":{"default":"on"}}}`}, ada)
+		},
+		func() (domain.Release, error) { return svc.KillFlag(ctx, "shop", "prod", "pay", true, "", ada) },
+		func() (domain.Release, error) { return svc.RollbackRelease(ctx, "shop", "prod", 1, "", ada) },
+	} {
+		rel, err := do()
+		if err != nil || rel.Version != int64(i+1) {
+			t.Fatalf("release %d = %+v, %v", i+1, rel, err)
+		}
+		sha[i] = rel.SHA256
+	}
+	entry := func(action, resource, id, reason string, attrs map[string]any) appflags.AuditEvent {
+		attrs["env"] = "prod"
+		return appflags.AuditEvent{App: "shop", ActorKind: "user", ActorID: "ada", Action: action, Resource: resource, ResourceID: id, Outcome: "success", Reason: reason, Attrs: attrs}
+	}
+	if want := []appflags.AuditEvent{
+		entry("flag.release.published", "release", "prod@v1", "first", map[string]any{"version": int64(1), "sha256": sha[0], "flag_count": 1}),
+		entry("flag.killed", "flag", "pay", "kill flag pay", map[string]any{"version": int64(2), "flag_key": "pay", "killed": true}),
+		entry("flag.release.rollback", "release", "prod@v3", "rollback to v1", map[string]any{"version": int64(3), "target_version": int64(1)}),
+	}; !reflect.DeepEqual(audit.events, want) {
+		t.Errorf("audited %+v\nwant %+v", audit.events, want)
+	}
+	told := func(version int64, sha, comment string) event.ReleasePublishedData {
+		return event.ReleasePublishedData{AppID: "shop", Env: "prod", Version: version, SHA256: sha, Comment: comment, PublishedBy: "ada"}
+	}
+	if want := []any{
+		told(1, sha[0], "first"),
+		event.FlagKilledData{AppID: "shop", Env: "prod", FlagKey: "pay", Killed: true, Version: 2, Actor: "ada"},
+		told(2, sha[1], "kill flag pay"),
+		told(3, sha[0], "rollback to v1"),
+	}; !reflect.DeepEqual(pub.events, want) {
+		t.Errorf("published %+v\nwant %+v", pub.events, want)
 	}
 }
