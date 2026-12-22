@@ -6,7 +6,7 @@ WORKSPACE := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))../go.work)
 export GOWORK ?= $(if $(wildcard $(WORKSPACE)),$(WORKSPACE),off)
 
 .DEFAULT_GOAL := help
-.PHONY: help generate fmt fmt-check tidy vet fix caskvet lint test check integration dev run build web image
+.PHONY: help generate fmt fmt-check tidy vet fix caskvet lint test check integration dev run build web web-check image
 
 help: ## List the available targets
 	@awk 'BEGIN { FS = ":.*## " } /^[a-z-]+:.*## / { printf "  %-12s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -59,6 +59,9 @@ build: ## Build bin/mast
 
 web: ## Build the static web console
 	cd web && pnpm install --frozen-lockfile && pnpm build
+
+web-check: ## Lint, type check, test and build the web console
+	cd web && pnpm install --frozen-lockfile && pnpm lint && pnpm types:check && pnpm test && pnpm build
 
 image: ## Build the mast Docker image from the workspace root
 	docker build --build-arg GOPROXY="$$($(GO) env GOPROXY)" -f Dockerfile -t mast:dev ..
