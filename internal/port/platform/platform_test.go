@@ -1,0 +1,151 @@
+package platform
+
+import (
+	"encoding/json"
+	"errors"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/luminyra/dove"
+	lark "github.com/luminyra/lark/event"
+	evdomain "github.com/luminyra/mast/internal/domain/events"
+	till "github.com/luminyra/till/api/event"
+	ward "github.com/luminyra/ward/event"
+)
+
+var at = time.Date(2026, 12, 23, 1, 2, 3, 0, time.UTC)
+
+func message(t *testing.T, body any) dove.Message {
+	t.Helper()
+	b, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dove.Message{ID: "m1", Payload: b, Time: at.Add(time.Hour)}
+}
+
+func amount(v float64) *float64 { return &v }
+
+func TestDecode(t *testing.T) {
+	user := ward.User{UserID: "u1", Email: "ada@example.com", Phone: "+15550100", Username: "ada", DisplayName: "Ada", EmailVerified: true}
+	payment := till.Payment{ID: "pay_1", CustomerID: "u1", Purpose: "order", Amount: 4999, Currency: "usd", Status: "succeeded", Description: "for ada@example.com"}
+	sub := till.Subscription{ID: "sub_1", CustomerID: "u1", PlanID: "pro", Status: "active"}
+	conv := lark.Conversation{AppID: "shop", ConversationID: 1 << 60, ConversationType: lark.Group}
+	for name, tt := range map[string]struct {
+		source string
+		body   any
+		want   evdomain.Event
+	}{
+		"user": {"ward", ward.Message[ward.UserData]{Type: ward.UserCreated, Timestamp: at, Data: ward.UserData{AppID: "shop", User: user}}, evdomain.Event{
+			Name: "ward.user.created", SubjectID: "u1",
+			Properties: map[string]any{"email_verified": true, "phone_verified": false, "disabled": false},
+		}},
+		"session": {"ward", ward.Message[ward.SessionData]{Type: ward.SessionEnded, Timestamp: at, Data: ward.SessionData{
+			AppID: "shop", UserID: "u1", SessionID: "s1", Reason: ward.ReasonLogout, Device: ward.Device{Platform: "ios", Name: "Ada's phone", AppVersion: "1.2"},
+		}}, evdomain.Event{
+			Name: "ward.session.ended", SubjectID: "u1",
+			Properties: map[string]any{"session_id": "s1", "reason": "logout", "platform": "ios", "app_version": "1.2"},
+		}},
+		"machine": {"ward", ward.Message[ward.MachineData]{Type: ward.MachineUpdated, Timestamp: at, Data: ward.MachineData{
+			AppID: "shop", Machine: ward.Machine{MachineID: "machine_1", Kind: "agent", OwnerUserID: "u1", OrganizationID: "o1", Disabled: true},
+		}}, evdomain.Event{
+			Name: "ward.machine.updated", SubjectID: "machine_1", OrgID: "o1",
+			Properties: map[string]any{"kind": "agent", "owner_user_id": "u1", "disabled": true},
+		}},
+		"payment": {"till", till.Message[till.PaymentData]{ID: "m1", Type: till.PaymentSucceeded, App: "shop", Time: at, Data: till.PaymentData{Payment: payment}}, evdomain.Event{
+			Name: "till.payment.succeeded", SubjectID: "u1", Value: amount(4999),
+			Properties: map[string]any{"payment_id": "pay_1", "purpose": "order", "currency": "usd", "status": "succeeded"},
+		}},
+		"refund": {"till", till.Message[till.RefundData]{Type: till.RefundSucceeded, App: "shop", Time: at, Data: till.RefundData{
+			Refund: till.Refund{ID: "re_1", Amount: 100, Currency: "usd", Status: "succeeded"}, Payment: payment,
+		}}, evdomain.Event{
+			Name: "till.refund.succeeded", SubjectID: "u1", Value: amount(100),
+			Properties: map[string]any{"refund_id": "re_1", "payment_id": "pay_1", "currency": "usd", "status": "succeeded"},
+		}},
+		"subscription": {"till", till.Message[till.SubscriptionData]{Type: till.SubscriptionCreated, App: "shop", Time: at, Data: till.SubscriptionData{Subscription: sub}}, evdomain.Event{
+			Name: "till.subscription.created", SubjectID: "u1",
+			Properties: map[string]any{"subscription_id": "sub_1", "plan_id": "pro", "status": "active", "cancel_at_period_end": false},
+		}},
+		"unpaid invoice": {"till", till.Message[till.InvoiceData]{Type: till.InvoicePaymentFailed, App: "shop", Time: at, Data: till.InvoiceData{
+			Invoice: till.Invoice{ID: "in_1", AmountDue: 900, Currency: "usd", Status: "open", AttemptCount: 2}, Subscription: sub,
+		}}, evdomain.Event{
+			Name: "till.invoice.payment_failed", SubjectID: "u1", Value: amount(900),
+			Properties: map[string]any{"invoice_id": "in_1", "subscription_id": "sub_1", "plan_id": "pro", "currency": "usd", "status": "open", "attempt_count": 2},
+		}},
+		"chat message": {"lark", lark.Message[lark.MessageData]{Type: lark.MessageCreated, Timestamp: at, Data: lark.MessageData{
+			Conversation: conv, MessageID: 7, SenderID: "u1", Kind: lark.Text, Content: &lark.Content{Text: "hello"},
+		}}, evdomain.Event{
+			Name: "lark.message.created", SubjectID: "u1",
+			Properties: map[string]any{"conversation_id": "1152921504606846976", "conversation_type": "group", "message_id": "7", "kind": "text"},
+		}},
+		"group members": {"lark", lark.Message[lark.MembersData]{Type: lark.MembersRemoved, Timestamp: at, Data: lark.MembersData{
+			Conversation: conv, ActorID: "u1", UserIDs: []string{"u2", "u3"}, Reason: lark.Removed,
+		}}, evdomain.Event{
+			Name: "lark.members.removed", SubjectID: "u1",
+			Properties: map[string]any{"conversation_id": "1152921504606846976", "conversation_type": "group", "member_count": 2, "reason": "removed", "role": ""},
+		}},
+		"nobody's": {"lark", lark.Message[lark.ConversationData]{Type: lark.ConversationAttributesChanged, Timestamp: at, Data: lark.ConversationData{
+			Conversation: conv, Name: "Ada's group",
+		}}, evdomain.Event{
+			Name: "lark.conversation.attributes_changed", SubjectID: "system:lark",
+			Properties: map[string]any{"conversation_id": "1152921504606846976", "conversation_type": "group", "member_count": 0},
+		}},
+	} {
+		tt.want.EventID, tt.want.AppID, tt.want.Source, tt.want.OccurredAt = tt.source+":m1", "shop", "platform:"+tt.source, at
+		got, err := Decode(tt.source, message(t, tt.body))
+		if err != nil || !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("%s = %+v, %v\nwant %+v", name, got, err, tt.want)
+		}
+	}
+}
+
+// The types of the event packages that go.mod requires. A type that a
+// service adds later is skipped until it is added here and to decode.go.
+func TestDecodeKnowsEveryType(t *testing.T) {
+	types := map[string][]string{
+		"ward": {
+			"user.created", "user.updated", "user.deleted", "session.ended", "session.push_tokens_changed",
+			"machine.created", "machine.updated", "machine.deleted",
+		},
+		"till": {
+			"payment.succeeded", "payment.failed", "payment.canceled", "payment.disputed", "refund.succeeded", "refund.failed",
+			"subscription.created", "subscription.updated", "subscription.canceled", "subscription.trial_ending",
+			"invoice.paid", "invoice.payment_failed",
+		},
+		"lark": {
+			"message.created", "message.edited", "message.recalled", "members.added", "members.removed", "members.role_changed",
+			"conversation.created", "conversation.updated", "conversation.disbanded", "conversation.attributes_changed",
+		},
+	}
+	for source, list := range types {
+		for _, typ := range list {
+			ev, err := Decode(source, message(t, map[string]any{"type": typ, "app": "shop", "data": map[string]any{"appId": "shop"}}))
+			if err != nil || ev.Name != source+"."+typ {
+				t.Errorf("%s of %s = %+v, %v", typ, source, ev, err)
+			}
+		}
+	}
+}
+
+func TestDecodeRefuses(t *testing.T) {
+	for name, tt := range map[string]struct {
+		source, body string
+		unknown      bool
+	}{
+		"a type of the future": {"ward", `{"type":"user.promoted","data":{"appId":"shop"}}`, true},
+		"no type":              {"till", `{"app":"shop"}`, true},
+		"not JSON":             {"till", `oops`, false},
+		"other data":           {"till", `{"type":"payment.succeeded","app":"shop","data":{"payment":{"amount":"49.99"}}}`, false},
+		"no app":               {"lark", `{"type":"message.created","data":{}}`, false},
+	} {
+		_, err := Decode(tt.source, dove.Message{ID: "m1", Payload: []byte(tt.body)})
+		if err == nil || errors.Is(err, errUnknownType) != tt.unknown {
+			t.Errorf("%s = %v", name, err)
+		}
+	}
+	if s := strings.Join(Sources(), " "); s != "lark till ward" {
+		t.Errorf("Sources = %s", s)
+	}
+}

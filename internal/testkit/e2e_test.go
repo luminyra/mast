@@ -10,9 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/luminyra/dove"
 	mastv1 "github.com/luminyra/mast/api/gen/go/mast/v1"
-	"github.com/luminyra/mast/internal/port/platform"
 	"github.com/luminyra/mast/internal/testkit"
 )
 
@@ -31,7 +29,6 @@ func TestEndToEndFlagsEdgeAndExperiments(t *testing.T) {
 	defer func() { _ = conn.Close() }()
 
 	flagClient := mastv1.NewFlagServiceClient(conn)
-	eventClient := mastv1.NewEventServiceClient(conn)
 	expClient := mastv1.NewExperimentServiceClient(conn)
 
 	// 1. Publish a split A/B flag release.
@@ -150,12 +147,4 @@ func TestEndToEndFlagsEdgeAndExperiments(t *testing.T) {
 	if err != nil || len(auditResp.GetEntries()) < 3 {
 		t.Fatalf("ListAudit = (%d entries, %v)", len(auditResp.GetEntries()), err)
 	}
-
-	// 7. Verify platform event decoding for till payment event.
-	tillPayload := []byte(`{"type":"payment.succeeded","appId":"demo","timestamp":"2026-12-23T01:00:00Z","data":{"payment":{"customerId":"u-99","amount":4999}}}`)
-	decoded, ok := platform.DecodePlatformEvent("till", "prod", dove.Message{ID: "msg-1", Payload: tillPayload})
-	if !ok || decoded.Name != "till.payment.succeeded" || decoded.SubjectID != "u-99" || decoded.Value == nil || *decoded.Value != 4999 {
-		t.Fatalf("DecodePlatformEvent = (%+v, %v)", decoded, ok)
-	}
-	_ = eventClient
 }

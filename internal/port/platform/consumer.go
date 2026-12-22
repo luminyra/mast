@@ -1,16 +1,14 @@
 // Package platform consumes domain events published on NATS JetStream by
-// other Luminyra services (ward, till, lark, weir, berth) and ingests them
+// other Luminyra services (ward, till and lark) and ingests them
 // into mast so apps get core conversion and guardrail metrics automatically.
 package platform
 
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -25,9 +23,10 @@ import (
 
 // SourceConfig configures one Luminyra platform NATS stream to ingest.
 type SourceConfig struct {
-	// Name is the platform service prefix, e.g. "ward", "till", "lark", "weir", "berth".
-	Name          string `toml:"name"`
-	Stream        string `toml:"stream"`
+	// Name is the service, one of Sources.
+	Name   string `toml:"name"`
+	Stream string `toml:"stream"`
+	// SubjectPrefix is the service's own subject_prefix setting, when set.
 	SubjectPrefix string `toml:"subject_prefix"`
 	Group         string `toml:"group"`
 	Env           string `toml:"env"`
@@ -81,7 +80,7 @@ func (c *Consumer) consume(ctx context.Context, log *slog.Logger) error {
 	if group == "" {
 		group = "mast-" + c.Config.Name
 	}
-	topic := strings.TrimSuffix(c.Config.SubjectPrefix, ".") + ".>"
+	topic := strings.TrimSuffix(cmp.Or(c.Config.SubjectPrefix, sources[c.Config.Name].prefix), ".") + ".>"
 	src, err := dovenats.NewSubscription(
 		dovenats.Config{JS: c.JS, Stream: c.Config.Stream},
 		dovenats.Subscription{Topic: topic, Group: group},
@@ -114,129 +113,20 @@ func (c *Consumer) consume(ctx context.Context, log *slog.Logger) error {
 }
 
 func (c *Consumer) handle(ctx context.Context, msg dove.Message) error {
-	ev, ok := DecodePlatformEvent(c.Config.Name, c.Config.Env, msg)
-	if !ok {
+	log := cmp.Or(c.Logger, slog.Default()).With(slog.String("source", c.Config.Name), slog.String("id", msg.ID))
+	ev, err := Decode(c.Config.Name, msg)
+	if err != nil {
+		// No retry would read it.
+		log.WarnContext(ctx, "platform event skipped", slog.Any("error", err))
 		return nil
 	}
 	if len(c.Apps) > 0 && !slices.Contains(c.Apps, ev.AppID) {
 		return nil
 	}
-	_, err := c.Events.IngestBatch(ctx, ev.AppID, []evdomain.Event{ev}, time.Time{})
-	if err != nil && c.Logger != nil {
-		c.Logger.WarnContext(ctx, "platform event ingest failed",
-			slog.String("source", c.Config.Name),
-			slog.String("event_id", ev.EventID),
-			slog.Any("error", err))
+	ev.Env = cmp.Or(c.Config.Env, "prod")
+	_, err = c.Events.IngestBatch(ctx, ev.AppID, []evdomain.Event{ev}, time.Time{})
+	if err != nil {
+		log.WarnContext(ctx, "platform event ingest failed", slog.Any("error", err))
 	}
 	return err
-}
-
-// DecodePlatformEvent translates a generic Luminyra NATS event JSON envelope
-// (ward, till, lark, weir, berth) into a structured mast Event.
-func DecodePlatformEvent(source, env string, msg dove.Message) (evdomain.Event, bool) {
-	if env == "" {
-		env = "prod"
-	}
-	var raw map[string]any
-	if err := json.Unmarshal(msg.Payload, &raw); err != nil {
-		return evdomain.Event{}, false
-	}
-
-	typ := str(raw, "type")
-	if typ == "" {
-		typ = msg.Topic
-	}
-	appID := str(raw, "appId", "app_id", "app")
-	data, _ := raw["data"].(map[string]any)
-	if appID == "" && data != nil {
-		appID = str(data, "appId", "app_id", "app")
-	}
-	if appID == "" {
-		return evdomain.Event{}, false
-	}
-
-	subjectID := extractSubject(raw, data)
-	if subjectID == "" {
-		subjectID = "system:" + source
-	}
-	orgID := str(raw, "orgId", "org_id")
-	if orgID == "" && data != nil {
-		orgID = str(data, "orgId", "org_id")
-	}
-	val := extractNumericValue(data)
-	occ := msg.Time
-	if ts := str(raw, "timestamp"); ts != "" {
-		if parsed, err := time.Parse(time.RFC3339Nano, ts); err == nil {
-			occ = parsed
-		}
-	}
-
-	eventID := msg.ID
-	if eventID != "" {
-		eventID = source + ":" + eventID
-	}
-
-	props := map[string]any{"platform_source": source, "raw_type": typ}
-	if data != nil {
-		maps.Copy(props, data)
-	}
-
-	return evdomain.Event{
-		EventID:    eventID,
-		AppID:      appID,
-		Env:        env,
-		Name:       source + "." + typ,
-		SubjectID:  subjectID,
-		OrgID:      orgID,
-		Source:     "platform:" + source,
-		Value:      val,
-		Properties: props,
-		OccurredAt: occ,
-	}, true
-}
-
-func extractSubject(raw, data map[string]any) string {
-	if s := str(raw, "userId", "user_id", "subject", "customerId", "customer_id"); s != "" {
-		return s
-	}
-	if data == nil {
-		return ""
-	}
-	if s := str(data, "userId", "user_id", "subject", "customerId", "customer_id", "memberId", "ownerId"); s != "" {
-		return s
-	}
-	for _, nestedKey := range []string{"payment", "subscription", "user", "session", "invoice", "install"} {
-		if sub, ok := data[nestedKey].(map[string]any); ok {
-			if s := str(sub, "customerId", "customer_id", "userId", "user_id", "ownerId", "id"); s != "" {
-				return s
-			}
-		}
-	}
-	return ""
-}
-
-func extractNumericValue(data map[string]any) *float64 {
-	if data == nil {
-		return nil
-	}
-	for _, k := range []string{"amount", "cost", "latencyMs", "latency_ms", "tokens"} {
-		if f, ok := data[k].(float64); ok {
-			return &f
-		}
-	}
-	if pay, ok := data["payment"].(map[string]any); ok {
-		if f, ok := pay["amount"].(float64); ok {
-			return &f
-		}
-	}
-	return nil
-}
-
-func str(m map[string]any, keys ...string) string {
-	for _, k := range keys {
-		if v, ok := m[k].(string); ok && v != "" {
-			return v
-		}
-	}
-	return ""
 }

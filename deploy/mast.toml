@@ -42,17 +42,16 @@ interval = "1s"
 concurrency = 4
 retention = "24h"
 
-# Optional Luminyra platform NATS streams to ingest automatically:
+# Optional NATS streams of ward, till and lark to ingest. subject_prefix is
+# needed only where the service sets its own:
 # [[platform]]
 # name = "till"
 # stream = "TILL_EVENTS"
-# subject_prefix = "till.events"
 # env = "prod"
 #
 # [[platform]]
 # name = "ward"
 # stream = "WARD_EVENTS"
-# subject_prefix = "ward.events"
 # env = "prod"
 
 [rollup]
