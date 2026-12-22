@@ -31,9 +31,9 @@ make dev                           # starts PostgreSQL, NATS and mast (:8080 HTT
 
 ```go
 client, _ := mast.Dial(mast.ClientConfig{
-	Address:  "mast.internal:9090",
-	Key:      os.Getenv("MAST_KEY"),
-	Insecure: true,
+	Address: "mast.internal:9090",
+	Key:     os.Getenv("MAST_KEY"),
+	// TLS unless Insecure is set, inside a private network only.
 })
 defer client.Close()
 

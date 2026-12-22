@@ -2,18 +2,26 @@ package mast
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 
 	mastv1 "github.com/luminyra/mast/api/gen/go/mast/v1"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 )
 
 // ClientConfig configures a gRPC connection to mast.
 type ClientConfig struct {
-	Address  string
-	Key      string
+	Address string
+	// Key is the app's mk_ key, sent with every call.
+	Key string
+	// TLS configures the connection, which uses TLS with the system's
+	// certificate authorities when it is nil.
+	TLS *tls.Config
+	// Insecure connects without TLS, inside a private network only: the key
+	// and the events are sent in the clear.
 	Insecure bool
 	DialOpts []grpc.DialOption
 }
@@ -34,9 +42,11 @@ func Dial(cfg ClientConfig) (*Client, error) {
 	opts := make([]grpc.DialOption, 0, len(cfg.DialOpts)+2)
 	if cfg.Insecure {
 		opts = append(opts, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	} else {
+		opts = append(opts, grpc.WithTransportCredentials(credentials.NewTLS(cfg.TLS)))
 	}
 	if cfg.Key != "" {
-		opts = append(opts, grpc.WithUnaryInterceptor(bearerInterceptor(cfg.Key)))
+		opts = append(opts, grpc.WithChainUnaryInterceptor(bearerInterceptor(cfg.Key)))
 	}
 	opts = append(opts, cfg.DialOpts...)
 	conn, err := grpc.NewClient(cfg.Address, opts...)
