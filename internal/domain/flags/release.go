@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/luminyra/mast/internal/domain/fault"
 	"github.com/luminyra/vane"
 	"github.com/luminyra/veto"
 )
@@ -58,12 +59,12 @@ type Change struct {
 // ValidateEnv checks that env is a valid identifier such as dev, staging, or prod.
 func ValidateEnv(env string) error {
 	if env == "" || len(env) > 64 {
-		return ErrInvalid("env must be between 1 and 64 characters", nil)
+		return fault.Invalid("env must be between 1 and 64 characters", nil)
 	}
 	for i := range len(env) {
 		c := env[i]
 		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' && c != '_' {
-			return ErrInvalid("env must contain only lowercase letters, digits, '-' or '_'", nil)
+			return fault.Invalid("env must contain only lowercase letters, digits, '-' or '_'", nil)
 		}
 	}
 	return nil
@@ -78,10 +79,10 @@ func ParseDocument(raw string) (vane.Document, string, string, error) {
 	}
 	doc, err := vane.Parse([]byte(trimmed), nil)
 	if err != nil {
-		return vane.Document{}, "", "", ErrInvalid(fmt.Sprintf("invalid vane document: %v", err), err)
+		return vane.Document{}, "", "", fault.Invalid(fmt.Sprintf("invalid vane document: %v", err), err)
 	}
 	if err := doc.Validate(); err != nil {
-		return vane.Document{}, "", "", ErrInvalid(fmt.Sprintf("invalid vane document: %v", err), err)
+		return vane.Document{}, "", "", fault.Invalid(fmt.Sprintf("invalid vane document: %v", err), err)
 	}
 	if doc.Flags == nil {
 		doc.Flags = map[string]vane.Flag{}
@@ -138,14 +139,14 @@ func DiffDocuments(oldDoc, newDoc vane.Document) ([]Change, error) {
 // ApplyKill returns a new copy of doc with flagKey's Killed switch set.
 func ApplyKill(doc vane.Document, flagKey string, killed bool) (vane.Document, string, string, error) {
 	if err := veto.All(veto.Field("flag_key", flagKey, veto.Required)); err != nil {
-		return vane.Document{}, "", "", ErrInvalid("flag_key is required", err)
+		return vane.Document{}, "", "", fault.Invalid("flag_key is required", err)
 	}
 	if doc.Flags == nil {
-		return vane.Document{}, "", "", ErrNotFound(fmt.Sprintf("flag %q not found", flagKey))
+		return vane.Document{}, "", "", fault.NotFound(fmt.Sprintf("flag %q not found", flagKey))
 	}
 	f, ok := doc.Flags[flagKey]
 	if !ok {
-		return vane.Document{}, "", "", ErrNotFound(fmt.Sprintf("flag %q not found", flagKey))
+		return vane.Document{}, "", "", fault.NotFound(fmt.Sprintf("flag %q not found", flagKey))
 	}
 	copied := vane.Document{Flags: make(map[string]vane.Flag, len(doc.Flags))}
 	maps.Copy(copied.Flags, doc.Flags)

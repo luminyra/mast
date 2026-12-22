@@ -5,6 +5,7 @@ import (
 
 	"github.com/luminyra/mast/event"
 	domain "github.com/luminyra/mast/internal/domain/experiments"
+	"github.com/luminyra/mast/internal/domain/fault"
 	flagdomain "github.com/luminyra/mast/internal/domain/flags"
 )
 
@@ -52,7 +53,7 @@ func (s *Service) Get(ctx context.Context, appID, env, id string) (domain.Experi
 		return domain.Experiment{}, err
 	}
 	if !ok {
-		return domain.Experiment{}, domain.ErrNotFound("experiment not found")
+		return domain.Experiment{}, fault.NotFound("experiment not found")
 	}
 	return exp, nil
 }
@@ -73,7 +74,7 @@ func (s *Service) Start(ctx context.Context, appID, env, id string, actor Actor)
 			return err
 		}
 		if !ok {
-			return domain.ErrNotFound("experiment not found")
+			return fault.NotFound("experiment not found")
 		}
 		if err := exp.Start(s.now()); err != nil {
 			return err
@@ -106,7 +107,7 @@ func (s *Service) Pause(ctx context.Context, appID, env, id string, actor Actor)
 			return err
 		}
 		if !ok {
-			return domain.ErrNotFound("experiment not found")
+			return fault.NotFound("experiment not found")
 		}
 		if err := exp.Pause(s.now()); err != nil {
 			return err
@@ -139,7 +140,7 @@ func (s *Service) Conclude(ctx context.Context, appID, env, id, winningVariant, 
 			return err
 		}
 		if !ok {
-			return domain.ErrNotFound("experiment not found")
+			return fault.NotFound("experiment not found")
 		}
 		if err := exp.Conclude(winningVariant, conclusion, s.now()); err != nil {
 			return err

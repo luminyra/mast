@@ -1,0 +1,34 @@
+// Package fault makes the errors that mast's API answers with: each has a
+// code and a message that a caller may see.
+package fault
+
+import "github.com/luminyra/errs"
+
+const (
+	CodeNotFound        = "MAST_NOT_FOUND"
+	CodeInvalidArgument = "MAST_INVALID_ARGUMENT"
+	CodeConflict        = "MAST_CONFLICT"
+	CodeRateLimited     = "MAST_RATE_LIMITED"
+)
+
+// NotFound reports that what the caller names does not exist.
+func NotFound(msg string) error { return coded(CodeNotFound, msg) }
+
+// Conflict reports that something changed since the caller read it.
+func Conflict(msg string) error { return coded(CodeConflict, msg) }
+
+// RateLimited reports that the caller has to slow down.
+func RateLimited(msg string) error { return coded(CodeRateLimited, msg) }
+
+// Invalid reports a request that cannot be taken. err, which may be nil, is
+// the cause, for the log.
+func Invalid(msg string, err error) error {
+	if err != nil {
+		return errs.Wrap(err, msg, errs.Code.Attr(CodeInvalidArgument), errs.Public.Attr(msg))
+	}
+	return coded(CodeInvalidArgument, msg)
+}
+
+func coded(code, msg string) error {
+	return errs.New(msg, errs.Code.Attr(code), errs.Public.Attr(msg))
+}

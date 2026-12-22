@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/luminyra/mast/event"
+	"github.com/luminyra/mast/internal/domain/fault"
 	domain "github.com/luminyra/mast/internal/domain/flags"
 )
 
@@ -14,7 +15,7 @@ func (s *Service) RollbackRelease(ctx context.Context, appID, env string, target
 		return domain.Release{}, err
 	}
 	if targetVersion <= 0 {
-		return domain.Release{}, domain.ErrInvalid("target_version must be > 0", nil)
+		return domain.Release{}, fault.Invalid("target_version must be > 0", nil)
 	}
 	actor = actor.norm()
 	var rel domain.Release
@@ -24,7 +25,7 @@ func (s *Service) RollbackRelease(ctx context.Context, appID, env string, target
 			return err
 		}
 		if !ok {
-			return domain.ErrNotFound(fmt.Sprintf("release v%d not found", targetVersion))
+			return fault.NotFound(fmt.Sprintf("release v%d not found", targetVersion))
 		}
 		latest, ok, err := s.store.LatestRelease(ctx, appID, env)
 		if err != nil {

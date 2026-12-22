@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/luminyra/mast/internal/domain/fault"
 	domain "github.com/luminyra/mast/internal/domain/flags"
 )
 
@@ -90,11 +91,11 @@ func (s *Service) PutDraft(ctx context.Context, appID, env, documentJSON string,
 // errReleased and errDraftChanged say that what a change was made from is no
 // longer how things stand.
 func errReleased(latest int64) error {
-	return domain.ErrConflict(fmt.Sprintf("the latest release is now v%d; reload it and try again", latest))
+	return fault.Conflict(fmt.Sprintf("the latest release is now v%d; reload it and try again", latest))
 }
 
 func errDraftChanged() error {
-	return domain.ErrConflict("the draft has changed; reload it and try again")
+	return fault.Conflict("the draft has changed; reload it and try again")
 }
 
 // DiscardDraft deletes the unpublished draft for (appID, env), if any. When

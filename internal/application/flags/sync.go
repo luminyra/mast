@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/luminyra/mast/internal/domain/fault"
 	domain "github.com/luminyra/mast/internal/domain/flags"
 )
 
@@ -65,7 +66,7 @@ func (s *Service) ReportInstance(ctx context.Context, st domain.InstanceStatus) 
 		return domain.InstanceStatus{}, err
 	}
 	if st.InstanceID == "" {
-		return domain.InstanceStatus{}, domain.ErrInvalid("instance_id is required", nil)
+		return domain.InstanceStatus{}, fault.Invalid("instance_id is required", nil)
 	}
 	st.LastSeenAt = s.now()
 	if err := s.store.UpsertInstance(ctx, st); err != nil {

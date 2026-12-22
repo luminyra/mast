@@ -4,8 +4,6 @@ package testkit
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -485,13 +483,4 @@ func (m *memExpStore) GetResults(_ context.Context, app, env, id string) (expdom
 	defer m.mu.Unlock()
 	r, ok := m.results[app+":"+env+":"+id]
 	return r, ok, nil
-}
-
-// MustJSON encodes v to compact JSON for test readability.
-func MustJSON(v any) string {
-	b, err := json.Marshal(v)
-	if err != nil {
-		panic(fmt.Sprintf("MustJSON: %v", err))
-	}
-	return string(b)
 }

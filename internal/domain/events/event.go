@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/luminyra/mast/internal/domain/fault"
 	"github.com/luminyra/veto"
 )
 
@@ -34,14 +35,6 @@ type Event struct {
 	ReceivedAt  time.Time
 }
 
-// EffectiveSubject returns SubjectID if present, else AnonymousID.
-func (e Event) EffectiveSubject() string {
-	if e.SubjectID != "" {
-		return e.SubjectID
-	}
-	return e.AnonymousID
-}
-
 // Validate checks envelope invariants of an Event: whatever would make the
 // database refuse it, and with it the rest of its batch, is caught here.
 func (e Event) Validate() error {
@@ -51,19 +44,19 @@ func (e Event) Validate() error {
 		veto.Field("env", e.Env, veto.Required, veto.MaxRunes(64)),
 		veto.Field("name", e.Name, veto.Required, veto.MaxRunes(128)),
 	); err != nil {
-		return ErrInvalid(err.Error(), err)
+		return fault.Invalid(err.Error(), err)
 	}
 	if strings.TrimSpace(e.SubjectID) == "" && strings.TrimSpace(e.AnonymousID) == "" {
-		return ErrInvalid("either subject_id or anonymous_id is required", nil)
+		return fault.Invalid("either subject_id or anonymous_id is required", nil)
 	}
 	if strings.ContainsRune(e.EventID+e.Env+e.Name+e.SubjectID+e.AnonymousID+e.OrgID+e.Source, 0) {
-		return ErrInvalid("identifiers must not contain NUL characters", nil)
+		return fault.Invalid("identifiers must not contain NUL characters", nil)
 	}
 	if e.Value != nil && (math.IsNaN(*e.Value) || math.IsInf(*e.Value, 0)) {
-		return ErrInvalid("value must be a finite number", nil)
+		return fault.Invalid("value must be a finite number", nil)
 	}
 	if flag, _ := e.Properties["flag"].(string); e.Name == ExposureEventName && len(flag) > 512 {
-		return ErrInvalid("properties.flag must be at most 512 bytes", nil)
+		return fault.Invalid("properties.flag must be at most 512 bytes", nil)
 	}
 	return nil
 }
@@ -126,7 +119,7 @@ func ParseGranularity(s string) (Granularity, error) {
 	case "day":
 		return GranularityDay, nil
 	default:
-		return "", ErrInvalid(fmt.Sprintf("unsupported granularity %q (want hour or day)", s), nil)
+		return "", fault.Invalid(fmt.Sprintf("unsupported granularity %q (want hour or day)", s), nil)
 	}
 }
 

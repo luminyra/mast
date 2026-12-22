@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/luminyra/mast/event"
+	"github.com/luminyra/mast/internal/domain/fault"
 	domain "github.com/luminyra/mast/internal/domain/flags"
 )
 
@@ -44,7 +45,7 @@ func (s *Service) PublishRelease(ctx context.Context, appID, env string, p Publi
 			case err != nil:
 				return err
 			case !ok && p.DraftRevision == 0:
-				return domain.ErrInvalid("no draft to publish", nil)
+				return fault.Invalid("no draft to publish", nil)
 			case draft.Revision != p.DraftRevision:
 				return errDraftChanged()
 			case raw == "" && draft.BaseVersion != latest.Version:

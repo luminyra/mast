@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/luminyra/mast/event"
+	"github.com/luminyra/mast/internal/domain/fault"
 	domain "github.com/luminyra/mast/internal/domain/flags"
 )
 
@@ -22,7 +23,7 @@ func (s *Service) KillFlag(ctx context.Context, appID, env, flagKey string, kill
 			return err
 		}
 		if !ok {
-			return domain.ErrNotFound("no release published yet")
+			return fault.NotFound("no release published yet")
 		}
 		doc, canon, sha, err := domain.ApplyKill(latest.Document, flagKey, killed)
 		if err != nil {

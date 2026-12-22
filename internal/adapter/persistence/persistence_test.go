@@ -17,7 +17,7 @@ import (
 	appevents "github.com/luminyra/mast/internal/application/events"
 	appflags "github.com/luminyra/mast/internal/application/flags"
 	"github.com/luminyra/mast/internal/domain/events"
-	domain "github.com/luminyra/mast/internal/domain/flags"
+	"github.com/luminyra/mast/internal/domain/fault"
 )
 
 // open returns PostgreSQL at MAST_TEST_DATABASE_URL, a database that tests
@@ -204,7 +204,7 @@ func TestConcurrentReleases(t *testing.T) {
 		for _, err := range out {
 			if err == nil {
 				done++
-			} else if code, _ := errs.Code.From(err); code != domain.CodeConflict {
+			} else if code, _ := errs.Code.From(err); code != fault.CodeConflict {
 				t.Errorf("%s = %v, want a conflict", what, err)
 			}
 		}

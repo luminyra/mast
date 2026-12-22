@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/luminyra/mast/internal/domain/fault"
 	"github.com/luminyra/veto"
 )
 
@@ -40,13 +41,13 @@ func (m MetricDefinition) Validate() error {
 		veto.Field("name", m.Name, veto.Required, veto.MaxRunes(128)),
 		veto.Field("event_name", m.EventName, veto.Required, veto.MaxRunes(128)),
 	); err != nil {
-		return ErrInvalid(err.Error(), err)
+		return fault.Invalid(err.Error(), err)
 	}
 	if m.Kind != MetricConversion && m.Kind != MetricMean {
-		return ErrInvalid(fmt.Sprintf("invalid metric kind %q", m.Kind), nil)
+		return fault.Invalid(fmt.Sprintf("invalid metric kind %q", m.Kind), nil)
 	}
 	if m.WindowSeconds < 0 {
-		return ErrInvalid("window_seconds must be >= 0", nil)
+		return fault.Invalid("window_seconds must be >= 0", nil)
 	}
 	return nil
 }
@@ -87,19 +88,19 @@ func (e Experiment) Validate() error {
 		veto.Field("flag_key", e.FlagKey, veto.Required, veto.MaxRunes(128)),
 		veto.Field("control_variant", e.ControlVariant, veto.Required, veto.MaxRunes(128)),
 	); err != nil {
-		return ErrInvalid(err.Error(), err)
+		return fault.Invalid(err.Error(), err)
 	}
 	if len(e.ExpectedWeights) < 2 {
-		return ErrInvalid("expected_weights must include at least 2 variants", nil)
+		return fault.Invalid("expected_weights must include at least 2 variants", nil)
 	}
 	hasControl := false
 	seen := make(map[string]struct{}, len(e.ExpectedWeights))
 	for _, vw := range e.ExpectedWeights {
 		if vw.Variant == "" || vw.Weight <= 0 {
-			return ErrInvalid("each variant weight must have a non-empty variant and weight > 0", nil)
+			return fault.Invalid("each variant weight must have a non-empty variant and weight > 0", nil)
 		}
 		if _, dup := seen[vw.Variant]; dup {
-			return ErrInvalid(fmt.Sprintf("duplicate variant %q in expected_weights", vw.Variant), nil)
+			return fault.Invalid(fmt.Sprintf("duplicate variant %q in expected_weights", vw.Variant), nil)
 		}
 		seen[vw.Variant] = struct{}{}
 		if vw.Variant == e.ControlVariant {
@@ -107,14 +108,14 @@ func (e Experiment) Validate() error {
 		}
 	}
 	if !hasControl {
-		return ErrInvalid(fmt.Sprintf("control_variant %q must be present in expected_weights", e.ControlVariant), nil)
+		return fault.Invalid(fmt.Sprintf("control_variant %q must be present in expected_weights", e.ControlVariant), nil)
 	}
 	if err := e.PrimaryMetric.Validate(); err != nil {
-		return ErrInvalid(fmt.Sprintf("primary_metric: %v", err), err)
+		return fault.Invalid(fmt.Sprintf("primary_metric: %v", err), err)
 	}
 	for i, gm := range e.GuardrailMetrics {
 		if err := gm.Validate(); err != nil {
-			return ErrInvalid(fmt.Sprintf("guardrail_metrics[%d]: %v", i, err), err)
+			return fault.Invalid(fmt.Sprintf("guardrail_metrics[%d]: %v", i, err), err)
 		}
 	}
 	return nil
@@ -123,7 +124,7 @@ func (e Experiment) Validate() error {
 // Start transitions a draft or paused experiment to running.
 func (e *Experiment) Start(now time.Time) error {
 	if e.State != StateDraft && e.State != StatePaused {
-		return ErrConflict(fmt.Sprintf("cannot start experiment in state %q", e.State))
+		return fault.Conflict(fmt.Sprintf("cannot start experiment in state %q", e.State))
 	}
 	if e.StartedAt.IsZero() {
 		e.StartedAt = now.UTC()
@@ -136,7 +137,7 @@ func (e *Experiment) Start(now time.Time) error {
 // Pause transitions a running experiment to paused.
 func (e *Experiment) Pause(now time.Time) error {
 	if e.State != StateRunning {
-		return ErrConflict(fmt.Sprintf("cannot pause experiment in state %q", e.State))
+		return fault.Conflict(fmt.Sprintf("cannot pause experiment in state %q", e.State))
 	}
 	e.State = StatePaused
 	e.UpdatedAt = now.UTC()
@@ -146,7 +147,7 @@ func (e *Experiment) Pause(now time.Time) error {
 // Conclude finishes a running or paused experiment with an optional winner.
 func (e *Experiment) Conclude(winningVariant, conclusion string, now time.Time) error {
 	if e.State != StateRunning && e.State != StatePaused {
-		return ErrConflict(fmt.Sprintf("cannot conclude experiment in state %q", e.State))
+		return fault.Conflict(fmt.Sprintf("cannot conclude experiment in state %q", e.State))
 	}
 	if winningVariant != "" {
 		found := false
@@ -157,7 +158,7 @@ func (e *Experiment) Conclude(winningVariant, conclusion string, now time.Time) 
 			}
 		}
 		if !found {
-			return ErrInvalid(fmt.Sprintf("winning_variant %q is not part of this experiment", winningVariant), nil)
+			return fault.Invalid(fmt.Sprintf("winning_variant %q is not part of this experiment", winningVariant), nil)
 		}
 	}
 	e.State = StateConcluded

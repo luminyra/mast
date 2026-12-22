@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/luminyra/mast/internal/domain/fault"
 	"github.com/luminyra/veto"
 )
 
@@ -41,21 +42,21 @@ func (s Schema) Validate() error {
 		veto.Field("app_id", s.AppID, veto.Required, veto.MaxRunes(128)),
 		veto.Field("name", s.Name, veto.Required, veto.MaxRunes(128)),
 	); err != nil {
-		return ErrInvalid(err.Error(), err)
+		return fault.Invalid(err.Error(), err)
 	}
 	seen := make(map[string]struct{}, len(s.Fields))
 	for i, f := range s.Fields {
 		if f.Name == "" {
-			return ErrInvalid(fmt.Sprintf("fields[%d].name is required", i), nil)
+			return fault.Invalid(fmt.Sprintf("fields[%d].name is required", i), nil)
 		}
 		if _, dup := seen[f.Name]; dup {
-			return ErrInvalid(fmt.Sprintf("duplicate field %q", f.Name), nil)
+			return fault.Invalid(fmt.Sprintf("duplicate field %q", f.Name), nil)
 		}
 		seen[f.Name] = struct{}{}
 		switch f.Type {
 		case FieldString, FieldNumber, FieldBool:
 		default:
-			return ErrInvalid(fmt.Sprintf("fields[%d].type %q is invalid", i, f.Type), nil)
+			return fault.Invalid(fmt.Sprintf("fields[%d].type %q is invalid", i, f.Type), nil)
 		}
 	}
 	return nil
@@ -69,7 +70,7 @@ func (s Schema) ValidateProperties(props map[string]any) error {
 		val, exists := props[f.Name]
 		if !exists || val == nil {
 			if f.Required {
-				return ErrInvalid(fmt.Sprintf("properties.%s is required", f.Name), nil)
+				return fault.Invalid(fmt.Sprintf("properties.%s is required", f.Name), nil)
 			}
 			continue
 		}
@@ -77,25 +78,25 @@ func (s Schema) ValidateProperties(props map[string]any) error {
 		case FieldString:
 			sv, ok := val.(string)
 			if !ok {
-				return ErrInvalid(fmt.Sprintf("properties.%s must be a string", f.Name), nil)
+				return fault.Invalid(fmt.Sprintf("properties.%s must be a string", f.Name), nil)
 			}
 			if len(f.EnumValues) > 0 && !slices.Contains(f.EnumValues, sv) {
-				return ErrInvalid(fmt.Sprintf("properties.%s value %q not in allowed enum", f.Name, sv), nil)
+				return fault.Invalid(fmt.Sprintf("properties.%s value %q not in allowed enum", f.Name, sv), nil)
 			}
 		case FieldNumber:
 			if !isNumber(val) {
-				return ErrInvalid(fmt.Sprintf("properties.%s must be a number", f.Name), nil)
+				return fault.Invalid(fmt.Sprintf("properties.%s must be a number", f.Name), nil)
 			}
 		case FieldBool:
 			if _, ok := val.(bool); !ok {
-				return ErrInvalid(fmt.Sprintf("properties.%s must be a bool", f.Name), nil)
+				return fault.Invalid(fmt.Sprintf("properties.%s must be a bool", f.Name), nil)
 			}
 		}
 	}
 	if s.Strict {
 		for k := range props {
 			if _, ok := byName[k]; !ok {
-				return ErrInvalid(fmt.Sprintf("properties.%s is not allowed by strict schema %q", k, s.Name), nil)
+				return fault.Invalid(fmt.Sprintf("properties.%s is not allowed by strict schema %q", k, s.Name), nil)
 			}
 		}
 	}

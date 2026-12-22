@@ -9,6 +9,7 @@ import (
 
 	"github.com/luminyra/mast/event"
 	domain "github.com/luminyra/mast/internal/domain/events"
+	"github.com/luminyra/mast/internal/domain/fault"
 )
 
 const MaxBatchSize = 500
@@ -26,13 +27,13 @@ type IngestResult struct {
 // than failing valid siblings in the same batch.
 func (s *Service) IngestBatch(ctx context.Context, appID string, batch []domain.Event, clientSentAt time.Time) (IngestResult, error) {
 	if appID == "" {
-		return IngestResult{}, domain.ErrInvalid("app_id is required", nil)
+		return IngestResult{}, fault.Invalid("app_id is required", nil)
 	}
 	if len(batch) == 0 {
 		return IngestResult{}, nil
 	}
 	if len(batch) > MaxBatchSize {
-		return IngestResult{}, domain.ErrInvalid(fmt.Sprintf("batch exceeds maximum size of %d events", MaxBatchSize), nil)
+		return IngestResult{}, fault.Invalid(fmt.Sprintf("batch exceeds maximum size of %d events", MaxBatchSize), nil)
 	}
 	if s.limiter != nil {
 		ok, err := s.limiter.Allow(ctx, "ingest:"+appID, len(batch))
@@ -40,7 +41,7 @@ func (s *Service) IngestBatch(ctx context.Context, appID string, batch []domain.
 			return IngestResult{}, err
 		}
 		if !ok {
-			return IngestResult{}, domain.ErrRateLimited("event ingest rate limit exceeded")
+			return IngestResult{}, fault.RateLimited("event ingest rate limit exceeded")
 		}
 	}
 

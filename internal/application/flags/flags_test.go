@@ -8,6 +8,7 @@ import (
 
 	"github.com/luminyra/errs"
 	"github.com/luminyra/mast/event"
+	"github.com/luminyra/mast/internal/domain/fault"
 	domain "github.com/luminyra/mast/internal/domain/flags"
 	"github.com/luminyra/vane"
 	"github.com/luminyra/wake"
@@ -236,7 +237,7 @@ func TestFlagsWorkflowAndLongPoll(t *testing.T) {
 
 func conflict(err error) bool {
 	code, _ := errs.Code.From(err)
-	return code == domain.CodeConflict
+	return code == fault.CodeConflict
 }
 
 // What a draft and a release were made from is checked when they are

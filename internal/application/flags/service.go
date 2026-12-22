@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/luminyra/mast/internal/domain/fault"
 	domain "github.com/luminyra/mast/internal/domain/flags"
 	"github.com/luminyra/vane"
 	"github.com/luminyra/wake"
@@ -72,7 +73,7 @@ func (s *Service) GetRelease(ctx context.Context, appID, env string, version int
 		return domain.Release{}, err
 	}
 	if !ok {
-		return domain.Release{}, domain.ErrNotFound("release not found")
+		return domain.Release{}, fault.NotFound("release not found")
 	}
 	return rel, nil
 }
@@ -125,7 +126,7 @@ func (s *Service) ListReleases(ctx context.Context, appID, env, pageToken string
 	if pageToken != "" {
 		var err error
 		if before, err = strconv.ParseInt(pageToken, 10, 64); err != nil {
-			return nil, "", domain.ErrInvalid("invalid page_token", nil)
+			return nil, "", fault.Invalid("invalid page_token", nil)
 		}
 	}
 	if limit <= 0 {

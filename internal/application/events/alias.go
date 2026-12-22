@@ -4,6 +4,7 @@ import (
 	"context"
 
 	domain "github.com/luminyra/mast/internal/domain/events"
+	"github.com/luminyra/mast/internal/domain/fault"
 	"github.com/luminyra/veto"
 )
 
@@ -14,7 +15,7 @@ func (s *Service) AliasIdentity(ctx context.Context, appID, anonymousID, subject
 		veto.Field("anonymous_id", anonymousID, veto.Required, veto.MaxRunes(128)),
 		veto.Field("subject_id", subjectID, veto.Required, veto.MaxRunes(128)),
 	); err != nil {
-		return domain.ErrInvalid(err.Error(), err)
+		return fault.Invalid(err.Error(), err)
 	}
 	return s.store.UpsertAlias(ctx, domain.Alias{
 		AppID:       appID,

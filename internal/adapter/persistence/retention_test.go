@@ -14,6 +14,7 @@ import (
 	appevents "github.com/luminyra/mast/internal/application/events"
 	appflags "github.com/luminyra/mast/internal/application/flags"
 	"github.com/luminyra/mast/internal/domain/events"
+	"github.com/luminyra/mast/internal/domain/fault"
 	domain "github.com/luminyra/mast/internal/domain/flags"
 	"github.com/luminyra/wake"
 )
@@ -127,7 +128,7 @@ func TestPages(t *testing.T) {
 	}
 	for _, token := range []string{"!", "eA", "MSAA"} {
 		_, _, err := svc.ListRecentEvents(ctx, app, "", "", "", token, 2)
-		if code, _ := errs.Code.From(err); code != events.CodeInvalidArgument {
+		if code, _ := errs.Code.From(err); code != fault.CodeInvalidArgument {
 			t.Errorf("token %q: %v, want an invalid argument", token, err)
 		}
 	}

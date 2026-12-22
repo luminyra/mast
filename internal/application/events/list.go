@@ -8,6 +8,7 @@ import (
 	"time"
 
 	domain "github.com/luminyra/mast/internal/domain/events"
+	"github.com/luminyra/mast/internal/domain/fault"
 )
 
 const (
@@ -74,7 +75,7 @@ func parseToken(token string) (Position, error) {
 	at, id, ok := strings.Cut(string(b), " ")
 	micro, parse := strconv.ParseInt(at, 10, 64)
 	if err != nil || !ok || parse != nil || domain.StripNUL(id) != id {
-		return Position{}, domain.ErrInvalid("invalid page_token", nil)
+		return Position{}, fault.Invalid("invalid page_token", nil)
 	}
 	return Position{At: time.UnixMicro(micro).UTC(), ID: id}, nil
 }
