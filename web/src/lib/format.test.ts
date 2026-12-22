@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { bucketLabel, count, goDuration, percent, pValue, relative, shortSHA, signed, when } from "./format.ts";
+import { bucketLabel, count, formatIn, goDuration, percent, pValue, relative, shortSHA, signed, when } from "./format.ts";
 
 test("relative says how long ago", () => {
   const now = Date.parse("2026-03-01T12:00:00Z");
@@ -41,4 +41,15 @@ test("goDuration drops the empty parts", () => {
 test("a day's bucket is the UTC day", () => {
   assert.match(bucketLabel("2026-03-01T00:00:00Z", "day"), /1/);
   assert.equal(bucketLabel("nonsense", "day"), "nonsense");
+});
+
+test("dates follow the console's language and keep the browser's region", () => {
+  const now = new Date("2026-03-20T12:00:00");
+  formatIn("zh", "en-US");
+  assert.match(when("2026-03-01T09:30:00", now), /3月1日/);
+  assert.match(relative("2026-03-20T11:58:00", now.getTime()), /分钟/);
+  formatIn("en", "en-GB");
+  assert.match(when("2026-03-01T09:30:00", now), /1 Mar/);
+  formatIn("en", "en-US");
+  assert.match(when("2026-03-01T09:30:00", now), /Mar 1/);
 });
