@@ -133,25 +133,22 @@ func (s *Syncer) Run(ctx context.Context) error {
 	if log == nil {
 		log = slog.Default()
 	}
-	for {
+	for ctx.Err() == nil {
 		changed, err := s.SyncOnce(ctx)
-		if ctx.Err() != nil {
-			return nil
-		}
 		switch {
 		case err == nil && !changed:
 			// mast lists the instances it hears from, so this one says that
 			// it is still there. A release that it took it has reported.
 			s.report(ctx, s.version.Load(), 0, "")
-		case err != nil:
+		case err != nil && ctx.Err() == nil:
 			log.WarnContext(ctx, "mast flag sync failed; retrying", slog.Any("error", err))
 			select {
 			case <-ctx.Done():
-				return nil
 			case <-time.After(s.cfg.RetryDelay):
 			}
 		}
 	}
+	return nil
 }
 
 func (s *Syncer) writeCache(ver int64, raw string) error {

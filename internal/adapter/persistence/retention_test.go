@@ -184,7 +184,10 @@ func TestForgetIngestErrors(t *testing.T) {
 type auditLog []string
 
 func (l *auditLog) Record(_ context.Context, e appflags.AuditEvent) error {
-	attrs, _ := json.Marshal(e.Attrs)
+	attrs, err := json.Marshal(e.Attrs)
+	if err != nil {
+		return err
+	}
 	*l = append(*l, fmt.Sprint(e.ActorID, " ", e.Action, " ", e.Resource, " ", e.ResourceID, " ", string(attrs)))
 	return nil
 }

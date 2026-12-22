@@ -93,7 +93,10 @@ func TestArchiveSparesExperiments(t *testing.T) {
 			t.Errorf("%d exposures counted, want 20", res.SRM.TotalExposures)
 		}
 		res.ComputedAt = time.Time{}
-		b, _ := json.Marshal(res)
+		b, err := json.Marshal(res)
+		if err != nil {
+			t.Fatal(err)
+		}
 		return string(b)
 	}
 

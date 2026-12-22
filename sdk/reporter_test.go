@@ -3,6 +3,8 @@ package mast_test
 import (
 	"context"
 	"fmt"
+	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -194,6 +196,16 @@ func TestExposuresAreReportedOnce(t *testing.T) {
 	}
 }
 
+// Properties that JSON has no form for cost the event, and not in silence.
+func TestReporterDropsWhatIsNotJSON(t *testing.T) {
+	i := &ingester{}
+	r := reporter(i, mast.ReporterConfig{Logger: slog.New(slog.DiscardHandler)})
+	r.Track(mast.TrackEvent{Name: "viewed", Properties: map[string]any{"score": math.NaN()}})
+	if err := r.Flush(t.Context()); err != nil || len(i.calls) != 0 || r.Dropped() != 1 {
+		t.Errorf("Flush = %v, sent %v, %d dropped; want the event dropped", err, i.calls, r.Dropped())
+	}
+}
+
 // While mast is away, a full batch does not make Run try more often.
 func TestRunWaitsWhileMastIsAway(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -226,7 +238,7 @@ func TestRunWaitsWhileMastIsAway(t *testing.T) {
 func TestDialUsesTLS(t *testing.T) {
 	https := httptest.NewTLSServer(nil)
 	defer https.Close()
-	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	lis, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}

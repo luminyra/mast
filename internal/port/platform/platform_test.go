@@ -26,8 +26,6 @@ func message(t *testing.T, body any) dove.Message {
 	return dove.Message{ID: "m1", Payload: b, Time: at.Add(time.Hour)}
 }
 
-func amount(v float64) *float64 { return &v }
-
 func TestDecode(t *testing.T) {
 	user := ward.User{UserID: "u1", Email: "ada@example.com", Phone: "+15550100", Username: "ada", DisplayName: "Ada", EmailVerified: true}
 	payment := till.Payment{ID: "pay_1", CustomerID: "u1", Purpose: "order", Amount: 4999, Currency: "usd", Status: "succeeded", Description: "for ada@example.com"}
@@ -55,13 +53,13 @@ func TestDecode(t *testing.T) {
 			Properties: map[string]any{"kind": "agent", "owner_user_id": "u1", "disabled": true},
 		}},
 		"payment": {"till", till.Message[till.PaymentData]{ID: "m1", Type: till.PaymentSucceeded, App: "shop", Time: at, Data: till.PaymentData{Payment: payment}}, evdomain.Event{
-			Name: "till.payment.succeeded", SubjectID: "u1", Value: amount(4999),
+			Name: "till.payment.succeeded", SubjectID: "u1", Value: new(4999.0),
 			Properties: map[string]any{"payment_id": "pay_1", "purpose": "order", "currency": "usd", "status": "succeeded"},
 		}},
 		"refund": {"till", till.Message[till.RefundData]{Type: till.RefundSucceeded, App: "shop", Time: at, Data: till.RefundData{
 			Refund: till.Refund{ID: "re_1", Amount: 100, Currency: "usd", Status: "succeeded"}, Payment: payment,
 		}}, evdomain.Event{
-			Name: "till.refund.succeeded", SubjectID: "u1", Value: amount(100),
+			Name: "till.refund.succeeded", SubjectID: "u1", Value: new(100.0),
 			Properties: map[string]any{"refund_id": "re_1", "payment_id": "pay_1", "currency": "usd", "status": "succeeded"},
 		}},
 		"subscription": {"till", till.Message[till.SubscriptionData]{Type: till.SubscriptionCreated, App: "shop", Time: at, Data: till.SubscriptionData{Subscription: sub}}, evdomain.Event{
@@ -71,7 +69,7 @@ func TestDecode(t *testing.T) {
 		"unpaid invoice": {"till", till.Message[till.InvoiceData]{Type: till.InvoicePaymentFailed, App: "shop", Time: at, Data: till.InvoiceData{
 			Invoice: till.Invoice{ID: "in_1", AmountDue: 900, Currency: "usd", Status: "open", AttemptCount: 2}, Subscription: sub,
 		}}, evdomain.Event{
-			Name: "till.invoice.payment_failed", SubjectID: "u1", Value: amount(900),
+			Name: "till.invoice.payment_failed", SubjectID: "u1", Value: new(900.0),
 			Properties: map[string]any{"invoice_id": "in_1", "subscription_id": "sub_1", "plan_id": "pro", "currency": "usd", "status": "open", "attempt_count": 2},
 		}},
 		"chat message": {"lark", lark.Message[lark.MessageData]{Type: lark.MessageCreated, Timestamp: at, Data: lark.MessageData{

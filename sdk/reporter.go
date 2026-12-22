@@ -179,7 +179,12 @@ func (r *Reporter) enqueue(ev TrackEvent) bool {
 		OccurredAt:  timestamppb.New(ev.OccurredAt),
 	}
 	if len(ev.Properties) > 0 {
-		b, _ := json.Marshal(ev.Properties)
+		b, err := json.Marshal(ev.Properties)
+		if err != nil {
+			r.cfg.Logger.Error("mast event has properties that are not JSON; it is dropped", slog.String("name", ev.Name), slog.Any("error", err))
+			r.dropped.Add(1)
+			return false
+		}
 		in.PropertiesJson = string(b)
 	}
 	if ev.Value != nil {
