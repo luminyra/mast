@@ -1,0 +1,14 @@
+import { cn } from "cn";
+
+import { initials, tintOf } from "@/lib/avatar";
+
+const sizes = { xs: "size-5 rounded-md text-[0.6rem]", sm: "size-7 rounded-lg text-xs", md: "size-10 rounded-xl text-sm" } as const;
+
+// AppMark stands for an app: its letters on a tint of its own.
+export function AppMark({ app, size = "md", className }: { app: string; size?: keyof typeof sizes; className?: string }) {
+  return (
+    <span className={cn("grid shrink-0 place-items-center font-semibold", sizes[size], tintOf(app), className)} aria-hidden="true">
+      {initials(app)}
+    </span>
+  );
+}

@@ -1,5 +1,4 @@
 #!/bin/sh
+# Writes config.json from MAST_SERVER before nginx starts.
 set -eu
-cat > /usr/share/nginx/html/config.json <<EOF
-{"server":"${MAST_SERVER:-}"}
-EOF
+printf '{"server":"%s"}\n' "${MAST_SERVER:-}" > /usr/share/nginx/html/config.json

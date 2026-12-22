@@ -1,10 +1,29 @@
-import { defineConfig } from 'vite'
-import react from '@vitejs/plugin-react'
-import tailwindcss from '@tailwindcss/vite'
+import path from "node:path";
+
+import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
+import { defineConfig } from "vite";
+
+// The console is a static site in dist/, deployed apart from the
+// service. `pnpm dev` proxies the API to the mast at MAST_SERVER,
+// so the console calls its own origin as it does behind a reverse proxy;
+// a public/config.json naming a server calls that server instead.
+const server = process.env.MAST_SERVER ?? "http://127.0.0.1:8080";
 
 export default defineConfig({
+  base: "./",
   plugins: [react(), tailwindcss()],
-  server: {
-    port: 5173,
+  resolve: {
+    alias: { "@": path.resolve(import.meta.dirname, "src") },
   },
-})
+  build: {
+    outDir: "dist",
+    emptyOutDir: true,
+    assetsDir: "assets",
+  },
+  server: {
+    proxy: {
+      "/v1": server,
+    },
+  },
+});

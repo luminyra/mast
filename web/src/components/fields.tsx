@@ -1,0 +1,72 @@
+import type { ReactNode } from "react";
+import type { Control, FieldPath, FieldValues } from "react-hook-form";
+import { cn } from "cn";
+
+import { FormField } from "@/components/form-field";
+import { SelectDropdown, type Option } from "@/components/select-dropdown";
+import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+
+// The fields of the forms, each a FormField over one value of
+// a react-hook-form form.
+
+interface Common<T extends FieldValues> {
+  control: Control<T>;
+  name: FieldPath<T>;
+  label?: ReactNode;
+  description?: ReactNode;
+  className?: string;
+}
+
+// TextField is a line of text; mono for what is written as in the document:
+// names, paths, durations and addresses.
+export function TextField<T extends FieldValues>({ control, name, label, description, className, placeholder, mono, disabled, type, list }: Common<T> & { placeholder?: string; mono?: boolean; disabled?: boolean; type?: string; list?: string }) {
+  return (
+    <FormField control={control} name={name} label={label} description={description} className={className}>
+      {(field) => <Input {...field} value={field.value ?? ""} type={type} list={list} disabled={disabled || field.disabled} placeholder={placeholder} spellCheck={false} autoComplete="off" className={cn(mono && "font-mono text-[13px]")} />}
+    </FormField>
+  );
+}
+
+export function SwitchField<T extends FieldValues>({ control, name, label, description, className }: Common<T>) {
+  return (
+    <FormField control={control} name={name} className={className}>
+      {({ value, onChange, id, disabled }) => (
+        <Field orientation="horizontal">
+          <Switch id={id} checked={!!value} onCheckedChange={onChange} disabled={disabled} />
+          <FieldContent>
+            <FieldLabel htmlFor={id}>{label}</FieldLabel>
+            {description && <FieldDescription>{description}</FieldDescription>}
+          </FieldContent>
+        </Field>
+      )}
+    </FormField>
+  );
+}
+
+export function SelectField<T extends FieldValues>({ control, name, label, description, className, items, placeholder }: Common<T> & { items: Option[]; placeholder?: string }) {
+  return (
+    <FormField control={control} name={name} label={label} description={description} className={className}>
+      {(field) => <SelectDropdown id={field.id} items={items} value={field.value ?? ""} onChange={field.onChange} placeholder={placeholder} disabled={field.disabled} aria-invalid={field["aria-invalid"]} />}
+    </FormField>
+  );
+}
+
+// ChoiceField picks one of a few options laid side by side.
+export function ChoiceField<T extends FieldValues>({ control, name, label, description, className, items }: Common<T> & { items: Option[] }) {
+  return (
+    <FormField control={control} name={name} label={label} description={description} className={className}>
+      {(field) => (
+        <ToggleGroup variant="outline" spacing={0} aria-label={typeof label === "string" ? label : undefined} value={[field.value]} disabled={field.disabled} onValueChange={(v) => v[0] && field.onChange(v[0])} className="w-fit! flex-wrap">
+          {items.map((o) => (
+            <ToggleGroupItem key={o.value} value={o.value} className="h-10 px-3.5 data-pressed:bg-brand-wash data-pressed:text-brand-ink">
+              {o.label}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+      )}
+    </FormField>
+  );
+}

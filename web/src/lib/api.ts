@@ -1,267 +1,309 @@
-export interface ConnectionConfig {
-  server: string
-  token: string
-  appId: string
-  env: string
+import i18next from "i18next";
+
+import { serverURL } from "./server";
+
+// The console is deployed apart from mast. config.json, beside
+// index.html, names the mast it talks to; without it, or
+// without a server in it, the console calls its own origin, as when one
+// reverse proxy serves both. A server with a path, such as
+// https://example.com/mast/, prefixes the API's paths.
+let root = new URL("/", window.location.href);
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly code?: string,
+  ) {
+    super(message);
+  }
+}
+
+export interface ConsoleConfig {
+  server: string;
+}
+
+// The bearer token of every request comes from the session, which may
+// refresh it first; it is set once someone has signed in.
+let bearer: () => Promise<string> = async () => "";
+// onRejected hears of a 401, when a token stops working.
+let rejected: () => void = () => {};
+
+export function setBearer(get: () => Promise<string>, onRejected: () => void = () => {}) {
+  bearer = get;
+  rejected = onRejected;
+}
+
+// config reads config.json and points the API at its server.
+export async function config(): Promise<ConsoleConfig> {
+  const res = await fetch(new URL("config.json", document.baseURI), { cache: "no-store" });
+  // No config.json means the console's own origin. A host that answers
+  // every path with index.html, as single-page hosts and the dev server
+  // do, says so with an HTML page rather than a 404.
+  const json = res.headers.get("content-type")?.includes("json") ?? false;
+  if (res.status === 404 || (res.ok && !json)) return { server: root.href };
+  if (!res.ok) throw new ApiError(res.status, res.statusText);
+  const cfg: Partial<ConsoleConfig> = await res.json();
+  if (cfg.server) root = serverURL(cfg.server, window.location.href);
+  return { server: root.href };
+}
+
+type Query = Record<string, string | number | boolean | undefined>;
+
+function url(path: string, query?: Query): URL {
+  const u = new URL(path.replace(/^\//, ""), root);
+  for (const [k, v] of Object.entries(query ?? {})) {
+    if (v !== undefined && v !== "") u.searchParams.set(k, String(v));
+  }
+  return u;
+}
+
+interface Options {
+  query?: Query;
+  body?: unknown;
+  token?: string;
+}
+
+export async function request<T>(method: string, path: string, opts: Options = {}): Promise<T> {
+  // A ward session that cannot be refreshed is over, as on a 401.
+  const token =
+    opts.token ??
+    (await bearer().catch((e: unknown) => {
+      rejected();
+      throw e;
+    }));
+  const headers: Record<string, string> = { "Accept-Language": i18next.resolvedLanguage === "zh" ? "zh-CN" : "en" };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (opts.body !== undefined) headers["Content-Type"] = "application/json";
+  const res = await fetch(url(path, opts.query), {
+    method,
+    headers,
+    credentials: "omit",
+    body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+  });
+  if (res.status === 204) return undefined as T;
+  const text = await res.text();
+  if (!res.ok) {
+    if (res.status === 401 && opts.token === undefined) rejected();
+    throw failure(res.status, text, res.statusText);
+  }
+  return (text ? JSON.parse(text) : undefined) as T;
+}
+
+// mast answers errors as problem details: {title, status, detail, code}.
+export function failure(status: number, text: string, fallback: string): ApiError {
+  try {
+    const v = JSON.parse(text);
+    return new ApiError(status, String(v?.detail || v?.title || v?.message || fallback), typeof v?.code === "string" ? v.code : undefined);
+  } catch {
+    return new ApiError(status, text.trim() || fallback || String(status));
+  }
+}
+
+export const api = {
+  get: <T>(path: string, query?: Query) => request<T>("GET", path, { query }),
+  post: <T>(path: string, body: unknown = {}) => request<T>("POST", path, { body }),
+  put: <T>(path: string, body: unknown) => request<T>("PUT", path, { body }),
+  del: <T>(path: string) => request<T>("DELETE", path),
+};
+
+export const enc = encodeURIComponent;
+
+// Scope is the app and environment a page is about.
+export interface Scope {
+  app: string;
+  env: string;
+}
+
+export const appPath = (app: string, rest = "") => `/v1/apps/${enc(app)}${rest}`;
+export const envPath = ({ app, env }: Scope, rest = "") => `/v1/apps/${enc(app)}/envs/${enc(env)}${rest}`;
+
+// --- shapes of mast's API, as api/proto defines them. 64-bit numbers are
+// strings, as protobuf's JSON writes them. ---
+
+export type Role = "viewer" | "editor" | "publisher";
+export const roles: Role[] = ["viewer", "editor", "publisher"];
+
+export interface Me {
+  subject: string;
+  name: string;
+  role: Role;
+  via: "ward" | "key";
+  apps: string[];
+}
+
+export interface LoginInfo {
+  ward: { issuer: string; clientId: string } | null;
+}
+
+export interface Settings {
+  envs: string[];
+  stream: { enabled: boolean; name: string; subjectPrefix: string };
+  webhook?: { host: string; events: string[] | null; usable: boolean };
+  platforms: { name: string; stream: string; subjectPrefix: string; env: string }[] | null;
+  archive: { enabled: boolean; kind: "dir" | "bucket"; location: string; every: string; hotMaxAge: string };
+  rollup: { every: string; lookback: string };
+  limits: { ingestPerWindow: number; window: string };
 }
 
 export interface Draft {
-  appId: string
-  env: string
-  documentJson: string
-  baseVersion: number | string
-  updatedBy: string
-  updatedAt?: string
+  documentJson: string;
+  baseVersion: string;
+  updatedBy: string;
+  updatedAt: string | null;
 }
 
 export interface Release {
-  appId: string
-  env: string
-  version: number | string
-  documentJson: string
-  sha256: string
-  comment: string
-  publishedBy: string
-  publishedAt?: string
+  version: string;
+  documentJson: string;
+  sha256: string;
+  comment: string;
+  publishedBy: string;
+  publishedAt: string | null;
 }
 
-export interface FlagChange {
-  key: string
-  kind: string
-  oldJson?: string
-  newJson?: string
+export interface Caller {
+  subject?: string;
+  app?: string;
+  org?: string;
+  roles?: string[];
+  orgRoles?: string[];
+  authMethod?: string;
+  platform?: string;
+  clientVersion?: string;
+  attrs?: Record<string, string>;
 }
 
-export interface EvalResult {
-  key: string
-  valueJson: string
-  variant: string
-  reason: string
-  rule: string
-  bucket: number
-  releaseVersion: number | string
+export interface Evaluation {
+  key: string;
+  valueJson: string;
+  variant: string;
+  reason: string;
+  rule: string;
+  bucket: number;
+  releaseVersion: string;
 }
 
-export interface InstanceStatus {
-  instanceId: string
-  service: string
-  appliedVersion: number | string
-  rejectedVersion: number | string
-  rejectReason: string
-  sdkVersion: string
-  lastSeenAt?: string
+export interface Snapshot {
+  releaseVersion: string;
+  etag: string;
+  flags: Record<string, { valueJson: string; variant: string }>;
 }
 
-export interface EventSchema {
-  appId: string
-  name: string
-  description: string
-  strict: boolean
-  fields?: Array<{ name: string; type: string; required?: boolean; enumValues?: string[] }>
-  updatedAt?: string
-}
-
-export interface StoredEvent {
-  eventId: string
-  name: string
-  env: string
-  subjectId: string
-  anonymousId: string
-  source: string
-  value?: number
-  hasValue?: boolean
-  propertiesJson: string
-  occurredAt?: string
-}
-
-export interface IngestErrorRecord {
-  id: string
-  eventId: string
-  eventName: string
-  reason: string
-  payloadJson: string
-  occurredAt?: string
-}
-
-export interface Experiment {
-  id: string
-  name: string
-  hypothesis: string
-  flagKey: string
-  controlVariant: string
-  state: string
-  winningVariant?: string
-  conclusion?: string
-  startedAt?: string
-  endedAt?: string
-}
-
-export interface VariantMetricStats {
-  variant: string
-  exposures: number | string
-  conversions: number | string
-  mean: number
-  lift: number
-  relativeLift: number
-  ciLow: number
-  ciHigh: number
-  pValue: number
-  significant: boolean
-}
-
-export interface ExperimentResults {
-  experimentId: string
-  srm?: { chiSquare: number; pValue: number; mismatch: boolean; totalExposures: number | string }
-  primary?: { metric?: { name: string; eventName: string; kind: string }; variants?: VariantMetricStats[] }
-  guardrails?: Array<{ metric?: { name: string; eventName: string; kind: string }; variants?: VariantMetricStats[] }>
-  computedAt?: string
+export interface Instance {
+  instanceId: string;
+  service: string;
+  appliedVersion: string;
+  rejectedVersion: string;
+  rejectReason: string;
+  sdkVersion: string;
+  lastSeenAt: string | null;
 }
 
 export interface AuditEntry {
-  id: string
-  actorKind: string
-  actorId: string
-  action: string
-  resourceType: string
-  resourceId: string
-  outcome: string
-  reason: string
-  attrsJson: string
-  occurredAt?: string
+  id: string;
+  actorKind: string;
+  actorId: string;
+  action: string;
+  resourceType: string;
+  resourceId: string;
+  outcome: string;
+  reason: string;
+  attrsJson: string;
+  occurredAt: string;
 }
 
-export class MastClient {
-  constructor(private cfg: ConnectionConfig) {}
+export type ExperimentState = "EXPERIMENT_STATE_DRAFT" | "EXPERIMENT_STATE_RUNNING" | "EXPERIMENT_STATE_PAUSED" | "EXPERIMENT_STATE_CONCLUDED";
+export type MetricKind = "METRIC_KIND_CONVERSION" | "METRIC_KIND_MEAN";
 
-  private async request<T>(path: string, init?: RequestInit): Promise<T> {
-    const base = this.cfg.server.replace(/\/$/, '')
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-    }
-    if (this.cfg.token) {
-      headers['Authorization'] = `Bearer ${this.cfg.token}`
-    }
-    const resp = await fetch(`${base}${path}`, { ...init, headers: { ...headers, ...(init?.headers as Record<string, string>) } })
-    if (!resp.ok) {
-      const text = await resp.text()
-      throw new Error(`${resp.status}: ${text || resp.statusText}`)
-    }
-    if (resp.status === 204) return {} as T
-    return (await resp.json()) as T
-  }
+export interface Metric {
+  name: string;
+  eventName: string;
+  kind: MetricKind;
+  guardrail: boolean;
+  windowSeconds: string;
+}
 
-  private appEnv() {
-    return `/v1/apps/${encodeURIComponent(this.cfg.appId)}/envs/${encodeURIComponent(this.cfg.env)}`
-  }
+export interface Experiment {
+  id: string;
+  name: string;
+  hypothesis: string;
+  flagKey: string;
+  controlVariant: string;
+  expectedWeights: { variant: string; weight: number }[];
+  primaryMetric: Metric | null;
+  guardrailMetrics: Metric[];
+  state: ExperimentState;
+  winningVariant: string;
+  conclusion: string;
+  startedAt: string | null;
+  endedAt: string | null;
+  createdAt: string;
+}
 
-  private app() {
-    return `/v1/apps/${encodeURIComponent(this.cfg.appId)}`
-  }
+export interface VariantStats {
+  variant: string;
+  exposures: string;
+  conversions: string;
+  mean: number;
+  variance: number;
+  lift: number;
+  relativeLift: number;
+  ciLow: number;
+  ciHigh: number;
+  pValue: number;
+  significant: boolean;
+}
 
-  getDraft() {
-    return this.request<Draft>(`${this.appEnv()}/draft`)
-  }
+export interface MetricResult {
+  metric: Metric;
+  variants: VariantStats[];
+}
 
-  putDraft(documentJson: string, expectedBaseVersion = 0) {
-    return this.request<Draft>(`${this.appEnv()}/draft`, {
-      method: 'PUT',
-      body: JSON.stringify({ documentJson, expectedBaseVersion }),
-    })
-  }
+export interface Results {
+  srm: { chiSquare: number; pValue: number; mismatch: boolean; totalExposures: string } | null;
+  primary: MetricResult | null;
+  guardrails: MetricResult[];
+  computedAt: string;
+}
 
-  diffDraft() {
-    return this.request<{ baseVersion: number | string; changes?: FlagChange[] }>(`${this.appEnv()}/draft:diff`)
-  }
+export type FieldType = "SCHEMA_FIELD_TYPE_STRING" | "SCHEMA_FIELD_TYPE_NUMBER" | "SCHEMA_FIELD_TYPE_BOOL";
 
-  publishRelease(comment: string, documentJson?: string) {
-    return this.request<Release>(`${this.appEnv()}/releases`, {
-      method: 'POST',
-      body: JSON.stringify({ comment, documentJson }),
-    })
-  }
+export interface Schema {
+  name: string;
+  description: string;
+  strict: boolean;
+  fields: { name: string; type: FieldType; required: boolean; enumValues: string[] }[];
+  updatedAt: string;
+}
 
-  rollbackRelease(targetVersion: number, comment: string) {
-    return this.request<Release>(`${this.appEnv()}/releases:rollback`, {
-      method: 'POST',
-      body: JSON.stringify({ targetVersion, comment }),
-    })
-  }
+export interface StoredEvent {
+  eventId: string;
+  env: string;
+  name: string;
+  subjectId: string;
+  anonymousId: string;
+  orgId: string;
+  source: string;
+  value: number;
+  hasValue: boolean;
+  propertiesJson: string;
+  occurredAt: string;
+  receivedAt: string;
+}
 
-  killFlag(flagKey: string, killed: boolean, comment: string) {
-    return this.request<Release>(`${this.appEnv()}/flags/${encodeURIComponent(flagKey)}:kill`, {
-      method: 'POST',
-      body: JSON.stringify({ killed, comment }),
-    })
-  }
+export interface IngestError {
+  id: string;
+  eventId: string;
+  eventName: string;
+  reason: string;
+  payloadJson: string;
+  occurredAt: string;
+}
 
-  listReleases() {
-    return this.request<{ releases?: Release[] }>(`${this.appEnv()}/releases?limit=20`)
-  }
-
-  evaluate(flagKey: string, subject: string, roles: string[], useDraft: boolean) {
-    return this.request<EvalResult>(`${this.appEnv()}:evaluate`, {
-      method: 'POST',
-      body: JSON.stringify({
-        flagKey,
-        useDraft,
-        caller: { subject, roles },
-      }),
-    })
-  }
-
-  listInstances() {
-    return this.request<{ instances?: InstanceStatus[] }>(`${this.appEnv()}/instances`)
-  }
-
-  listSchemas() {
-    return this.request<{ schemas?: EventSchema[] }>(`${this.app()}/schemas`)
-  }
-
-  registerSchema(name: string, description: string, strict: boolean, fields: EventSchema['fields']) {
-    return this.request<EventSchema>(`${this.app()}/schemas/${encodeURIComponent(name)}`, {
-      method: 'PUT',
-      body: JSON.stringify({ description, strict, fields }),
-    })
-  }
-
-  listRecentEvents() {
-    return this.request<{ events?: StoredEvent[] }>(`${this.app()}/events?limit=50`)
-  }
-
-  listIngestErrors() {
-    return this.request<{ errors?: IngestErrorRecord[] }>(`${this.app()}/events:errors?limit=50`)
-  }
-
-  listExperiments() {
-    return this.request<{ experiments?: Experiment[] }>(`${this.appEnv()}/experiments`)
-  }
-
-  startExperiment(id: string) {
-    return this.request<Experiment>(`${this.appEnv()}/experiments/${encodeURIComponent(id)}:start`, {
-      method: 'POST',
-      body: JSON.stringify({}),
-    })
-  }
-
-  pauseExperiment(id: string) {
-    return this.request<Experiment>(`${this.appEnv()}/experiments/${encodeURIComponent(id)}:pause`, {
-      method: 'POST',
-      body: JSON.stringify({}),
-    })
-  }
-
-  concludeExperiment(id: string, winningVariant: string, conclusion: string) {
-    return this.request<Experiment>(`${this.appEnv()}/experiments/${encodeURIComponent(id)}:conclude`, {
-      method: 'POST',
-      body: JSON.stringify({ winningVariant, conclusion }),
-    })
-  }
-
-  getExperimentResults(id: string) {
-    return this.request<ExperimentResults>(`${this.appEnv()}/experiments/${encodeURIComponent(id)}/results`)
-  }
-
-  listAudit() {
-    return this.request<{ entries?: AuditEntry[] }>(`${this.app()}/audit?pageSize=50`)
-  }
+export interface MetricPoint {
+  bucket: string;
+  count: string;
+  uniqueSubjects: string;
+  valueSum: number;
 }

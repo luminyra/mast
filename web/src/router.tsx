@@ -1,0 +1,99 @@
+import type { QueryClient } from "@tanstack/react-query";
+import { createHashHistory, createRootRouteWithContext, createRoute, createRouter, lazyRouteComponent, redirect } from "@tanstack/react-router";
+import { z } from "zod";
+
+import { AuthenticatedLayout } from "@/components/layout/authenticated-layout";
+import type { Session } from "@/context/session";
+import { NoApps } from "@/features/errors/no-apps";
+import { NotFound } from "@/features/errors/not-found";
+import { lastScope } from "@/lib/scope";
+
+interface RouterContext {
+  session: Session;
+  queryClient: QueryClient;
+}
+
+// Routes live in the URL's hash, so any static host serves one file for
+// every page, and ward's redirect back to the console's address keeps its
+// query to itself. Every page is about one app and environment, which its
+// address names. Each page is its own chunk, loaded when first opened.
+
+const rootRoute = createRootRouteWithContext<RouterContext>()({ notFoundComponent: NotFound });
+
+const homeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/",
+  beforeLoad: ({ context }) => {
+    const scope = lastScope(context.session.me.apps);
+    if (scope) throw redirect({ to: "/$app/$env", params: scope, replace: true });
+  },
+  component: NoApps,
+});
+
+const scopeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/$app/$env",
+  beforeLoad: ({ context, params }) => {
+    if (!context.session.me.apps.includes(params.app)) throw redirect({ to: "/", replace: true });
+  },
+  component: AuthenticatedLayout,
+  notFoundComponent: NotFound,
+});
+
+const page = <T extends string>(path: T, component: Parameters<typeof createRoute>[0]["component"]) => createRoute({ getParentRoute: () => scopeRoute, path, component });
+
+const eventsRoute = createRoute({
+  getParentRoute: () => scopeRoute,
+  path: "/events",
+  validateSearch: z.object({ name: z.string().optional().catch(undefined), subject: z.string().optional().catch(undefined) }),
+  component: lazyRouteComponent(() => import("@/features/events"), "Events"),
+});
+
+const evaluateRoute = createRoute({
+  getParentRoute: () => scopeRoute,
+  path: "/evaluate",
+  validateSearch: z.object({ flag: z.string().optional().catch(undefined) }),
+  component: lazyRouteComponent(() => import("@/features/evaluate"), "Evaluate"),
+});
+
+const experimentsRoute = createRoute({
+  getParentRoute: () => scopeRoute,
+  path: "/experiments",
+  validateSearch: z.object({ flag: z.string().optional().catch(undefined) }),
+  component: lazyRouteComponent(() => import("@/features/experiments"), "Experiments"),
+});
+
+const routeTree = rootRoute.addChildren([
+  homeRoute,
+  scopeRoute.addChildren([
+    page("/", lazyRouteComponent(() => import("@/features/overview"), "Overview")),
+    page("/flags", lazyRouteComponent(() => import("@/features/flags"), "Flags")),
+    page("/flags/$key", lazyRouteComponent(() => import("@/features/flags/flag-page"), "FlagPage")),
+    page("/draft", lazyRouteComponent(() => import("@/features/draft"), "DraftPage")),
+    page("/releases", lazyRouteComponent(() => import("@/features/releases"), "Releases")),
+    page("/releases/$version", lazyRouteComponent(() => import("@/features/releases/release-detail"), "ReleaseDetail")),
+    evaluateRoute,
+    experimentsRoute,
+    page("/experiments/$id", lazyRouteComponent(() => import("@/features/experiments/experiment-page"), "ExperimentPage")),
+    eventsRoute,
+    page("/schemas", lazyRouteComponent(() => import("@/features/schemas"), "Schemas")),
+    page("/rejected", lazyRouteComponent(() => import("@/features/rejected"), "Rejected")),
+    page("/instances", lazyRouteComponent(() => import("@/features/instances"), "Instances")),
+    page("/audit", lazyRouteComponent(() => import("@/features/audit"), "Audit")),
+    page("/settings", lazyRouteComponent(() => import("@/features/settings"), "SettingsPage")),
+  ]),
+]);
+
+export const router = createRouter({
+  routeTree,
+  history: createHashHistory(),
+  context: { session: undefined!, queryClient: undefined! },
+  defaultPreload: "intent",
+  scrollRestoration: true,
+});
+
+declare module "@tanstack/react-router" {
+  interface Register {
+    router: typeof router;
+  }
+}
