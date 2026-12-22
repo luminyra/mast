@@ -47,7 +47,7 @@ test: ## Run unit tests with the race detector across all modules
 
 check: fmt-check tidy vet fix caskvet test integration ## Run repository checks
 
-integration: ## Run unit and integration tests against a disposable PostgreSQL and NATS
+integration: ## Run unit and integration tests against a disposable PostgreSQL, NATS and SeaweedFS
 	./deploy/integration.sh "$(GO)"
 
 dev: ## Run mast and dependencies with Docker Compose

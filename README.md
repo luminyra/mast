@@ -57,7 +57,7 @@ syncer := mast.NewSyncer(client, flags, mast.SyncConfig{
 ```sh
 make generate   # regenerate api/gen/go from api/proto/mast
 make check      # fmt-check, tidy, vet, fix, caskvet, race tests across root/event/sdk, integration
-make integration  # every test, against a disposable PostgreSQL and NATS in Docker
+make integration  # every test, against a disposable PostgreSQL, NATS and SeaweedFS in Docker
 make build      # build bin/mast
 make web        # build web/dist
 make web-check  # lint, type check, test and build the console
