@@ -17,6 +17,7 @@ import (
 
 	mastv1 "github.com/luminyra/mast/api/gen/go/mast/v1"
 	mast "github.com/luminyra/mast/sdk"
+	"github.com/luminyra/trans/rpc"
 	"github.com/luminyra/vane"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -254,25 +255,25 @@ func TestDialUsesTLS(t *testing.T) {
 	defer gs.Stop()
 
 	intercepted := false
-	client, err := mast.Dial(mast.ClientConfig{
-		Address: lis.Addr().String(), Key: "mk_test",
+	client, err := mast.Connect(mast.ClientConfig{Address: lis.Addr().String(), Key: "mk_test"}, rpc.ClientOptions{
 		TLS: https.Client().Transport.(*http.Transport).TLSClientConfig,
-		DialOpts: []grpc.DialOption{grpc.WithUnaryInterceptor(func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+		UnaryInterceptors: []grpc.UnaryClientInterceptor{func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
 			intercepted = true
 			return invoker(ctx, method, req, reply, cc, opts...)
-		})},
+		}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = client.Close() }()
-	if _, err := client.Events.IngestEvents(t.Context(), &mastv1.IngestEventsRequest{}); err != nil {
+	// A user's token in the context does not go along: mast refuses two.
+	if _, err := client.Events.IngestEvents(rpc.WithBearer(t.Context(), "user"), &mastv1.IngestEventsRequest{}); err != nil {
 		t.Fatal(err)
 	}
 	if !intercepted || !slices.Equal(key, []string{"Bearer mk_test"}) {
 		t.Errorf("intercepted %v, key %q", intercepted, key)
 	}
-	plain, err := mast.Dial(mast.ClientConfig{Address: lis.Addr().String()})
+	plain, err := mast.Dial(mast.ClientConfig{Address: lis.Addr().String(), Key: "mk_test"})
 	if err != nil {
 		t.Fatal(err)
 	}

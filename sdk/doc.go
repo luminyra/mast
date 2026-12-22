@@ -12,4 +12,7 @@
 //	syncer := mast.NewSyncer(client, flags, mast.SyncConfig{
 //	    AppID: "demo", Env: "prod", Service: "checkout", CachePath: "/var/cache/mast/flags.json",
 //	})
+//
+// Webhook receives mast's own events, such as a published release, at the
+// app's webhook URL.
 package mast

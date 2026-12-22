@@ -18,7 +18,7 @@ mast is the feature flag, A/B experimentation, and event hub service of the Lumi
 | `github.com/luminyra/mast` | The service (`cmd/mast`) |
 | `github.com/luminyra/mast/api` | Protobuf definitions and generated Go/gRPC/trans bindings |
 | [`github.com/luminyra/mast/event`](event) | The events mast sends, for services that decode them without the SDK or gRPC |
-| `github.com/luminyra/mast/sdk` | Go SDK: `Client`, `Syncer` (for `*vane.Flags`), `Reporter` (`Observe` + `Track`), `VerifyAndDispatch` |
+| `github.com/luminyra/mast/sdk` | Go SDK: `Client`, `Syncer` (for `*vane.Flags`), `Reporter` (`Observe` + `Track`), `Webhook` |
 | [`web/`](web/README.md) | Static web console: flags, drafts, releases, experiments and events, signed in through ward |
 
 ## Quick start

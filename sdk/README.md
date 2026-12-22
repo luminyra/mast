@@ -2,7 +2,17 @@
 
 Go client SDK for [mast](https://github.com/luminyra/mast):
 
-- `Client`: gRPC client for `FlagService`, `EventService`, and `ExperimentService`. It uses TLS, with the system's certificate authorities or `ClientConfig.TLS`; `Insecure` turns that off inside a private network.
+- `Client`: gRPC client for `FlagService`, `EventService`, and `ExperimentService`, from `Dial`, or from `Connect` with the options of [trans/rpc](https://github.com/luminyra/trans), such as a discoverer, a TLS configuration or the interceptors of tracing. It uses TLS, with the system's certificate authorities by default; `Insecure` turns that off inside a private network. The app's key goes with every call, in place of an authorization that its context carries.
 - `Syncer`: keeps a local `*vane.Flags` synchronized via long-poll, with local cache file fallback. It reports the version it runs with each poll, 25 seconds apart by default; mast stops listing an instance that has not reported for two minutes.
 - `Reporter`: non-blocking batched event reporter (`Track`, `Alias`, and `Observe` for `vane.Options.Observe`). An event gets its ID when it is tracked and stays in memory until mast has it, so one sent twice counts once. At most `MaxBuffer` events and 32 MiB wait; what finds no room is dropped, logged and counted by `Dropped`. `Observe` reports a user's variant of a flag once every `ExposureInterval`, an hour by default: an experiment counts users from the first exposure after it starts, so those just reported join it up to that much later.
-- `VerifyAndDispatch`: Standard Webhooks verification and decoding for mast events.
+- `Webhook`: its `Handler` is the `http.Handler` of the app's webhook URL. It verifies the Standard Webhooks signature, decodes the event and gives it to the function of its type; an error has mast send the event again.
+
+```go
+hook, err := mast.Webhook{
+	Secrets: []string{os.Getenv("MAST_WEBHOOK_SECRET")},
+	FlagKilled: func(ctx context.Context, m event.Message[event.FlagKilledData]) error {
+		return alert(ctx, m.ID, m.Data.FlagKey)
+	},
+}.Handler()
+mux.Handle("POST /webhooks/mast", hook)
+```

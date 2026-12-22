@@ -11,6 +11,7 @@ import (
 	"time"
 
 	mastv1 "github.com/luminyra/mast/api/gen/go/mast/v1"
+	"github.com/luminyra/resil"
 	"github.com/luminyra/vane"
 )
 
@@ -142,10 +143,7 @@ func (s *Syncer) Run(ctx context.Context) error {
 			s.report(ctx, s.version.Load(), 0, "")
 		case err != nil && ctx.Err() == nil:
 			log.WarnContext(ctx, "mast flag sync failed; retrying", slog.Any("error", err))
-			select {
-			case <-ctx.Done():
-			case <-time.After(s.cfg.RetryDelay):
-			}
+			resil.Sleep(ctx, s.cfg.RetryDelay)
 		}
 	}
 	return nil
