@@ -166,6 +166,20 @@ export function rebase(base: Doc, draft: Doc, active: Doc): { doc: Doc; conflict
   return { doc: tidyDoc({ flags }), conflicts: conflicts.sort() };
 }
 
+// killedFlags are the flags of doc whose kill switch is on.
+export const killedFlags = (doc: Doc): string[] =>
+  Object.keys(doc.flags)
+    .filter((k) => doc.flags[k].killed)
+    .sort();
+
+// keepKilled is doc with every flag killed that is so live, as mast saves
+// and publishes it: a kill switch is taken back by restoring the flag alone.
+export function keepKilled(live: Doc, doc: Doc): Doc {
+  const flags = { ...doc.flags };
+  for (const k of killedFlags(live)) if (has(doc, k)) flags[k] = { ...flags[k], killed: true };
+  return { flags };
+}
+
 // A key is 1 to 128 ASCII letters, digits, '-', '_', '.' and ':'.
 export const validKey = (key: string) => /^[A-Za-z0-9\-_.:]{1,128}$/.test(key);
 

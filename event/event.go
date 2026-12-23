@@ -71,6 +71,9 @@ type ReleasePublishedData struct {
 	SHA256      string `json:"sha256"`
 	Comment     string `json:"comment,omitempty"`
 	PublishedBy string `json:"publishedBy,omitempty"`
+	// KilledFlags are the flags whose kill switch is on in the release,
+	// sorted. A rollback or a new document leaves on those that were.
+	KilledFlags []string `json:"killedFlags,omitempty"`
 }
 
 // FlagKilledData describes an emergency kill-switch toggle.

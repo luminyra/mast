@@ -210,7 +210,7 @@
     "killTitle": "Kill {{key}}?",
     "restoreTitle": "Restore {{key}}?",
     "killHint": "This publishes a release to {{env}} at once. Every app falls back to the default in its own code until the flag is restored. The draft is left alone.",
-    "restoreHint": "This publishes a release to {{env}} at once, and the flag serves its variants by its rules again. The draft is left alone.",
+    "restoreHint": "This publishes a release to {{env}} at once, and the flag serves again, by the rules it has in the live release. The draft is left alone.",
     "killPlaceholder": "Checkout errors are spiking",
     "restorePlaceholder": "Fixed in 2.4.1",
     "killedDone": "The flag is killed",
@@ -317,7 +317,7 @@
     "savedTo": "Saved to the draft",
     "changes": "Changes",
     "document": "Document",
-    "documentHint": "Every flag of the environment, as vane reads it.",
+    "documentHint": "Every flag of the environment, as vane reads it. A killed flag stays killed whatever this says: restore it on its own page.",
     "empty": "The draft matches what is live. Change a flag and it shows up here.",
     "discard": "Discard draft",
     "discardConfirm": "Every unpublished change of this environment is lost, whoever made it.",
@@ -330,7 +330,6 @@
     "needPublisher": "Someone with the publisher role has to publish these changes.",
     "stale": "v{{active}} came out after this draft was started on v{{base}}. Its changes are included, and stay when you publish.",
     "conflicts": "v{{active}} came out after this draft was started on v{{base}} and changed the same settings. Publishing uses the draft for:",
-    "revives": "Publishing takes back the kill switch of:",
     "changedMeanwhile": "The draft or the live release changed since you opened this. Reload to see it as it is now, then try again.",
     "notJSON": "This is not valid JSON: {{reason}}"
   },
@@ -353,6 +352,7 @@
     "rollbackTitle": "Roll {{env}} back to v{{version}}",
     "rollbackHint": "The document of v{{version}} is published again as v{{next}}, in place of v{{active}}. The draft is left alone.",
     "rollbackPlaceholder": "Undo the pricing change",
+    "staysKilled": "Killed flags stay killed after the rollback, until someone restores them:",
     "rolledBack": "Rolled back"
   },
   "evaluate": {
@@ -555,6 +555,7 @@
       "flag_count_other": "{{count}} flags",
       "base_version": "based on v{{value}}",
       "target_version": "back to v{{value}}",
+      "killed_flags": "still killed: {{value}}",
       "winning_variant": "{{value}} won",
       "field_count_one": "{{count}} property",
       "field_count_other": "{{count}} properties"

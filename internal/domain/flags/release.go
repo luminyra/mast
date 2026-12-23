@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -141,20 +142,37 @@ func ApplyKill(doc vane.Document, flagKey string, killed bool) (vane.Document, s
 	if err := veto.All(veto.Field("flag_key", flagKey, veto.Required)); err != nil {
 		return vane.Document{}, "", "", fault.Invalid("flag_key is required", err)
 	}
-	if doc.Flags == nil {
+	if _, ok := doc.Flags[flagKey]; !ok {
 		return vane.Document{}, "", "", fault.NotFound(fmt.Sprintf("flag %q not found", flagKey))
 	}
-	f, ok := doc.Flags[flagKey]
-	if !ok {
-		return vane.Document{}, "", "", fault.NotFound(fmt.Sprintf("flag %q not found", flagKey))
+	return SetKilled(doc, killed, flagKey)
+}
+
+// SetKilled returns a new copy of doc with the Killed switch of the flags at
+// keys, which it has, set.
+func SetKilled(doc vane.Document, killed bool, keys ...string) (vane.Document, string, string, error) {
+	copied := vane.Document{Flags: maps.Clone(doc.Flags)}
+	for _, key := range keys {
+		f := copied.Flags[key]
+		f.Killed = killed
+		copied.Flags[key] = f
 	}
-	copied := vane.Document{Flags: make(map[string]vane.Flag, len(doc.Flags))}
-	maps.Copy(copied.Flags, doc.Flags)
-	f.Killed = killed
-	copied.Flags[flagKey] = f
 	canonical, err := json.Marshal(copied)
 	if err != nil {
 		return vane.Document{}, "", "", err
 	}
 	return ParseDocument(string(canonical))
+}
+
+// KilledFlags returns the keys of the flags of doc whose kill switch is on,
+// sorted.
+func KilledFlags(doc vane.Document) []string {
+	var keys []string
+	for key, f := range doc.Flags {
+		if f.Killed {
+			keys = append(keys, key)
+		}
+	}
+	slices.Sort(keys)
+	return keys
 }

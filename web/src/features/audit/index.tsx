@@ -49,6 +49,13 @@ const summary = (a: Record<string, unknown>, t: TFunction) =>
     .map((k) => t(`audit.attrs.${k}`, { value: String(a[k]), count: Number(a[k]) || 0 }))
     .join(" · ");
 
+// The flags a release left killed, which its comment does not say. The kill
+// switch's own entry names its flag already.
+const killed = (e: AuditEntry, t: TFunction) => {
+  const keys = attrs(e).killed_flags;
+  return e.action !== "flag.killed" && Array.isArray(keys) && keys.length > 0 ? t("audit.attrs.killed_flags", { value: keys.join(", ") }) : "";
+};
+
 // Audit pages through every change made to the app, newest first.
 export function Audit() {
   const { t } = useTranslation();
@@ -76,7 +83,7 @@ export function Audit() {
       meta: { className: "max-w-xs max-md:hidden" },
       cell: ({ row: { original: e } }) => (
         <Hint content={<pre className="font-mono text-xs">{JSON.stringify(attrs(e), null, 2)}</pre>}>
-          <span className="line-clamp-2 break-words text-muted-foreground">{e.reason || summary(attrs(e), t) || "—"}</span>
+          <span className="line-clamp-2 break-words text-muted-foreground">{[e.reason || summary(attrs(e), t), killed(e, t)].filter(Boolean).join(" · ") || "—"}</span>
         </Hint>
       ),
     }),

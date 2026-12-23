@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { changes, type Doc, docText, flagText, parseDoc, rebase, referrers, sameFlag, validKey, variantsOf } from "./doc.ts";
+import { changes, type Doc, docText, flagText, keepKilled, killedFlags, parseDoc, rebase, referrers, sameFlag, validKey, variantsOf } from "./doc.ts";
 
 const doc = (flags: Doc["flags"]): Doc => ({ flags });
 
@@ -34,6 +34,13 @@ test("a kill after the draft was started survives the draft", () => {
   assert.deepEqual(got.conflicts, []);
   assert.deepEqual(got.doc.flags.x, { description: "new words", default: "off", killed: true });
   assert.equal(got.doc.flags.y.killed, true);
+});
+
+test("a document does not take a kill switch back", () => {
+  const live = doc({ x: { default: "off", killed: true }, gone: { default: "off", killed: true }, y: { default: "off" } });
+  const got = keepKilled(live, doc({ x: { default: "on", killed: false }, y: { default: "on" }, z: { default: "on", killed: true } }));
+  assert.deepEqual(got.flags, { x: { default: "on", killed: true }, y: { default: "on" }, z: { default: "on", killed: true } });
+  assert.deepEqual(killedFlags(got), ["x", "z"]);
 });
 
 test("rebase keeps the draft's side of a conflict and names the flag", () => {

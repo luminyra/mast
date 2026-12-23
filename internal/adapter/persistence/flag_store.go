@@ -206,6 +206,17 @@ func (s *FlagStore) CreateRelease(ctx context.Context, r domain.Release) error {
 	return err
 }
 
+func (s *FlagStore) KilledWhenLastReleased(ctx context.Context, appID, env string, keys []string) ([]string, error) {
+	return s.db.List[string](ctx, `
+		SELECT key FROM (
+			SELECT DISTINCT ON (f.key) f.key, f.value->'killed' AS killed
+			FROM flag_releases, jsonb_each(document_json->'flags') f
+			WHERE app_id = @app AND env = @env AND f.key IN (@keys)
+			ORDER BY f.key, version DESC) last
+		WHERE killed = 'true'`,
+		cask.Args{"app": appID, "env": env, "keys": keys})
+}
+
 func (s *FlagStore) UpsertInstance(ctx context.Context, st domain.InstanceStatus) error {
 	_, err := s.db.Exec(ctx, `
 		INSERT INTO flag_instances (app_id, env, instance_id, service, applied_version, rejected_version, reject_reason, sdk_version, last_seen_at)

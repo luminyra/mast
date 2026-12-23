@@ -10,7 +10,10 @@ import (
 )
 
 // KillFlag toggles the emergency kill switch on one flag and immediately
-// publishes a new release without disturbing any pending draft.
+// publishes a new release without disturbing any pending draft. The rest of
+// the flag stays as the latest release has it, so once restored it serves by
+// the rules that are live then, which a rollback may have changed. Nothing
+// else takes a kill switch back.
 func (s *Service) KillFlag(ctx context.Context, appID, env, flagKey string, killed bool, comment string, actor Actor) (domain.Release, error) {
 	actor = actor.norm()
 	return s.release(ctx, appID, env, actor, func(ctx context.Context, latest domain.Release, rel *domain.Release) (AuditEvent, error) {

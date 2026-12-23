@@ -44,11 +44,20 @@ const (
 // client snapshots, backend long-poll synchronization, and instance reporting.
 type FlagServiceClient interface {
 	GetDraft(ctx context.Context, in *GetDraftRequest, opts ...grpc.CallOption) (*Draft, error)
+	// PutDraft saves the draft. Flags that are killed are so in it, whatever
+	// the document says.
 	PutDraft(ctx context.Context, in *PutDraftRequest, opts ...grpc.CallOption) (*Draft, error)
 	DiscardDraft(ctx context.Context, in *DiscardDraftRequest, opts ...grpc.CallOption) (*DiscardDraftResponse, error)
 	DiffDraft(ctx context.Context, in *DiffDraftRequest, opts ...grpc.CallOption) (*DiffDraftResponse, error)
+	// PublishRelease publishes a document as the next release. Flags that are
+	// killed stay so, whatever it says.
 	PublishRelease(ctx context.Context, in *PublishReleaseRequest, opts ...grpc.CallOption) (*Release, error)
+	// RollbackRelease publishes the document of an earlier release again. Flags
+	// that are killed now stay so, whatever they were in it.
 	RollbackRelease(ctx context.Context, in *RollbackReleaseRequest, opts ...grpc.CallOption) (*Release, error)
+	// KillFlag throws a flag's kill switch or, with killed false, restores the
+	// flag, which nothing else does. A restored flag serves by its rules in the
+	// latest release.
 	KillFlag(ctx context.Context, in *KillFlagRequest, opts ...grpc.CallOption) (*Release, error)
 	GetRelease(ctx context.Context, in *GetReleaseRequest, opts ...grpc.CallOption) (*Release, error)
 	ListReleases(ctx context.Context, in *ListReleasesRequest, opts ...grpc.CallOption) (*ListReleasesResponse, error)
@@ -226,11 +235,20 @@ func (c *flagServiceClient) ListAudit(ctx context.Context, in *ListAuditRequest,
 // client snapshots, backend long-poll synchronization, and instance reporting.
 type FlagServiceServer interface {
 	GetDraft(context.Context, *GetDraftRequest) (*Draft, error)
+	// PutDraft saves the draft. Flags that are killed are so in it, whatever
+	// the document says.
 	PutDraft(context.Context, *PutDraftRequest) (*Draft, error)
 	DiscardDraft(context.Context, *DiscardDraftRequest) (*DiscardDraftResponse, error)
 	DiffDraft(context.Context, *DiffDraftRequest) (*DiffDraftResponse, error)
+	// PublishRelease publishes a document as the next release. Flags that are
+	// killed stay so, whatever it says.
 	PublishRelease(context.Context, *PublishReleaseRequest) (*Release, error)
+	// RollbackRelease publishes the document of an earlier release again. Flags
+	// that are killed now stay so, whatever they were in it.
 	RollbackRelease(context.Context, *RollbackReleaseRequest) (*Release, error)
+	// KillFlag throws a flag's kill switch or, with killed false, restores the
+	// flag, which nothing else does. A restored flag serves by its rules in the
+	// latest release.
 	KillFlag(context.Context, *KillFlagRequest) (*Release, error)
 	GetRelease(context.Context, *GetReleaseRequest) (*Release, error)
 	ListReleases(context.Context, *ListReleasesRequest) (*ListReleasesResponse, error)

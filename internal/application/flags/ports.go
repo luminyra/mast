@@ -32,6 +32,9 @@ type Store interface {
 	// ListReleases returns the releases before a version, the newest first.
 	ListReleases(ctx context.Context, appID, env string, before int64, limit int) ([]domain.Release, error)
 	CreateRelease(ctx context.Context, r domain.Release) error
+	// KilledWhenLastReleased returns those of keys whose flag was killed in
+	// the latest release that has it.
+	KilledWhenLastReleased(ctx context.Context, appID, env string, keys []string) ([]string, error)
 
 	UpsertInstance(ctx context.Context, st domain.InstanceStatus) error
 	// ListInstances returns the instances heard of since a time, and

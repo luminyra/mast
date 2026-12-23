@@ -210,7 +210,7 @@
     "killTitle": "关停 {{key}}？",
     "restoreTitle": "恢复 {{key}}？",
     "killHint": "将立即向 {{env}} 发布一个新版本。在恢复之前，所有应用都会改用自己代码中的默认值。草稿不受影响。",
-    "restoreHint": "将立即向 {{env}} 发布一个新版本，开关重新按规则取值。草稿不受影响。",
+    "restoreHint": "将立即向 {{env}} 发布一个新版本，开关重新按线上版本中的规则取值。草稿不受影响。",
     "killPlaceholder": "结账错误激增",
     "restorePlaceholder": "已在 2.4.1 修复",
     "killedDone": "开关已关停",
@@ -317,7 +317,7 @@
     "savedTo": "已保存到草稿",
     "changes": "改动",
     "document": "完整文档",
-    "documentHint": "该环境的全部开关，格式与 vane 读取的一致。",
+    "documentHint": "该环境的全部开关，格式与 vane 读取的一致。已紧急关停的开关不会因修改此处而打开，请到开关页面单独恢复。",
     "empty": "草稿与线上版本一致。修改开关后会显示在这里。",
     "discard": "放弃草稿",
     "discardConfirm": "这个环境中所有未发布的改动都会丢失，包括其他人的改动。",
@@ -330,7 +330,6 @@
     "needPublisher": "这些改动需要由拥有发布者角色的人发布。",
     "stale": "这份草稿基于 v{{base}}，之后又发布了 v{{active}}。新版本的改动已合并进来，发布时会保留。",
     "conflicts": "这份草稿基于 v{{base}}，之后发布的 v{{active}} 修改了相同的设置。发布时以下开关将以草稿为准：",
-    "revives": "发布会解除以下开关的紧急关停：",
     "changedMeanwhile": "打开此页后，草稿或线上版本有了变化。请重新加载，查看后再试。",
     "notJSON": "不是有效的 JSON：{{reason}}"
   },
@@ -353,6 +352,7 @@
     "rollbackTitle": "将 {{env}} 回滚到 v{{version}}",
     "rollbackHint": "v{{version}} 的内容将作为 v{{next}} 重新发布，取代 v{{active}}。草稿不受影响。",
     "rollbackPlaceholder": "撤销定价改动",
+    "staysKilled": "以下开关已紧急关停，回滚后仍保持关闭，需要单独恢复：",
     "rolledBack": "已回滚"
   },
   "evaluate": {
@@ -555,6 +555,7 @@
       "flag_count_other": "{{count}} 个开关",
       "base_version": "基于 v{{value}}",
       "target_version": "回到 v{{value}}",
+      "killed_flags": "仍关停：{{value}}",
       "winning_variant": "{{value}} 胜出",
       "field_count_one": "{{count}} 个属性",
       "field_count_other": "{{count}} 个属性"

@@ -34,26 +34,24 @@ func (s *Service) GetDraft(ctx context.Context, appID, env string) (domain.Draft
 
 // PutDraft validates and saves a draft for (appID, env). It is a conflict when
 // expectedBase is not the latest release, 0 before the first, or when
-// expectedRevision is not the saved draft's, 0 for none.
+// expectedRevision is not the saved draft's, 0 for none. Flags that are killed
+// are so in the draft, too, as they will be once it is published.
 func (s *Service) PutDraft(ctx context.Context, appID, env, documentJSON string, expectedBase, expectedRevision int64, actor Actor) (domain.Draft, error) {
 	if err := domain.ValidateEnv(env); err != nil {
 		return domain.Draft{}, err
 	}
-	doc, canon, _, err := domain.ParseDocument(documentJSON)
+	doc, _, _, err := domain.ParseDocument(documentJSON)
 	if err != nil {
 		return domain.Draft{}, err
 	}
 	actor = actor.norm()
 	var saved domain.Draft
 	err = s.store.Tx(ctx, appID, env, func(ctx context.Context) error {
-		latest, ok, err := s.store.LatestRelease(ctx, appID, env)
+		latest, _, err := s.store.LatestRelease(ctx, appID, env)
 		if err != nil {
 			return err
 		}
-		var baseVer int64
-		if ok {
-			baseVer = latest.Version
-		}
+		baseVer := latest.Version // 0 before the first
 		if expectedBase != baseVer {
 			return errReleased(baseVer)
 		}
@@ -62,10 +60,14 @@ func (s *Service) PutDraft(ctx context.Context, appID, env, documentJSON string,
 		} else if old.Revision != expectedRevision {
 			return errDraftChanged()
 		}
+		kept, canon, _, err := s.keepKilled(ctx, latest, appID, env, doc)
+		if err != nil {
+			return err
+		}
 		saved = domain.Draft{
 			AppID:       appID,
 			Env:         env,
-			Document:    doc,
+			Document:    kept,
 			RawJSON:     canon,
 			BaseVersion: baseVer,
 			UpdatedBy:   actor.ID,

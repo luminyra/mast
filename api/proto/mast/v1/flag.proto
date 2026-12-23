@@ -17,6 +17,8 @@ service FlagService {
     option (trans.v1.access) = {};
   }
 
+  // PutDraft saves the draft. Flags that are killed are so in it, whatever
+  // the document says.
   rpc PutDraft(PutDraftRequest) returns (Draft) {
     option (google.api.http) = {
       put: "/v1/apps/{app_id}/envs/{env}/draft"
@@ -35,6 +37,8 @@ service FlagService {
     option (trans.v1.access) = {};
   }
 
+  // PublishRelease publishes a document as the next release. Flags that are
+  // killed stay so, whatever it says.
   rpc PublishRelease(PublishReleaseRequest) returns (Release) {
     option (google.api.http) = {
       post: "/v1/apps/{app_id}/envs/{env}/releases"
@@ -43,6 +47,8 @@ service FlagService {
     option (trans.v1.access) = {};
   }
 
+  // RollbackRelease publishes the document of an earlier release again. Flags
+  // that are killed now stay so, whatever they were in it.
   rpc RollbackRelease(RollbackReleaseRequest) returns (Release) {
     option (google.api.http) = {
       post: "/v1/apps/{app_id}/envs/{env}/releases:rollback"
@@ -51,6 +57,9 @@ service FlagService {
     option (trans.v1.access) = {};
   }
 
+  // KillFlag throws a flag's kill switch or, with killed false, restores the
+  // flag, which nothing else does. A restored flag serves by its rules in the
+  // latest release.
   rpc KillFlag(KillFlagRequest) returns (Release) {
     option (google.api.http) = {
       post: "/v1/apps/{app_id}/envs/{env}/flags/{flag_key}:kill"

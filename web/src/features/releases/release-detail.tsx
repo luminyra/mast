@@ -15,6 +15,7 @@ import { ErrorAlert } from "@/components/error-alert";
 import { Facts } from "@/components/facts";
 import { TextField } from "@/components/fields";
 import { FormDialog } from "@/components/form-dialog";
+import { Note } from "@/components/note";
 import { PageHeader } from "@/components/page-header";
 import { Section } from "@/components/section";
 import { Segmented } from "@/components/segmented";
@@ -26,7 +27,7 @@ import { When } from "@/components/when";
 import { useSession } from "@/context/session";
 import { NotFound } from "@/features/errors/not-found";
 import { api, ApiError, envPath, type Release } from "@/lib/api";
-import { changes, type Doc, docText, flagText, parseDoc } from "@/lib/doc";
+import { changes, type Doc, docText, flagText, killedFlags, parseDoc } from "@/lib/doc";
 import { shortSHA } from "@/lib/format";
 import { releaseQuery, workspaceQuery } from "@/lib/queries";
 import { useScope } from "@/lib/scope";
@@ -41,7 +42,8 @@ export function ReleaseDetail() {
   const { version = "" } = useParams({ strict: false });
   const number = /^[1-9]\d*$/.test(version) ? Number(version) : 0;
   const { can } = useSession();
-  const active = useQuery(workspaceQuery(scope)).data?.active.version ?? 0;
+  const workspace = useQuery(workspaceQuery(scope)).data;
+  const active = workspace?.active.version ?? 0;
   const [against, setAgainst] = useState<"previous" | "active">("previous");
   const base = against === "active" ? active : number - 1;
   const release = useQuery({ ...releaseQuery(scope, number), enabled: number > 0 });
@@ -60,7 +62,7 @@ export function ReleaseDetail() {
         title={t("releases.title", { version: number })}
         description={r.comment || undefined}
         badges={number === active && <Badge variant="success">{t("releases.active")}</Badge>}
-        actions={old && can("publisher") && <Rollback version={number} active={active} />}
+        actions={workspace && old && can("publisher") && <Rollback version={number} active={active} killed={killedFlags(workspace.live)} />}
       />
       <div className="flex flex-col gap-6">
         <Section title={t("releases.about")}>
@@ -131,8 +133,9 @@ export function ReleaseDetail() {
 
 const schema = z.object({ comment: z.string().trim().max(500) });
 
-// Rollback publishes an old release's document again, as a new release.
-function Rollback({ version, active }: { version: number; active: number }) {
+// Rollback publishes an old release's document again, as a new release, in
+// which the flags that are killed now stay so.
+function Rollback({ version, active, killed }: { version: number; active: number; killed: string[] }) {
   const { t } = useTranslation();
   const scope = useScope();
   const navigate = useNavigate();
@@ -161,6 +164,11 @@ function Rollback({ version, active }: { version: number; active: number }) {
         void navigate({ to: scope.to(`releases/${r.version}`) });
       }}
     >
+      {killed.length > 0 && (
+        <Note>
+          {t("releases.staysKilled")} <span className="font-mono text-[13px] break-words">{killed.join(", ")}</span>
+        </Note>
+      )}
       <TextField control={form.control} name="comment" label={t("releases.comment")} placeholder={t("releases.rollbackPlaceholder")} description={t("releases.commentNote")} />
     </FormDialog>
   );

@@ -2,7 +2,7 @@ import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import i18next from "i18next";
 
 import { api, ApiError, appPath, type Draft, enc, envPath, type Experiment, type IngestError, type Instance, isConflict, type MetricPoint, type Release, type Results, type Schema, type Scope, type Settings, type StoredEvent } from "@/lib/api";
-import { type Change, changes, type Doc, docText, parseDoc, rebase, sameDoc } from "@/lib/doc";
+import { type Change, changes, type Doc, docText, keepKilled, parseDoc, rebase, sameDoc } from "@/lib/doc";
 
 // The reads several pages share, cached under one key each. Every
 // successful change invalidates the cache (see main.tsx), so they are
@@ -50,6 +50,7 @@ export async function readWorkspace(scope: Scope): Promise<Workspace> {
     const from = base > 0 ? parseDoc((await api.get<Release>(envPath(scope, `/releases/${base}`))).documentJson) : { flags: {} };
     ({ doc, conflicts } = rebase(from, doc, live));
   }
+  doc = keepKilled(live, doc);
   return {
     active: { version, comment: active.comment, publishedBy: active.publishedBy, publishedAt: active.publishedAt },
     live,
@@ -82,7 +83,8 @@ async function checked<T>(write: Promise<T>): Promise<T> {
 
 // saveDraft writes doc over the draft of w; one that says what is live is
 // no draft.
-export async function saveDraft(scope: Scope, w: Workspace, doc: Doc): Promise<void> {
+export async function saveDraft(scope: Scope, w: Workspace, edited: Doc): Promise<void> {
+  const doc = keepKilled(w.live, edited);
   if (!sameDoc(doc, w.live)) {
     await checked(api.put(envPath(scope, "/draft"), { documentJson: docText(doc), expectedBaseVersion: String(w.active.version), expectedRevision: w.revision }));
   } else if (w.hasDraft) await discardDraft(scope, w);

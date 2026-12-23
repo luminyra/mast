@@ -20,8 +20,8 @@ type Publication struct {
 }
 
 // PublishRelease publishes p as the next immutable release version. It is a
-// conflict when another release or draft than p names is current, so that a
-// draft cannot take back a kill switch thrown after it was started.
+// conflict when another release or draft than p names is current. A flag that
+// is killed stays so, whatever p says.
 func (s *Service) PublishRelease(ctx context.Context, appID, env string, p Publication, actor Actor) (domain.Release, error) {
 	return s.release(ctx, appID, env, actor.norm(), func(ctx context.Context, latest domain.Release, rel *domain.Release) (AuditEvent, error) {
 		if p.BaseVersion != latest.Version {
@@ -43,8 +43,11 @@ func (s *Service) PublishRelease(ctx context.Context, appID, env string, p Publi
 				raw = draft.RawJSON
 			}
 		}
-		var err error
-		if rel.Document, rel.RawJSON, rel.SHA256, err = domain.ParseDocument(raw); err != nil {
+		doc, _, _, err := domain.ParseDocument(raw)
+		if err != nil {
+			return AuditEvent{}, err
+		}
+		if rel.Document, rel.RawJSON, rel.SHA256, err = s.keepKilled(ctx, latest, appID, env, doc); err != nil {
 			return AuditEvent{}, err
 		}
 		if p.DraftRevision != 0 {

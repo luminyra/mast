@@ -21,7 +21,7 @@ The console is assembled from the same parts as [ward's](https://github.com/lumi
 - the app and environment are in the address (`/#/<app>/<env>/flags`), so a link opens on the same place, and the switcher in the sidebar changes them;
 - `src/lib/doc.ts` reads and compares [vane](https://github.com/luminyra/vane) documents, and carries a draft over a release that came out after it was started: what the release changed stays, unless the draft changed the same setting, which the draft page points out;
 - `src/lib/flag-form.ts` turns a flag into form values and back, and keeps every key the form has no field for. The same flag can be edited as JSON;
-- saving reads the draft again and changes only the flag at hand. Publishing sends the document that was reviewed. mast refuses either when the draft or the live release changed meanwhile, and the console then offers to reload.
+- saving reads the draft again and changes only the flag at hand. Publishing sends the document that was reviewed. A flag that is killed stays killed in the draft and in a rollback, as mast has it, and only its Restore button takes that back. mast refuses either when the draft or the live release changed meanwhile, and the console then offers to reload.
 
 `src/features` holds a folder per page, `src/components` the parts pages share, and `src/lib` the API client, ward sign-in and the logic that `pnpm test` covers. Text is in `src/locales/en.json` and `zh.json`, and a test keeps their keys equal.
 

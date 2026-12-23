@@ -5,6 +5,7 @@ package memory
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -104,6 +105,23 @@ func (m *Flags) CreateRelease(_ context.Context, r flagdomain.Release) error {
 	defer m.mu.Unlock()
 	m.releases[r.AppID+":"+r.Env] = append(m.releases[r.AppID+":"+r.Env], r)
 	return nil
+}
+
+func (m *Flags) KilledWhenLastReleased(_ context.Context, app, env string, keys []string) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var killed []string
+	for _, key := range keys {
+		for _, r := range slices.Backward(m.releases[app+":"+env]) {
+			if f, ok := r.Document.Flags[key]; ok {
+				if f.Killed {
+					killed = append(killed, key)
+				}
+				break
+			}
+		}
+	}
+	return killed, nil
 }
 
 func (m *Flags) UpsertInstance(_ context.Context, st flagdomain.InstanceStatus) error {

@@ -99,14 +99,14 @@ func TestFlagsWorkflowAndLongPoll(t *testing.T) {
 		t.Fatalf("Snapshot after kill = (%+v, %v)", snap, err)
 	}
 
-	// Rollback to v1 -> v3.
-	rel3, err := svc.RollbackRelease(ctx, "app1", "prod", 1, "restore", appflags.Actor{Kind: "user", ID: "ada"})
+	// Restore -> v3.
+	rel3, err := svc.KillFlag(ctx, "app1", "prod", "new-editor", false, "", appflags.Actor{Kind: "user", ID: "ada"})
 	if err != nil || rel3.Version != 3 {
-		t.Fatalf("RollbackRelease = (%+v, %v)", rel3, err)
+		t.Fatalf("KillFlag = (%+v, %v)", rel3, err)
 	}
 	snap3, err := svc.Snapshot(ctx, "app1", "prod", vane.Context{Subject: "u1", Roles: []string{"staff"}})
 	if err != nil || len(snap3.Flags) != 1 {
-		t.Fatalf("Snapshot after rollback = (%+v, %v)", snap3, err)
+		t.Fatalf("Snapshot once restored = (%+v, %v)", snap3, err)
 	}
 
 	if _, err := svc.ReportInstance(ctx, domain.InstanceStatus{AppID: "app1", Env: "prod", InstanceID: "pod-1", Service: "checkout", AppliedVersion: 3}); err != nil {
@@ -265,18 +265,20 @@ func TestReleasesAreReadOnce(t *testing.T) {
 }
 
 // Publishing, killing and rolling back each audit an action of their own and
-// tell of a release; killing tells of the flag first.
+// tell of a release and the flags that are killed in it; killing tells of the
+// flag first.
 func TestReleasesAreToldOf(t *testing.T) {
 	ctx, audit, pub := t.Context(), &recAudit{}, &recPub{}
 	svc := appflags.New(memory.NewFlags(), audit, pub, nil)
 	ada := appflags.Actor{Kind: "user", ID: "ada"}
-	var sha [3]string
+	var sha [4]string
 	for i, do := range []func() (domain.Release, error){
 		func() (domain.Release, error) {
 			return svc.PublishRelease(ctx, "shop", "prod", appflags.Publication{Comment: "first", DocumentJSON: `{"flags":{"pay":{"default":"on"}}}`}, ada)
 		},
 		func() (domain.Release, error) { return svc.KillFlag(ctx, "shop", "prod", "pay", true, "", ada) },
 		func() (domain.Release, error) { return svc.RollbackRelease(ctx, "shop", "prod", 1, "", ada) },
+		func() (domain.Release, error) { return svc.KillFlag(ctx, "shop", "prod", "pay", false, "", ada) },
 	} {
 		rel, err := do()
 		if err != nil || rel.Version != int64(i+1) {
@@ -290,19 +292,22 @@ func TestReleasesAreToldOf(t *testing.T) {
 	}
 	if want := []appflags.AuditEvent{
 		entry("flag.release.published", "release", "prod@v1", "first", map[string]any{"version": int64(1), "sha256": sha[0], "flag_count": 1}),
-		entry("flag.killed", "flag", "pay", "kill flag pay", map[string]any{"version": int64(2), "flag_key": "pay", "killed": true}),
-		entry("flag.release.rollback", "release", "prod@v3", "rollback to v1", map[string]any{"version": int64(3), "target_version": int64(1)}),
+		entry("flag.killed", "flag", "pay", "kill flag pay", map[string]any{"version": int64(2), "flag_key": "pay", "killed": true, "killed_flags": []string{"pay"}}),
+		entry("flag.release.rollback", "release", "prod@v3", "rollback to v1", map[string]any{"version": int64(3), "target_version": int64(1), "killed_flags": []string{"pay"}}),
+		entry("flag.killed", "flag", "pay", "restore flag pay", map[string]any{"version": int64(4), "flag_key": "pay", "killed": false}),
 	}; !reflect.DeepEqual(audit.events, want) {
 		t.Errorf("audited %+v\nwant %+v", audit.events, want)
 	}
-	told := func(version int64, sha, comment string) event.ReleasePublishedData {
-		return event.ReleasePublishedData{AppID: "shop", Env: "prod", Version: version, SHA256: sha, Comment: comment, PublishedBy: "ada"}
+	told := func(version int64, sha, comment string, killed ...string) event.ReleasePublishedData {
+		return event.ReleasePublishedData{AppID: "shop", Env: "prod", Version: version, SHA256: sha, Comment: comment, PublishedBy: "ada", KilledFlags: killed}
 	}
 	if want := []any{
 		told(1, sha[0], "first"),
 		event.FlagKilledData{AppID: "shop", Env: "prod", FlagKey: "pay", Killed: true, Version: 2, Actor: "ada"},
-		told(2, sha[1], "kill flag pay"),
-		told(3, sha[0], "rollback to v1"),
+		told(2, sha[1], "kill flag pay", "pay"),
+		told(3, sha[1], "rollback to v1", "pay"),
+		event.FlagKilledData{AppID: "shop", Env: "prod", FlagKey: "pay", Version: 4, Actor: "ada"},
+		told(4, sha[0], "restore flag pay"),
 	}; !reflect.DeepEqual(pub.events, want) {
 		t.Errorf("published %+v\nwant %+v", pub.events, want)
 	}

@@ -6,6 +6,7 @@ import (
 
 	"github.com/luminyra/mast/event"
 	domain "github.com/luminyra/mast/internal/domain/flags"
+	"github.com/luminyra/vane"
 )
 
 // release makes the next release of an environment, audits it and tells of
@@ -29,6 +30,10 @@ func (s *Service) release(ctx context.Context, appID, env string, actor Actor, c
 		if err := s.store.CreateRelease(ctx, rel); err != nil {
 			return err
 		}
+		killed := domain.KilledFlags(rel.Document)
+		if len(killed) > 0 {
+			audited.Attrs["killed_flags"] = killed
+		}
 		audited.App, audited.ActorKind, audited.ActorID = appID, actor.Kind, actor.ID
 		audited.Outcome, audited.Reason = "success", rel.Comment
 		if err := s.recordAudit(ctx, audited); err != nil {
@@ -44,6 +49,7 @@ func (s *Service) release(ctx context.Context, appID, env string, actor Actor, c
 			SHA256:      rel.SHA256,
 			Comment:     rel.Comment,
 			PublishedBy: actor.ID,
+			KilledFlags: killed,
 		})
 	})
 	if err != nil {
@@ -51,6 +57,32 @@ func (s *Service) release(ctx context.Context, appID, env string, actor Actor, c
 	}
 	s.hub.Notify(appID, env)
 	return rel, nil
+}
+
+// keepKilled returns doc, which is to follow latest, with every flag killed
+// that was when last released, and its canonical JSON and hash. KillFlag
+// alone takes a kill switch back.
+func (s *Service) keepKilled(ctx context.Context, latest domain.Release, appID, env string, doc vane.Document) (vane.Document, string, string, error) {
+	var keep, absent []string
+	for key, f := range doc.Flags {
+		if f.Killed {
+			continue
+		}
+		if last, ok := latest.Document.Flags[key]; !ok {
+			absent = append(absent, key)
+		} else if last.Killed {
+			keep = append(keep, key)
+		}
+	}
+	// A flag may have been removed while it was killed.
+	if latest.Version > 0 && len(absent) > 0 {
+		killed, err := s.store.KilledWhenLastReleased(ctx, appID, env, absent)
+		if err != nil {
+			return vane.Document{}, "", "", err
+		}
+		keep = append(keep, killed...)
+	}
+	return domain.SetKilled(doc, true, keep...)
 }
 
 func releaseID(rel *domain.Release) string { return fmt.Sprintf("%s@v%d", rel.Env, rel.Version) }

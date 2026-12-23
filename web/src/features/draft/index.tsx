@@ -37,8 +37,6 @@ export function DraftPage() {
   const w = useQuery(workspaceQuery(scope));
   const data = w.data;
   const changed = Object.entries(data?.changes ?? {});
-  // Flags whose kill switch the draft would take back.
-  const revived = data ? changed.filter(([k]) => data.live.flags[k]?.killed && data.doc.flags[k] && !data.doc.flags[k].killed).map(([k]) => k) : [];
   return (
     <>
       <PageHeader
@@ -82,11 +80,6 @@ export function DraftPage() {
           {data.conflicts.length > 0 && (
             <Note tone="warning">
               {t("draft.conflicts", { base: data.base, active: data.active.version })} <span className="font-mono text-[13px]">{data.conflicts.join(", ")}</span>
-            </Note>
-          )}
-          {revived.length > 0 && (
-            <Note tone="warning">
-              {t("draft.revives")} <span className="font-mono text-[13px]">{revived.join(", ")}</span>
             </Note>
           )}
           {changed.length > 0 && !can("publisher") && <Note>{t("draft.needPublisher")}</Note>}

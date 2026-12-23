@@ -9,9 +9,10 @@ import (
 	domain "github.com/luminyra/mast/internal/domain/flags"
 )
 
-// RollbackRelease creates a new release whose document matches targetVersion.
+// RollbackRelease creates a new release whose document is that of
+// targetVersion, except that flags killed since stay killed.
 func (s *Service) RollbackRelease(ctx context.Context, appID, env string, targetVersion int64, comment string, actor Actor) (domain.Release, error) {
-	return s.release(ctx, appID, env, actor.norm(), func(ctx context.Context, _ domain.Release, rel *domain.Release) (AuditEvent, error) {
+	return s.release(ctx, appID, env, actor.norm(), func(ctx context.Context, latest domain.Release, rel *domain.Release) (AuditEvent, error) {
 		if targetVersion <= 0 {
 			return AuditEvent{}, fault.Invalid("target_version must be > 0", nil)
 		}
@@ -22,7 +23,9 @@ func (s *Service) RollbackRelease(ctx context.Context, appID, env string, target
 		if !ok {
 			return AuditEvent{}, fault.NotFound(fmt.Sprintf("release v%d not found", targetVersion))
 		}
-		rel.Document, rel.RawJSON, rel.SHA256 = target.Document, target.RawJSON, target.SHA256
+		if rel.Document, rel.RawJSON, rel.SHA256, err = s.keepKilled(ctx, latest, appID, env, target.Document); err != nil {
+			return AuditEvent{}, err
+		}
 		rel.Comment = cmp.Or(comment, fmt.Sprintf("rollback to v%d", targetVersion))
 		return AuditEvent{
 			Action:     "flag.release.rollback",
