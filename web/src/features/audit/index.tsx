@@ -11,6 +11,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Actor } from "@/components/actor";
+import { ActionIcon } from "@/components/icons";
 import { PageHeader } from "@/components/page-header";
 import { api, appPath, type AuditEntry } from "@/lib/api";
 import { scopePath, useScope } from "@/lib/scope";
@@ -73,7 +74,7 @@ export function Audit() {
   };
   const col = columns<AuditEntry>();
   const cols = col.columns([
-    col.display({ id: "action", header: t("audit.action"), cell: ({ row: { original: e } }) => <Badge variant={e.action === "flag.killed" && attrs(e).killed === false ? "success" : known(e.action) ? actions[e.action] : "outline"} className="h-6 px-2.5">{name(e)}</Badge> }),
+    col.display({ id: "action", header: t("audit.action"), cell: ({ row: { original: e } }) => <span className="flex items-center gap-3"><ActionIcon action={e.action} restored={attrs(e).killed === false} /><Badge variant={e.action === "flag.killed" && attrs(e).killed === false ? "success" : known(e.action) ? actions[e.action] : "outline"} className="h-6 px-2.5">{name(e)}</Badge></span> }),
     col.display({ id: "target", header: t("audit.target"), cell: ({ row: { original: e } }) => <Target entry={e} app={app} /> }),
     col.display({ id: "who", header: t("audit.actor"), cell: ({ row: { original: e } }) => <Actor id={e.actorId} kind={e.actorKind} /> }),
     col.display({

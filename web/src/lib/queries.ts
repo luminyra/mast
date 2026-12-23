@@ -77,7 +77,7 @@ export const workspaceQuery = (scope: Scope) =>
 // current one; checked puts that in the console's words.
 async function checked<T>(write: Promise<T>): Promise<T> {
   return write.catch((e: unknown) => {
-    throw isConflict(e) ? new ApiError(e.status, i18next.t("draft.changedMeanwhile"), e.code) : e;
+    throw isConflict(e) ? new ApiError(e.status, i18next.t("draft.changedMeanwhile"), e.code, e.raw) : e;
   });
 }
 

@@ -20,12 +20,6 @@
     --diff-del: light-dark(#fdeceb, #3a2024);
     --diff-del-ink: var(--lm-bad);
     --diff-hunk: var(--lm-brand-wash);
-
-    /* Chart series, checked against the sheet's cards in both schemes. */
-    --chart-1: light-dark(#008a7e, #22a596);
-    --chart-3: light-dark(#3d73c9, #5b8fe0);
-    --chart-other: light-dark(#8c96ad, #7c8bb0);
-    --chart-grid: var(--lm-sheet-line);
   }
 }
 
@@ -35,8 +29,4 @@
   --color-diff-del: var(--diff-del);
   --color-diff-del-ink: var(--diff-del-ink);
   --color-diff-hunk: var(--diff-hunk);
-  --color-chart-1: var(--chart-1);
-  --color-chart-3: var(--chart-3);
-  --color-chart-other: var(--chart-other);
-  --color-chart-grid: var(--chart-grid);
 }

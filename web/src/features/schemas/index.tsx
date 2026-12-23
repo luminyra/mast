@@ -18,6 +18,7 @@ import { useTranslation } from "react-i18next";
 import { z } from "zod";
 
 import { SelectField, SwitchField, TextField } from "@/components/fields";
+import { Named } from "@/components/icons";
 import { PageHeader } from "@/components/page-header";
 import { TagInput } from "@luminyra/console/tag-input";
 import { useSession } from "@/context/session";
@@ -39,10 +40,10 @@ export function Schemas() {
     col.accessor("name", {
       header: ({ column }) => <DataTableColumnHeader column={column} title={t("events.event")} />,
       cell: ({ row: { original: s } }) => (
-        <span className="flex min-w-0 flex-col items-start">
+        <Named kind="template">
           <Editor schema={s} trigger={<button type="button" className="rounded-sm text-left font-mono text-[13px] font-medium break-all text-link outline-ring focus-visible:outline-2">{s.name}</button>} />
           {s.description && <span className="line-clamp-1 max-w-md text-xs font-normal text-muted-foreground">{s.description}</span>}
-        </span>
+        </Named>
       ),
     }),
     col.display({
