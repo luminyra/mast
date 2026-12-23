@@ -1,22 +1,15 @@
+import { passButton, passOther, PassPage } from "@luminyra/console/pass-page";
+import { Button } from "@luminyra/console/ui/button";
+import { Spinner } from "@luminyra/console/ui/spinner";
 import { LogIn, RotateCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
-
-import { ErrorAlert } from "@/components/error-alert";
-import { passButton, passError, passHint, passOther, PassPage } from "@/components/pass-page";
-import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
 
 // Login is the console's page before anyone is signed in. Signing in
 // happens at ward, so all it has is the way there, or how to set one up.
 export function Login({ ward, pending, error, unreachable, onRetry, onWard }: { ward: { issuer: string } | null; pending: boolean; error?: string; unreachable: boolean; onRetry: () => void; onWard: () => void }) {
   const { t } = useTranslation();
   return (
-    <PassPage title={t("login.title")}>
-      <div>
-        <h1 className="text-title md:text-[2.75rem] md:leading-tight">{t("login.title")}</h1>
-        <p className={`mt-2 text-pretty ${passHint}`}>{ward ? t("login.wardHint") : unreachable ? t("login.unreachableHint") : t("login.unconfigured")}</p>
-      </div>
-      <ErrorAlert error={error} className={passError} />
+    <PassPage title={t("login.title")} hint={ward ? t("login.wardHint") : unreachable ? t("login.unreachableHint") : t("login.unconfigured")} error={error}>
       {ward ? (
         <Button className={passButton} disabled={pending} onClick={onWard}>
           {pending ? <Spinner data-icon="inline-start" /> : <LogIn data-icon="inline-start" />}

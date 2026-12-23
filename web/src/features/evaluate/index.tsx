@@ -1,3 +1,15 @@
+import { EmptyState } from "@luminyra/console/empty-state";
+import { ErrorAlert } from "@luminyra/console/error-alert";
+import { Facts } from "@luminyra/console/facts";
+import { FormField } from "@luminyra/console/form-field";
+import { Section } from "@luminyra/console/section";
+import { Segmented } from "@luminyra/console/segmented";
+import { SelectDropdown } from "@luminyra/console/select-dropdown";
+import { Badge } from "@luminyra/console/ui/badge";
+import { Button } from "@luminyra/console/ui/button";
+import { FieldGroup } from "@luminyra/console/ui/field";
+import { Spinner } from "@luminyra/console/ui/spinner";
+import { Textarea } from "@luminyra/console/ui/textarea";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Play, TestTubeDiagonal } from "lucide-react";
@@ -5,21 +17,9 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 
-import { EmptyState } from "@/components/empty-state";
-import { ErrorAlert } from "@/components/error-alert";
-import { Facts } from "@/components/facts";
 import { TextField } from "@/components/fields";
-import { FormField } from "@/components/form-field";
 import { PageHeader } from "@/components/page-header";
-import { Section } from "@/components/section";
-import { Segmented } from "@/components/segmented";
-import { SelectDropdown } from "@/components/select-dropdown";
 import { TagInput } from "@/components/tag-input";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { FieldGroup } from "@/components/ui/field";
-import { Spinner } from "@/components/ui/spinner";
-import { Textarea } from "@/components/ui/textarea";
 import { api, type Caller, envPath, type Evaluation, type Snapshot } from "@/lib/api";
 import { workspaceQuery } from "@/lib/queries";
 import { useScope } from "@/lib/scope";
@@ -168,12 +168,13 @@ function One({ e, draft }: { e: Evaluation; draft: boolean }) {
       {codeDefault ? <p className="text-sm">{t("evaluate.codeDefault")}</p> : <Value json={e.valueJson} />}
       <p className="text-sm text-pretty text-muted-foreground">{known ? t(`evaluate.why.${e.reason as Reason}`) : e.reason}</p>
       <Facts
+        align="end"
         items={[
-          { key: "variant", label: t("evaluate.variant"), value: e.variant ? <Badge variant="secondary" className="h-6 px-2.5 font-mono">{e.variant}</Badge> : "—" },
-          ...(e.rule ? [{ key: "rule", label: t("evaluate.rule"), value: <span className="font-mono text-[13px]">{e.rule}</span> }] : []),
+          [t("evaluate.variant"), e.variant ? <Badge variant="secondary" className="h-6 px-2.5 font-mono">{e.variant}</Badge> : "—"],
+          !!e.rule && [t("evaluate.rule"), <span className="font-mono text-[13px]">{e.rule}</span>],
           // A bucket is one of ten thousand: a percentage to two places.
-          ...(e.bucket >= 0 && e.reason === "rule" ? [{ key: "bucket", label: t("evaluate.bucket"), value: <span className="tabular-nums">{(e.bucket / 100).toFixed(2)}%</span> }] : []),
-          { key: "release", label: t("evaluate.from"), value: draft ? t("nav.pages.draft") : `v${e.releaseVersion}` },
+          e.bucket >= 0 && e.reason === "rule" && [t("evaluate.bucket"), <span className="tabular-nums">{(e.bucket / 100).toFixed(2)}%</span>],
+          [t("evaluate.from"), draft ? t("nav.pages.draft") : `v${e.releaseVersion}`],
         ]}
       />
     </div>

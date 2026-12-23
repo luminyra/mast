@@ -1,18 +1,17 @@
+import { DataTable } from "@luminyra/console/data-table/data-table";
+import { columns } from "@luminyra/console/lib/table";
+import { SelectDropdown } from "@luminyra/console/select-dropdown";
+import { Badge } from "@luminyra/console/ui/badge";
+import { Card } from "@luminyra/console/ui/card";
+import { Hint, When } from "@luminyra/console/when";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
 import type { TFunction } from "i18next";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Actor } from "@/components/actor";
-import { DataTable } from "@/components/data-table/data-table";
-import { columns } from "@/components/data-table/features";
-import { ErrorAlert } from "@/components/error-alert";
 import { PageHeader } from "@/components/page-header";
-import { SelectDropdown } from "@/components/select-dropdown";
-import { Badge } from "@/components/ui/badge";
-import { Card } from "@/components/ui/card";
-import { Hint, When } from "@/components/when";
 import { api, appPath, type AuditEntry } from "@/lib/api";
 import { scopePath, useScope } from "@/lib/scope";
 
@@ -92,13 +91,13 @@ export function Audit() {
   return (
     <>
       <PageHeader wide title={t("nav.pages.audit")} description={t("audit.description")} />
-      <ErrorAlert error={log.error} className="mb-4" />
       <Card className="py-0">
         <DataTable
           key={`${app} ${action}`}
           columns={cols}
           rowId={(e) => e.id}
           loading={log.isPending}
+          error={log.error}
           empty={action ? t("common.noMatches") : t("audit.empty")}
           pageSize={50}
           toolbar={<SelectDropdown size="sm" className="w-52" aria-label={t("audit.action")} value={action || "*"} onChange={(v) => setAction(v === "*" ? "" : v)} items={[{ value: "*", label: t("audit.all") }, ...Object.keys(actions).map((a) => ({ value: a, label: t(`audit.actions.${a.replaceAll(".", "_") as "flag_killed"}`) }))]} />}

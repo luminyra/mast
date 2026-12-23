@@ -1,6 +1,5 @@
+import { serverURL } from "@luminyra/console/lib/server";
 import i18next from "i18next";
-
-import { serverURL } from "./server";
 
 // The console is deployed apart from mast. config.json, beside
 // index.html, names the mast it talks to; without it, or

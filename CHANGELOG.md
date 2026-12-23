@@ -4,6 +4,17 @@ All notable changes to mast are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- The console's shell, tables, forms, dialogs and tickets come from `@luminyra/console`, the package Luminyra's consoles share, in place of its own copies. Pages, fields and permissions are the same.
+
+### Fixed
+
+- A list that could not be read says why in place of its rows, and no longer also says that it is empty.
+- In the user menu, the arrow keys reach the theme colors.
+- A detail page has its heading while it loads.
+- A quick second click on the button of a dialog or a form no longer sends it twice.
+
 ## [0.2.0] - 2026-12-23
 
 Released as `v0.2.0`. The schema is unchanged. Only the console changes; deploy it again.

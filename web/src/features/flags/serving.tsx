@@ -1,6 +1,6 @@
+import { Badge } from "@luminyra/console/ui/badge";
 import { useTranslation } from "react-i18next";
 
-import { Badge } from "@/components/ui/badge";
 import type { Flag } from "@/lib/doc";
 
 // Serving says in a word what callers get from the live release.

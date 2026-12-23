@@ -1,6 +1,6 @@
+import { Hint } from "@luminyra/console/when";
 import { useTranslation } from "react-i18next";
 
-import { Hint } from "@/components/when";
 import { useSession } from "@/context/session";
 
 // Actor is who did something. mast keeps ward's user IDs, not names, so

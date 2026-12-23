@@ -1,6 +1,6 @@
+import { Badge } from "@luminyra/console/ui/badge";
 import { useTranslation } from "react-i18next";
 
-import { Badge } from "@/components/ui/badge";
 import type { ExperimentState } from "@/lib/api";
 import type { Change } from "@/lib/doc";
 import type { InstanceState } from "@/lib/instances";

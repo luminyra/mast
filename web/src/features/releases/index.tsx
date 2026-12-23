@@ -1,16 +1,15 @@
+import { DataTable } from "@luminyra/console/data-table/data-table";
+import { columns } from "@luminyra/console/lib/table";
+import { Badge } from "@luminyra/console/ui/badge";
+import { Card } from "@luminyra/console/ui/card";
+import { When } from "@luminyra/console/when";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
 import { Actor } from "@/components/actor";
-import { DataTable } from "@/components/data-table/data-table";
-import { columns } from "@/components/data-table/features";
-import { ErrorAlert } from "@/components/error-alert";
 import { LoadOlder } from "@/components/load-older";
 import { PageHeader } from "@/components/page-header";
-import { Badge } from "@/components/ui/badge";
-import { Card } from "@/components/ui/card";
-import { When } from "@/components/when";
 import type { Release } from "@/lib/api";
 import { shortSHA } from "@/lib/format";
 import { releasePagesQuery } from "@/lib/queries";
@@ -45,9 +44,8 @@ export function Releases() {
   return (
     <>
       <PageHeader title={t("nav.pages.releases")} description={t("releases.description")} />
-      <ErrorAlert error={list.error} className="mb-4" />
       <Card className="py-0">
-        <DataTable columns={cols} rowId={(r) => r.version} data={releases} loading={list.isPending} search={releases?.length ? t("releases.search") : undefined} empty={t("releases.empty")} />
+        <DataTable columns={cols} rowId={(r) => r.version} data={releases} loading={list.isPending} error={list.error} search={releases?.length ? t("releases.search") : undefined} empty={t("releases.empty")} />
       </Card>
       <LoadOlder list={list} />
     </>

@@ -1,7 +1,6 @@
+import { Button } from "@luminyra/console/ui/button";
 import type { UseInfiniteQueryResult } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-
-import { Button } from "@/components/ui/button";
 
 // LoadOlder reads the next page of a list below the rows it adds to, so
 // that the search box reaches them too.

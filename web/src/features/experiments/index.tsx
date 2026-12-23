@@ -1,15 +1,14 @@
+import { DataTableColumnHeader } from "@luminyra/console/data-table/column-header";
+import { DataTable } from "@luminyra/console/data-table/data-table";
+import { columns } from "@luminyra/console/lib/table";
+import { Card } from "@luminyra/console/ui/card";
+import { When } from "@luminyra/console/when";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearch } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
 import { ExperimentBadge } from "@/components/badges";
-import { DataTableColumnHeader } from "@/components/data-table/column-header";
-import { DataTable } from "@/components/data-table/data-table";
-import { columns } from "@/components/data-table/features";
-import { ErrorAlert } from "@/components/error-alert";
 import { PageHeader } from "@/components/page-header";
-import { Card } from "@/components/ui/card";
-import { When } from "@/components/when";
 import { useSession } from "@/context/session";
 import { NewExperiment } from "@/features/experiments/new-experiment";
 import type { Experiment } from "@/lib/api";
@@ -51,9 +50,8 @@ export function Experiments() {
   return (
     <>
       <PageHeader title={t("nav.pages.experiments")} description={t("experiments.description")} actions={can("editor") && <NewExperiment flag={flag} />} />
-      <ErrorAlert error={list.error} className="mb-4" />
       <Card className="py-0">
-        <DataTable columns={cols} rowId={(e) => e.id} data={list.data} loading={list.isPending} search={list.data?.length ? t("experiments.search") : undefined} empty={t("experiments.empty")} />
+        <DataTable columns={cols} rowId={(e) => e.id} data={list.data} loading={list.isPending} error={list.error} search={list.data?.length ? t("experiments.search") : undefined} empty={t("experiments.empty")} />
       </Card>
     </>
   );

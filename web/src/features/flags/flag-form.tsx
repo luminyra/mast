@@ -1,4 +1,11 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+import { ErrorAlert } from "@luminyra/console/error-alert";
+import { FormField } from "@luminyra/console/form-field";
+import { Row, Settings } from "@luminyra/console/section";
+import { Button } from "@luminyra/console/ui/button";
+import { FieldGroup } from "@luminyra/console/ui/field";
+import { Spinner } from "@luminyra/console/ui/spinner";
+import { Textarea } from "@luminyra/console/ui/textarea";
 import { useMutation } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useMemo } from "react";
@@ -6,15 +13,8 @@ import { type Control, useFieldArray, useForm, type UseFormReturn, useWatch } fr
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
-import { ErrorAlert } from "@/components/error-alert";
 import { ChoiceField, SelectField, SwitchField, TextField } from "@/components/fields";
-import { FormField } from "@/components/form-field";
-import { Row, Settings } from "@/components/section";
 import { TagInput } from "@/components/tag-input";
-import { Button } from "@/components/ui/button";
-import { FieldGroup } from "@/components/ui/field";
-import { Spinner } from "@/components/ui/spinner";
-import { Textarea } from "@/components/ui/textarea";
 import { useSession } from "@/context/session";
 import { flagSchema, type FormValues } from "@/features/flags/schema";
 import { type Doc, type Flag, type FlagType, flagTypes, listConditions, variantsOf } from "@/lib/doc";

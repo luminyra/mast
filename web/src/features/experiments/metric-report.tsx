@@ -1,9 +1,9 @@
-import { useTranslation } from "react-i18next";
+import { Section } from "@luminyra/console/section";
+import { Badge } from "@luminyra/console/ui/badge";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@luminyra/console/ui/table";
 import { cn } from "cn";
+import { useTranslation } from "react-i18next";
 
-import { Section } from "@/components/section";
-import { Badge } from "@/components/ui/badge";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { MetricResult, VariantStats } from "@/lib/api";
 import { count, percent, pValue, signed } from "@/lib/format";
 

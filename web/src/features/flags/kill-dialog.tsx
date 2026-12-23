@@ -1,4 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+import { FormDialog } from "@luminyra/console/form-dialog";
+import { Button } from "@luminyra/console/ui/button";
 import { OctagonX, RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
@@ -6,8 +8,6 @@ import { useTranslation } from "react-i18next";
 import { z } from "zod";
 
 import { TextField } from "@/components/fields";
-import { FormDialog } from "@/components/form-dialog";
-import { Button } from "@/components/ui/button";
 import { api, enc, envPath } from "@/lib/api";
 import { useScope } from "@/lib/scope";
 

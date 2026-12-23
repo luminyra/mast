@@ -1,8 +1,8 @@
+import { passHint, passOther, PassPage } from "@luminyra/console/pass-page";
+import { Button } from "@luminyra/console/ui/button";
 import { LogOut } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { passHint, passOther, PassPage } from "@/components/pass-page";
-import { Button } from "@/components/ui/button";
 import { useSession } from "@/context/session";
 
 // NoApps is what the console shows when mast serves no app.

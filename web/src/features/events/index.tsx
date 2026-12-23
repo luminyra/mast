@@ -1,3 +1,14 @@
+import { DataTable } from "@luminyra/console/data-table/data-table";
+import { ErrorAlert } from "@luminyra/console/error-alert";
+import { Facts } from "@luminyra/console/facts";
+import { columns } from "@luminyra/console/lib/table";
+import { Section } from "@luminyra/console/section";
+import { Segmented } from "@luminyra/console/segmented";
+import { SelectDropdown } from "@luminyra/console/select-dropdown";
+import { Badge } from "@luminyra/console/ui/badge";
+import { Button } from "@luminyra/console/ui/button";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@luminyra/console/ui/input-group";
+import { When } from "@luminyra/console/when";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Search } from "lucide-react";
@@ -5,19 +16,8 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { TimeChart } from "@/components/charts/time-chart";
-import { DataTable } from "@/components/data-table/data-table";
-import { columns } from "@/components/data-table/features";
-import { ErrorAlert } from "@/components/error-alert";
-import { Facts } from "@/components/facts";
 import { JSONDialog } from "@/components/json-dialog";
 import { PageHeader } from "@/components/page-header";
-import { Section } from "@/components/section";
-import { Segmented } from "@/components/segmented";
-import { SelectDropdown } from "@/components/select-dropdown";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
-import { When } from "@/components/when";
 import { useEventNames } from "@/features/experiments/new-experiment";
 import type { StoredEvent } from "@/lib/api";
 import { bucketLabel, count, time } from "@/lib/format";
@@ -72,7 +72,6 @@ export function Events() {
   return (
     <>
       <PageHeader title={t("nav.pages.events")} description={t("events.description")} />
-      <ErrorAlert error={list.error} className="mb-4" />
       <div className="flex flex-col gap-6">
         <Series name={name || top} />
         <Section flush title={t("events.recent")}>
@@ -83,6 +82,7 @@ export function Events() {
             pageSize={50}
             cursor={{ pages: list.data?.pages.map((p) => p.items) ?? [], hasMore: list.hasNextPage, loading: list.isFetchingNextPage, load: list.fetchNextPage }}
             loading={list.isPending}
+            error={list.error}
             empty={name || subject ? t("events.noMatches") : t("events.empty")}
             toolbar={
               <div className="flex w-full flex-wrap items-center gap-2">
@@ -101,14 +101,15 @@ export function Events() {
       <JSONDialog title={open?.name ?? ""} json={open?.propertiesJson} open={!!open} onClose={() => setOpen(null)}>
         {open && (
           <Facts
+            align="end"
             items={[
-              { key: "id", label: "ID", value: <span className="font-mono text-xs break-all">{open.eventId}</span> },
-              ...(open.subjectId ? [{ key: "subject", label: t("events.subject"), value: <span className="font-mono text-[13px] break-all">{open.subjectId}</span> }] : []),
-              ...(open.anonymousId ? [{ key: "anonymous", label: t("events.anonymousId"), value: <span className="font-mono text-[13px] break-all">{open.anonymousId}</span> }] : []),
-              ...(open.orgId ? [{ key: "org", label: t("evaluate.org"), value: <span className="font-mono text-[13px] break-all">{open.orgId}</span> }] : []),
-              ...(open.hasValue ? [{ key: "value", label: t("events.value"), value: open.value.toLocaleString() }] : []),
-              { key: "occurred", label: t("events.occurred"), value: time(open.occurredAt) },
-              { key: "received", label: t("events.received"), value: time(open.receivedAt) },
+              ["ID", <span className="font-mono text-xs break-all">{open.eventId}</span>],
+              !!open.subjectId && [t("events.subject"), <span className="font-mono text-[13px] break-all">{open.subjectId}</span>],
+              !!open.anonymousId && [t("events.anonymousId"), <span className="font-mono text-[13px] break-all">{open.anonymousId}</span>],
+              !!open.orgId && [t("evaluate.org"), <span className="font-mono text-[13px] break-all">{open.orgId}</span>],
+              open.hasValue && [t("events.value"), open.value.toLocaleString()],
+              [t("events.occurred"), time(open.occurredAt)],
+              [t("events.received"), time(open.receivedAt)],
             ]}
           />
         )}

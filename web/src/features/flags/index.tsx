@@ -1,3 +1,9 @@
+import { DataTableColumnHeader } from "@luminyra/console/data-table/column-header";
+import { DataTable } from "@luminyra/console/data-table/data-table";
+import { columns } from "@luminyra/console/lib/table";
+import { Segmented } from "@luminyra/console/segmented";
+import { Button } from "@luminyra/console/ui/button";
+import { Card } from "@luminyra/console/ui/card";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, FileDiff, Plus } from "lucide-react";
@@ -5,15 +11,8 @@ import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ChangeBadge } from "@/components/badges";
-import { DataTable } from "@/components/data-table/data-table";
-import { DataTableColumnHeader } from "@/components/data-table/column-header";
-import { columns } from "@/components/data-table/features";
-import { ErrorAlert } from "@/components/error-alert";
 import { Note } from "@/components/note";
 import { PageHeader } from "@/components/page-header";
-import { Segmented } from "@/components/segmented";
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { useSession } from "@/context/session";
 import { KillDialog } from "@/features/flags/kill-dialog";
 import { Serving } from "@/features/flags/serving";
@@ -89,7 +88,6 @@ export function Flags() {
   return (
     <>
       <PageHeader title={t("nav.pages.flags")} description={t("flags.description")} actions={add} />
-      <ErrorAlert error={w.error} className="mb-4" />
       {changed > 0 && (
         <Note
           className="mb-6"
@@ -110,6 +108,7 @@ export function Flags() {
           rowId={(r) => r.key}
           data={shown}
           loading={w.isPending}
+          error={w.error}
           search={rows.length > 0 ? t("flags.search") : undefined}
           toolbar={rows.length > 0 && <Segmented label={t("flags.view")} value={view} onChange={setView} items={views.map((v) => ({ value: v, label: t(`flags.views.${v}`) }))} />}
           empty={

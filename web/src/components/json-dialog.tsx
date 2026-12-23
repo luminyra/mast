@@ -1,8 +1,8 @@
+import { CopyButton } from "@luminyra/console/copy-button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@luminyra/console/ui/dialog";
 import { type ReactNode, useState } from "react";
 
-import { CopyButton } from "@/components/copy-button";
 import { CodeBlock } from "@/components/diff-view";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 // JSONDialog shows a record's JSON, with what else is known above it. It
 // keeps its last record while it closes, so that it does not go blank.

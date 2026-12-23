@@ -1,4 +1,9 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+import { FormDialog } from "@luminyra/console/form-dialog";
+import { FormField } from "@luminyra/console/form-field";
+import { SelectDropdown } from "@luminyra/console/select-dropdown";
+import { Button } from "@luminyra/console/ui/button";
+import { Textarea } from "@luminyra/console/ui/textarea";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Plus, Trash2 } from "lucide-react";
@@ -8,12 +13,7 @@ import { useTranslation } from "react-i18next";
 import { z } from "zod";
 
 import { ChoiceField, SelectField, TextField } from "@/components/fields";
-import { FormDialog } from "@/components/form-dialog";
-import { FormField } from "@/components/form-field";
 import { Note } from "@/components/note";
-import { SelectDropdown } from "@/components/select-dropdown";
-import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
 import { api, envPath, type Experiment } from "@/lib/api";
 import { type Flag, variantsOf } from "@/lib/doc";
 import { eventsQuery, schemasQuery, workspaceQuery } from "@/lib/queries";

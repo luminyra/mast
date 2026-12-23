@@ -1,4 +1,15 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+import { ErrorAlert } from "@luminyra/console/error-alert";
+import { type Fact, Facts } from "@luminyra/console/facts";
+import { FormDialog } from "@luminyra/console/form-dialog";
+import { FormField } from "@luminyra/console/form-field";
+import { NotFound } from "@luminyra/console/not-found";
+import { Section } from "@luminyra/console/section";
+import { Button } from "@luminyra/console/ui/button";
+import { Skeleton } from "@luminyra/console/ui/skeleton";
+import { Spinner } from "@luminyra/console/ui/spinner";
+import { Textarea } from "@luminyra/console/ui/textarea";
+import { Hint, When } from "@luminyra/console/when";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import { Flag as FlagIcon, FlaskConical, Pause, Play } from "lucide-react";
@@ -8,21 +19,10 @@ import { useTranslation } from "react-i18next";
 import { z } from "zod";
 
 import { ExperimentBadge } from "@/components/badges";
-import { ErrorAlert } from "@/components/error-alert";
-import { Facts } from "@/components/facts";
 import { SelectField } from "@/components/fields";
-import { FormDialog } from "@/components/form-dialog";
-import { FormField } from "@/components/form-field";
 import { IdTicket, IdTicketSkeleton } from "@/components/id-ticket";
 import { Note } from "@/components/note";
-import { Section } from "@/components/section";
-import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Spinner } from "@/components/ui/spinner";
-import { Textarea } from "@/components/ui/textarea";
-import { Hint, When } from "@/components/when";
 import { useSession } from "@/context/session";
-import { NotFound } from "@/features/errors/not-found";
 import { MetricReport } from "@/features/experiments/metric-report";
 import { api, ApiError, enc, envPath, type Experiment, type Metric, type Results } from "@/lib/api";
 import { count, pValue } from "@/lib/format";
@@ -95,33 +95,33 @@ export function ExperimentPage() {
           {r && (
             <Section title={t("experiments.health")}>
               <Facts
+                align="end"
                 items={[
-                  { key: "exposed", label: t("experiments.exposed"), value: <span className="font-medium tabular-nums">{count(Number(r.srm?.totalExposures ?? 0))}</span> },
-                  {
-                    key: "srm",
-                    label: <Hint content={t("experiments.srmNote")}>{t("experiments.srm")}</Hint>,
-                    value: r.srm && Number(r.srm.totalExposures) > 0 ? <span className={r.srm.mismatch ? "text-destructive" : "text-success"}>{r.srm.mismatch ? t("experiments.srmBad") : t("experiments.srmGood")} · p {r.srm.pValue < 0.001 ? "" : "= "}{pValue(r.srm.pValue)}</span> : "—",
-                  },
-                  { key: "at", label: t("experiments.computed"), value: <When value={r.computedAt} ago /> },
+                  [t("experiments.exposed"), <span className="font-medium tabular-nums">{count(Number(r.srm?.totalExposures ?? 0))}</span>],
+                  [
+                    <Hint content={t("experiments.srmNote")}>{t("experiments.srm")}</Hint>,
+                    r.srm && Number(r.srm.totalExposures) > 0 ? <span className={r.srm.mismatch ? "text-destructive" : "text-success"}>{r.srm.mismatch ? t("experiments.srmBad") : t("experiments.srmGood")} · p {r.srm.pValue < 0.001 ? "" : "= "}{pValue(r.srm.pValue)}</span> : "—",
+                  ],
+                  [t("experiments.computed"), <When value={r.computedAt} ago />],
                 ]}
               />
             </Section>
           )}
           <Section title={t("experiments.setup")}>
             <Facts
+              align="end"
               items={[
-                ...x.expectedWeights.map((w) => ({
-                  key: w.variant,
-                  label: (
+                ...x.expectedWeights.map((w): Fact => [
+                  (
                     <span className="font-mono text-[13px]">
                       {w.variant}
                       {w.variant === x.controlVariant && <span className="font-sans text-xs"> · {t("experiments.control")}</span>}
                     </span>
                   ),
-                  value: <span className="tabular-nums">{Math.round((w.weight / total) * 1000) / 10}%</span>,
-                })),
-                ...(x.primaryMetric ? [{ key: "metric", label: t("experiments.primary"), value: <MetricLine m={x.primaryMetric} /> }] : []),
-                ...x.guardrailMetrics.map((m, i) => ({ key: `g${i}`, label: t("experiments.guardrail", { n: i + 1 }), value: <MetricLine m={m} /> })),
+                  <span className="tabular-nums">{Math.round((w.weight / total) * 1000) / 10}%</span>,
+                ]),
+                !!x.primaryMetric && [t("experiments.primary"), <MetricLine m={x.primaryMetric} />],
+                ...x.guardrailMetrics.map((m, i): Fact => [t("experiments.guardrail", { n: i + 1 }), <MetricLine m={m} />]),
               ]}
             />
           </Section>

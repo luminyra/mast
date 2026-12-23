@@ -1,20 +1,21 @@
+import { DocumentTitle } from "@luminyra/console/console";
+import { ErrorAlert } from "@luminyra/console/error-alert";
+import { Facts } from "@luminyra/console/facts";
+import { Section } from "@luminyra/console/section";
+import { Badge } from "@luminyra/console/ui/badge";
+import { Button } from "@luminyra/console/ui/button";
+import { Skeleton } from "@luminyra/console/ui/skeleton";
+import { When } from "@luminyra/console/when";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { cn } from "cn";
 import { ArrowRight, FileDiff } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { cn } from "cn";
 
 import { Actor } from "@/components/actor";
 import { ExperimentBadge, InstanceBadge } from "@/components/badges";
-import { ErrorAlert } from "@/components/error-alert";
-import { Facts } from "@/components/facts";
 import { EnvBadge } from "@/components/page-header";
-import { Section } from "@/components/section";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
-import { When } from "@/components/when";
 import { useSession } from "@/context/session";
 import type { Release } from "@/lib/api";
 import { shortSHA } from "@/lib/format";
@@ -43,7 +44,7 @@ export function Overview() {
   const running = experiments.data?.filter((e) => e.state === "EXPERIMENT_STATE_RUNNING" || e.state === "EXPERIMENT_STATE_PAUSED") ?? [];
   return (
     <>
-      <title>{`${t("nav.pages.overview")} · ${scope.app} · mast`}</title>
+      <DocumentTitle>{`${t("nav.pages.overview")} · ${scope.app}`}</DocumentTitle>
       <section className="ticket mb-6 grid overflow-hidden rounded-3xl bg-ticket [--art:17rem] [--notch:12px] [--stub:calc(100%-var(--art))] max-lg:mask-none lg:grid-cols-[1fr_var(--art)] xl:[--art:24rem]">
         <div className="flex min-w-0 flex-col p-5 sm:p-8 xl:p-10">
           <div className="flex flex-wrap items-start justify-between gap-4">
@@ -138,7 +139,7 @@ export function Overview() {
             )}
           </Section>
           <Section title={t("nav.pages.instances")} action={<More to={scope.to("instances")}>{t("overview.allInstances")}</More>}>
-            <Facts items={instanceStates.map((s) => ({ key: s, label: <InstanceBadge state={s} />, value: <span className={cn("tabular-nums", tally[s] ? "font-medium" : "text-muted-foreground")}>{tally[s]}</span> }))} />
+            <Facts align="end" items={instanceStates.map((s) => [<InstanceBadge state={s} />, <span className={cn("tabular-nums", tally[s] ? "font-medium" : "text-muted-foreground")}>{tally[s]}</span>])} />
           </Section>
         </div>
       </div>

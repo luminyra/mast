@@ -1,19 +1,19 @@
+import { AccentPicker } from "@luminyra/console/accent-picker";
+import { CopyButton } from "@luminyra/console/copy-button";
+import { ErrorAlert } from "@luminyra/console/error-alert";
+import { type Fact, Facts } from "@luminyra/console/facts";
+import { type Language, languages } from "@luminyra/console/lib/i18n";
+import { Row, Settings } from "@luminyra/console/section";
+import { Segmented } from "@luminyra/console/segmented";
+import { useTheme } from "@luminyra/console/theme-provider";
+import { Badge } from "@luminyra/console/ui/badge";
+import { Skeleton } from "@luminyra/console/ui/skeleton";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import { AccentPicker } from "@/components/accent-picker";
-import { CopyButton } from "@/components/copy-button";
-import { ErrorAlert } from "@/components/error-alert";
-import { Facts } from "@/components/facts";
 import { PageHeader } from "@/components/page-header";
-import { Row, Settings } from "@/components/section";
-import { Segmented } from "@/components/segmented";
-import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
 import { useSession } from "@/context/session";
-import { useTheme } from "@/context/theme-provider";
-import { type Language, languages } from "@/i18n";
 import { goDuration } from "@/lib/format";
 import { settingsQuery } from "@/lib/queries";
 import { useScope } from "@/lib/scope";
@@ -36,9 +36,10 @@ export function SettingsPage() {
         <Row title={t("settings.connect")} description={t("settings.connectHint")}>
           <div className="flex flex-col gap-6">
             <Facts
+              align="end"
               items={[
-                { key: "app", label: t("settings.app"), value: <Copy value={scope.app} /> },
-                { key: "env", label: t("nav.environment"), value: <Copy value={scope.env} /> },
+                [t("settings.app"), <Copy value={scope.app} />],
+                [t("nav.environment"), <Copy value={scope.env} />],
               ]}
             />
             <Code title={t("settings.go")} text={goSnippet(scope.app, scope.env)} />
@@ -51,24 +52,22 @@ export function SettingsPage() {
           <>
             <Row title={t("settings.stream")} description={t("settings.streamHint")}>
               <Facts
+                align="end"
                 items={[
-                  { key: "on", label: t("settings.status"), value: <OnOff on={d.stream.enabled} /> },
-                  ...(d.stream.enabled
-                    ? [
-                        { key: "stream", label: t("settings.streamName"), value: <Mono>{d.stream.name}</Mono> },
-                        { key: "subjects", label: t("settings.subjects"), value: <Mono>{`${d.stream.subjectPrefix}.>`}</Mono> },
-                      ]
-                    : []),
+                  [t("settings.status"), <OnOff on={d.stream.enabled} />],
+                  d.stream.enabled && [t("settings.streamName"), <Mono>{d.stream.name}</Mono>],
+                  d.stream.enabled && [t("settings.subjects"), <Mono>{`${d.stream.subjectPrefix}.>`}</Mono>],
                 ]}
               />
             </Row>
             <Row title={t("settings.webhook")} description={t("settings.webhookHint")}>
               {d.webhook ? (
                 <Facts
+                  align="end"
                   items={[
-                    { key: "state", label: t("settings.status"), value: d.webhook.usable ? <Badge variant="success">{t("settings.on")}</Badge> : <Badge variant="destructive">{t("settings.badSecret")}</Badge> },
-                    { key: "host", label: t("settings.host"), value: <Mono>{d.webhook.host}</Mono> },
-                    { key: "events", label: t("nav.pages.events"), value: d.webhook.events?.length ? <span className="flex flex-wrap justify-end gap-1.5">{d.webhook.events.map((e) => <Badge key={e} variant="secondary" className="font-mono">{e}</Badge>)}</span> : t("settings.everyEvent") },
+                    [t("settings.status"), d.webhook.usable ? <Badge variant="success">{t("settings.on")}</Badge> : <Badge variant="destructive">{t("settings.badSecret")}</Badge>],
+                    [t("settings.host"), <Mono>{d.webhook.host}</Mono>],
+                    [t("nav.pages.events"), d.webhook.events?.length ? <span className="flex flex-wrap justify-end gap-1.5">{d.webhook.events.map((e) => <Badge key={e} variant="secondary" className="font-mono">{e}</Badge>)}</span> : t("settings.everyEvent")],
                   ]}
                 />
               ) : (
@@ -78,18 +77,16 @@ export function SettingsPage() {
             <Row title={t("settings.platforms")} description={t("settings.platformsHint")}>
               {d.platforms?.length ? (
                 <Facts
-                  items={d.platforms.map((p) => ({
-                    key: p.name,
-                    label: <span className="font-medium text-foreground">{p.name}</span>,
-                    value: (
-                      <span className="flex flex-wrap items-center justify-end gap-2">
-                        <Mono>{p.stream}</Mono>
-                        <Badge variant="outline" className="font-mono">
-                          {p.env}
-                        </Badge>
-                      </span>
-                    ),
-                  }))}
+                  align="end"
+                  items={d.platforms.map((p): Fact => [
+                    <span className="font-medium text-foreground">{p.name}</span>,
+                    <span className="flex flex-wrap items-center justify-end gap-2">
+                      <Mono>{p.stream}</Mono>
+                      <Badge variant="outline" className="font-mono">
+                        {p.env}
+                      </Badge>
+                    </span>,
+                  ])}
                 />
               ) : (
                 <p className="text-sm text-muted-foreground">{t("settings.noPlatforms")}</p>
@@ -97,11 +94,12 @@ export function SettingsPage() {
             </Row>
             <Row title={t("settings.data")} description={t("settings.dataHint")}>
               <Facts
+                align="end"
                 items={[
-                  { key: "limit", label: t("settings.limit"), value: d.limits.ingestPerWindow > 0 ? t("settings.limitValue", { events: d.limits.ingestPerWindow.toLocaleString(), window: goDuration(d.limits.window) }) : t("settings.noLimit") },
-                  { key: "rollup", label: t("settings.rollup"), value: t("settings.rollupValue", { every: goDuration(d.rollup.every), dayEvery: goDuration(d.rollup.dayEvery) }) },
-                  { key: "archive", label: t("settings.archive"), value: d.archive.enabled ? t("settings.archiveValue", { age: goDuration(d.archive.hotMaxAge) }) : <OnOff on={false} /> },
-                  ...(d.archive.enabled ? [{ key: "where", label: d.archive.kind === "bucket" ? t("settings.bucket") : t("settings.directory"), value: <Mono>{d.archive.location}</Mono> }] : []),
+                  [t("settings.limit"), d.limits.ingestPerWindow > 0 ? t("settings.limitValue", { events: d.limits.ingestPerWindow.toLocaleString(), window: goDuration(d.limits.window) }) : t("settings.noLimit")],
+                  [t("settings.rollup"), t("settings.rollupValue", { every: goDuration(d.rollup.every), dayEvery: goDuration(d.rollup.dayEvery) })],
+                  [t("settings.archive"), d.archive.enabled ? t("settings.archiveValue", { age: goDuration(d.archive.hotMaxAge) }) : <OnOff on={false} />],
+                  d.archive.enabled && [d.archive.kind === "bucket" ? t("settings.bucket") : t("settings.directory"), <Mono>{d.archive.location}</Mono>],
                 ]}
               />
             </Row>

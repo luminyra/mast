@@ -1,14 +1,14 @@
+import { CopyButton } from "@luminyra/console/copy-button";
+import { ErrorAlert } from "@luminyra/console/error-alert";
+import { Button } from "@luminyra/console/ui/button";
+import { Spinner } from "@luminyra/console/ui/spinner";
+import { Textarea } from "@luminyra/console/ui/textarea";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
-import { CopyButton } from "@/components/copy-button";
 import { CodeBlock } from "@/components/diff-view";
-import { ErrorAlert } from "@/components/error-alert";
-import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
-import { Textarea } from "@/components/ui/textarea";
 
 // JSONEditor edits a document as text. It says at once where the text is
 // no JSON; whether mast takes it shows when it is saved.
@@ -36,7 +36,7 @@ export function JSONEditor({ text, label, readOnly, onSave }: { text: string; la
   return (
     <div className="flex flex-col gap-4">
       <Textarea aria-label={label} aria-invalid={!!broken} value={value} spellCheck={false} onChange={(e) => setValue(e.target.value)} className="min-h-80 font-mono text-[12.5px]! leading-5 [tab-size:2]" />
-      <ErrorAlert error={broken ? t("draft.notJSON", { reason: broken }) : save.error} onReload={save.reset} />
+      <ErrorAlert error={broken ? t("draft.notJSON", { reason: broken }) : save.error} onDone={save.reset} />
       <div className="flex flex-wrap items-center gap-2">
         <Button disabled={!dirty || !!broken || save.isPending} onClick={() => save.mutate()}>
           {save.isPending && <Spinner />}

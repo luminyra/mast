@@ -1,14 +1,13 @@
+import { DataTableColumnHeader } from "@luminyra/console/data-table/column-header";
+import { DataTable } from "@luminyra/console/data-table/data-table";
+import { columns } from "@luminyra/console/lib/table";
+import { Card } from "@luminyra/console/ui/card";
+import { When } from "@luminyra/console/when";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 
 import { InstanceBadge } from "@/components/badges";
-import { DataTableColumnHeader } from "@/components/data-table/column-header";
-import { DataTable } from "@/components/data-table/data-table";
-import { columns } from "@/components/data-table/features";
-import { ErrorAlert } from "@/components/error-alert";
 import { PageHeader } from "@/components/page-header";
-import { Card } from "@/components/ui/card";
-import { When } from "@/components/when";
 import type { Instance } from "@/lib/api";
 import { instanceState } from "@/lib/instances";
 import { instancesQuery, workspaceQuery } from "@/lib/queries";
@@ -49,9 +48,8 @@ export function Instances() {
   return (
     <>
       <PageHeader title={t("nav.pages.instances")} description={t("instances.description")} />
-      <ErrorAlert error={list.error} className="mb-4" />
       <Card className="py-0">
-        <DataTable columns={cols} rowId={(i) => i.instanceId} data={list.data} loading={list.isPending} search={list.data?.length ? t("instances.search") : undefined} sorting={[{ id: "seen", desc: true }]} empty={t("instances.empty")} />
+        <DataTable columns={cols} rowId={(i) => i.instanceId} data={list.data} loading={list.isPending} error={list.error} search={list.data?.length ? t("instances.search") : undefined} sorting={[{ id: "seen", desc: true }]} empty={t("instances.empty")} />
       </Card>
     </>
   );

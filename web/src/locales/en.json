@@ -1,23 +1,9 @@
 {
   "common": {
     "areYouSure": "Are you sure?",
-    "cancel": "Cancel",
-    "close": "Close",
-    "copied": "Copied",
-    "copiedToClipboard": "Copied to the clipboard",
-    "copy": "Copy",
-    "copyRefused": "The browser did not allow copying.",
-    "delete": "Delete",
     "done": "Done",
-    "loading": "Loading",
-    "name": "Name",
     "new": "New",
-    "noMatches": "No matches.",
     "nothingHere": "Nothing here yet.",
-    "remove": "Remove",
-    "save": "Save",
-    "saved": "Saved",
-    "time": "Time",
     "retry": "Try again",
     "reload": "Reload",
     "you": "You",
@@ -39,12 +25,6 @@
   "nav": {
     "tagline": "flags & experiments",
     "toggleSidebar": "Toggle sidebar",
-    "menu": "Menu",
-    "language": "Language",
-    "appearance": "Appearance",
-    "system": "System",
-    "light": "Light",
-    "dark": "Dark",
     "signOut": "Sign out",
     "breadcrumb": "Breadcrumb",
     "apps": "Apps",
@@ -73,40 +53,18 @@
   },
   "finder": {
     "open": "Search pages, flags and experiments",
-    "button": "Search",
     "title": "Go to",
     "description": "Jump to a page, a flag or an experiment, switch the environment, or change a preference.",
     "placeholder": "Type a page, a flag or an experiment…",
-    "empty": "Nothing matches “{{query}}”.",
     "pages": "Pages",
-    "preferences": "Preferences",
-    "scheme": "Use the {{name}} scheme",
-    "language": "Switch to {{name}}",
-    "recent": "Recent",
-    "move": "Move",
-    "openHint": "Open",
-    "close": "Close",
     "switch": "Switch to"
   },
   "table": {
-    "actions": "Actions",
-    "pageOf": "Page {{page}} of {{pages}}",
-    "pageOfMore": "Page {{page}} of {{pages}}+",
-    "previous": "Previous page",
-    "next": "Next page",
-    "bulk": "Bulk actions",
-    "selected_one": "{{count}} selected",
-    "selected_other": "{{count}} selected",
-    "clear": "Clear",
-    "selectPage": "Select this page",
-    "selectRow": "Select row",
     "clearFilters": "Clear filters",
     "loadOlder": "Load older"
   },
   "notFound": {
-    "title": "Page not found",
-    "description": "There is no page at this address.",
-    "home": "Go to the overview"
+    "description": "There is no page at this address."
   },
   "noRole": {
     "title": "No access to mast",
@@ -118,19 +76,6 @@
     "label": "Differences between the two documents"
   },
   "accent": {
-    "label": "Theme color",
-    "use": "Use the {{name}} theme color",
-    "names": {
-      "blue": "Blue (default)",
-      "butter": "Butter",
-      "violet": "Violet",
-      "teal": "Teal",
-      "emerald": "Emerald",
-      "orange": "Orange",
-      "pink": "Pink",
-      "graphite": "Graphite",
-      "custom": "Custom color…"
-    },
     "description": "How the console looks in this browser.",
     "scheme": "Color scheme"
   },
