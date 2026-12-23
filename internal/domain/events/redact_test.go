@@ -53,6 +53,7 @@ func TestRedactNames(t *testing.T) {
 	hidden := []string{
 		"password", "passwd", "secret", "token", "api_key", "apikey", "authorization", "cookie", "private_key",
 		"credit_card", "card_number", "cvv", "ssn", // as before veil
+		"pwd_hash", "passcode2", "otpCode", "cvc2", "card_security_code", "social_security_number",
 		"password_hash", "credit_card_last4", "ssn_last4", "user_ssn", "client-secret-2", "apiKeyValue", "cookies",
 		"access_token", "refreshToken", "X-Api-Key", "otp", "signature", "credentials",
 		// "token" as a word anywhere, however the words are joined.

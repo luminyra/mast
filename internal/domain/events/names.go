@@ -11,8 +11,9 @@ import (
 // secretWords hide the value of a property wherever they are in its name,
 // which is compared in lower case and without separators.
 var secretWords = []string{
-	"password", "passwd", "secret", "apikey", "authorization", "cookie",
-	"privatekey", "creditcard", "cardnumber", "cvv",
+	"password", "passwd", "pwd", "passphrase", "passcode", "secret", "apikey",
+	"authorization", "cookie", "privatekey", "otpcode",
+	"creditcard", "cardnumber", "cvv", "cvc", "securitycode", "socialsecurity",
 }
 
 var separators = strings.NewReplacer("_", "", "-", "", ".", "", " ", "")
