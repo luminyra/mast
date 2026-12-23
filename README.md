@@ -18,7 +18,7 @@ mast hides credentials and personal data in the `properties` of an event with [v
 
 | Found in | Stored as |
 | --- | --- |
-| A property whose name says it is secret, whatever its type: it ends in `otp`, `signature`, `credentials` and the like, has the word `token` or `ssn` anywhere (`access_token_raw`, `sessionTokenV2`, `ssn_hash`), or contains `password`, `passwd`, `pwd`, `passphrase`, `passcode`, `secret`, `api_key`, `authorization`, `cookie`, `private_key`, `otp_code`, `credit_card`, `card_number`, `cvv`, `cvc`, `security_code` or `social_security` | `[REDACTED]` |
+| A property whose name says it is secret, whatever its type: it ends in `otp`, `signature`, `credentials` and the like, has the word `token`, `ssn`, `pin`, `iban`, `jwt` or `passport` anywhere (`access_token_raw`, `ssn_hash`, `cardPin`, `passport_no`), or contains `password`, `passwd`, `pwd`, `passphrase`, `passcode`, `secret`, `api_key`, `authorization`, `cookie`, `private_key`, `otp_code`, `credit_card`, `card_number`, `cvv`, `cvc`, `security_code` or `social_security` | `[REDACTED]` |
 | Text that is not a number, in a property whose name has `tokens`, or `token` in a count (`max_tokens`, `token_count`, `cost_per_token`), since `access_tokens` may hold the tokens themselves. Numbers in it are kept, and `token_type` is not treated as secret | `[REDACTED]` |
 | Keys with the prefixes of common providers (`sk-`, `ghp_`, `AKIA` and more) and mast's `mk_` and `bk_`, JSON Web Tokens, `Bearer` and `Basic` credentials, PEM private keys, passwords in URLs, and `password=…` or `access_token=…` in text | `[REDACTED:api_key]` and so on, the text around it kept |
 | Email addresses | `a***@example.com` |
@@ -31,6 +31,8 @@ Kept as they come:
 
 - the fields beside the properties: `event_id`, `subject_id`, `anonymous_id`, `org_id`, `name`, `env`, `source`, `value` and the times. **Do not put an email address or a phone number in `subject_id`.**
 - the `flag` and `variant` of an exposure, so experiments and metric series count as before;
+- `session_id` and `sessionId`, since analyses count and follow visits by them. **Never put the ID that signs a user in there, such as the value of a session cookie:** whoever can read the events could take over the session. Use an ID made for analytics, or a hash of the other. `session_token`, `session_secret` and `session_cookie` are hidden;
+- pins that are no PIN: `pinned`, `is_pinned`, `pins`, `map_pin`, and `pin_` followed by a detail such as `pin_id`, `pin_color`, `pin_count` or `pin_time`. A bare `pin`, `chat_pin` or `pin_date` is taken for a PIN and hidden, so call it `pinned`, `pinned_chat` or `pinned_at`;
 - numbers and booleans, unless the name of the property says it is secret. A phone or card number sent as a JSON number is not noticed, so send those as strings, or better not at all;
 - UUIDs, and digits in a property that is an identifier or a version by its name (`order_id`, `messageId`, `app_version`), in which only credentials, email addresses and resident identity numbers are hidden.
 

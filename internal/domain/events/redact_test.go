@@ -64,6 +64,15 @@ func TestRedactNames(t *testing.T) {
 		"tokenized_card", "tokenizationData", "token_type_token", "token_count_token", "refresh_token_and_max_tokens", "token_count_secret",
 		// So does "ssn".
 		"ssn_hash", "customer_ssn_raw", "customerSsnRaw", "userSSNHash", "SSN", "ssn2", "ssnlast4", "ssnumber", "userssn", "userssnhash", "userssnid", "customerssnurl", "ssn-value",
+		// A PIN, also where it could be another sort of pin.
+		"pin", "PIN", "card_pin", "cardPin", "cardPIN", "card-pin", "pin_code", "pinCode", "PINCode", "PINcode", "pincode", "PIN_CODE", "pin2",
+		"pin_hash", "pin_number", "pinNo", "pin_block", "user_pin", "userpin", "userpincode", "new_pin", "admin_pin", "cardpins", "card_pins",
+		"pin_value", "card_pin_raw", "encrypted_pin", "map_pin_code", "chat_pin", "pin_count_pin", "pin_date",
+		"jwt", "JWT", "user_jwt", "userJwt", "userJWT", "userjwt", "jwt_value", "jwt_payload", "jwts", "JWTs", "private_key_jwt",
+		"iban", "IBAN", "iban_number", "ibanNumber", "IBANNumber", "user_iban", "userIBAN", "useriban", "ibannumber", "ibans", "iban_last4", "iban2",
+		"passport", "passport_no", "passportNo", "passport_number", "userPassport", "userpassport", "passportno", "passports", "passport_country",
+		// session_id is kept, credentials of a session are not.
+		"session_token", "sessionToken", "session_secret", "sessionSecret", "session_cookie", "session_id_token", "session_jwt", "session_pin",
 	}
 	kept := []string{
 		"max_tokens", "token_count", "tokens_used", "tokenizer", "classname", "plan", "amount", "author", "card_type", "session_length",
@@ -71,6 +80,14 @@ func TestRedactNames(t *testing.T) {
 		"promptTokenCount", "access_token_type", "token_type_hint", "total_tokens_v2", "max_token", "cost_per_token", "input_cost_per_audio_token",
 		"output_token_details", "tokens_per_second", "token_budget", "token_price", "tokenUsage",
 		"class_name", "className", "cssname", "rssname", "passnumber", "businessname", "businessnumber", "process_node", "fitnessnotes", "go_to_kennel",
+		"session_id", "sessionId", "sessionID", "sessionid", "SESSION_ID", "session-id", "session_ids", "session_count",
+		// Pins on a map or a board, what is pinned, and what is said of a PIN.
+		"pinned", "is_pinned", "isPinned", "pinned_at", "pinnedVersion", "unpin", "unpinned", "pinning", "pins", "total_pins", "pins_count",
+		"pin_count", "pinCount", "pin_id", "pinId", "pin_color", "pinColor", "pin_time", "pinTime", "pin_position", "pin_lat", "pin_to_top",
+		"pin_type", "pin_status", "pin_length", "pin_attempts", "card_pin_attempts", "map_pin", "mapPin", "is_pin", "gpio_pin",
+		// Words with these in them.
+		"spin", "spinner", "shipping", "shippingCost", "mapping", "shopping", "typing", "ping", "ping_ms", "opinion", "pinterest", "pinyin",
+		"happiness", "heapInuse", "topindent", "pink", "alpine", "pinpoint", "taliban", "ibanez",
 	}
 	for _, name := range hidden {
 		for _, v := range []any{"x", 42.0, true, map[string]any{"a": 1.0}} {
@@ -97,6 +114,14 @@ func TestRedactNames(t *testing.T) {
 		"tokens":       RedactedValue, "token_type": "Bearer", "token_count": RedactedValue,
 	}; !reflect.DeepEqual(got, want) {
 		t.Errorf("tokens\n got %v\nwant %v", got, want)
+	}
+	// The sessions of a user are counted and followed by their IDs.
+	for _, name := range []string{"session_id", "sessionId", "sessionID", "session-id"} {
+		for _, id := range []string{"s_x9f3k2", "550e8400-e29b-41d4-a716-446655440000", "1766468609123"} {
+			if got := redacted("e", map[string]any{name: id})[name]; got != id {
+				t.Errorf("%s: %s is stored as %v", name, id, got)
+			}
+		}
 	}
 	// Names hold personal data too. They stay apart.
 	got := redacted("e", map[string]any{"ada@example.com": 1.0, "amy@example.com": 2.0, "n\x00": 3.0})

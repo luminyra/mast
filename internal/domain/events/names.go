@@ -14,6 +14,7 @@ var secretWords = []string{
 	"password", "passwd", "pwd", "passphrase", "passcode", "secret", "apikey",
 	"authorization", "cookie", "privatekey", "otpcode",
 	"creditcard", "cardnumber", "cvv", "cvc", "securitycode", "socialsecurity",
+	"jwt", "passport",
 }
 
 var separators = strings.NewReplacer("_", "", "-", "", ".", "", " ", "")
@@ -34,6 +35,29 @@ var (
 		"count", "counts", "limit", "limits", "usage", "used", "budget", "quota", "length", "size", "total", "cost", "price", "rate",
 	}
 	tokenAmounts = []string{"max", "min", "num", "total", "prompt", "completion", "input", "output", "cached", "reasoning"}
+)
+
+// Words beside "pin". A PIN is a few digits, which nothing but the name gives
+// away, so "pin" is one unless these say otherwise.
+var (
+	// pinHolders have a PIN, not a pin on a map or a pinned message.
+	pinHolders = []string{
+		"account", "admin", "atm", "backup", "bank", "card", "confirm", "credit", "customer", "debit", "device", "guest", "login", "my",
+		"new", "old", "payment", "recovery", "reset", "security", "sim", "transaction", "unlock", "user", "wallet",
+	}
+	// pinValues follow "pin" or "iban" in names of the PIN or IBAN itself.
+	pinValues = []string{"block", "code", "codes", "hash", "no", "num", "number", "numbers", "value"}
+	// pinPlaces come before the pin of a map, a board or a circuit, and "is"
+	// before a boolean.
+	pinPlaces = []string{"board", "drop", "dropped", "gpio", "is", "location", "map"}
+	// pinDetails follow "pin" in names whose value is no PIN, whichever
+	// sort of pin it is.
+	pinDetails = []string{
+		"at", "attempts", "board", "category", "color", "colour", "comment", "count", "enabled", "icon", "id", "ids", "image", "index",
+		"label", "lat", "latitude", "length", "limit", "lng", "location", "lon", "longitude", "map", "message", "name", "order", "position",
+		"post", "rank", "required", "set", "shape", "size", "state", "status", "style", "time", "title", "to", "top", "total", "type",
+		"url", "verified", "x", "y",
+	}
 )
 
 // otherKeys are the names that veil takes for secret, except those with
@@ -59,6 +83,12 @@ func meaningOf(name string) meaning {
 		}
 	}
 	if strings.Contains(lower, "ssn") && ssnName(words(name)) {
+		return secret
+	}
+	if strings.Contains(lower, "pin") && (joined(compact, "pin") || pinName(words(name))) {
+		return secret
+	}
+	if strings.Contains(lower, "iban") && (joined(compact, "iban") || ibanName(words(name))) {
 		return secret
 	}
 	if strings.Contains(lower, "token") {
@@ -122,6 +152,43 @@ func ssnName(words []string) bool {
 			w = after
 		}
 	})
+}
+
+// joined reports whether s is word written together with one that says whose
+// it is or what of it, as in cardpin, pincode and useribannumber. Other words
+// have "pin" in them too, such as spinner and shipping.
+func joined(s, word string) bool {
+	before, after, found := strings.Cut(s, word)
+	return found && (before != "" || after != "") &&
+		(before == "" || slices.Contains(pinHolders, before)) &&
+		(after == "" || slices.Contains(pinValues, after) || after == "s" && before != "")
+}
+
+// pinName tells names of a PIN, such as card_pin and pin_hash, from those of
+// pins on a map and of what is pinned, such as map_pin and pin_color. "pins"
+// are the latter unless they have a holder, as in card_pins.
+func pinName(words []string) bool {
+	for i, w := range words {
+		before, after := "", ""
+		if i > 0 {
+			before = words[i-1]
+		}
+		if i+1 < len(words) {
+			after = words[i+1]
+		}
+		switch {
+		case slices.Contains(pinDetails, after):
+		case w == "pin" && (after != "" || !slices.Contains(pinPlaces, before)),
+			w == "pins" && slices.Contains(pinHolders, before),
+			joined(w, "pin"):
+			return true
+		}
+	}
+	return false
+}
+
+func ibanName(words []string) bool {
+	return slices.ContainsFunc(words, func(w string) bool { return w == "iban" || w == "ibans" || joined(w, "iban") })
 }
 
 // tokenName tells names of credentials, such as access_token_raw, from those
