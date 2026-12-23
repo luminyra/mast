@@ -5,7 +5,9 @@ package persistence_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,17 +21,32 @@ import (
 
 // More history than one run has time for is counted over several, each going
 // on where the last one stopped, and every one of them counts the current
-// hour and day.
+// hour and day. A run's time is up after a number of hours it counted, not
+// after a while, so that it ends at the same place on any machine.
 func TestRollUpCatchesUp(t *testing.T) {
-	db := open(t)
+	const (
+		names   = 5
+		buckets = names * 72 // 5 events an hour, each of another name, for 3 days
+		perRun  = 33         // those of the current hour, 5 hours and a part of one
+	)
+	var timeUp context.CancelFunc // set while a run has a limit
+	left := 0
+	db := openHooked(t, func(ctx context.Context, s cask.Statement) (context.Context, func(error)) {
+		if timeUp != nil && strings.Contains(s.SQL, "INSERT INTO metric_rollups") {
+			if left == 0 {
+				timeUp()
+			}
+			left--
+		}
+		return ctx, func(error) {}
+	})
 	store := persistence.NewEventStore(db)
-	now := time.Now().UTC()
-	// 5 events an hour, each of another name, for 30 days: 3,600 hours.
-	const buckets = 3600
+	now := time.Date(2026, 12, 23, 10, 30, 0, 0, time.UTC)
 	if _, err := db.Exec(t.Context(), `
 		INSERT INTO events (app_id, event_id, env, name, subject_id, occurred_at, received_at)
 		SELECT @app, n || '-' || h, 'prod', CASE n WHEN 1 THEN 'signup' ELSE 'ev' || n END, 'u', @now::timestamptz - h * interval '1 hour', @now::timestamptz - h * interval '1 hour'
-		FROM generate_series(1, 5) n, generate_series(0, 719) h`, cask.Args{"app": app, "now": now}); err != nil {
+		FROM generate_series(1, @names::int) n, generate_series(0, @buckets::int / @names::int - 1) h`,
+		cask.Args{"app": app, "now": now, "names": names, "buckets": buckets}); err != nil {
 		t.Fatal(err)
 	}
 	current := func(g events.Granularity, length time.Duration) int64 {
@@ -47,26 +64,22 @@ func TestRollUpCatchesUp(t *testing.T) {
 
 	counted, runs := 0, 0
 	for done := false; !done; runs++ {
-		if runs == 60 {
-			t.Fatalf("%d of %d hours counted after %d runs", counted, buckets, runs)
-		}
 		// Another event in every run's hour.
-		e := arrived("new-"+time.Now().Format(time.RFC3339Nano), "ann", now)
+		e := arrived(fmt.Sprintf("new-%d", runs), "ann", now)
 		e.ReceivedAt = now
 		insert(t, store, e)
-		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		ctx, cancel := context.WithCancel(t.Context())
+		left, timeUp = perRun, cancel
 		_, err := store.RollUp(ctx, events.GranularityHour, now)
+		cut := ctx.Err() != nil
+		timeUp = nil
 		cancel()
-		if err != nil && !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatal(err)
+		if (err != nil) != cut {
+			t.Fatalf("run %d = %v, cut short: %t", runs, err, cut)
 		}
-		done = err == nil
 		before := counted
 		if counted, err = db.Get[int](t.Context(), `SELECT count(*) FROM metric_rollups WHERE granularity = 'hour'`, cask.Args{}); err != nil {
 			t.Fatal(err)
-		}
-		if counted <= before && !done {
-			t.Errorf("run %d got nowhere: %d hours counted", runs, counted)
 		}
 		if n := current(events.GranularityHour, time.Hour); n != int64(runs)+2 {
 			t.Errorf("run %d counts %d events in the current hour, want %d", runs, n, runs+2)
@@ -77,16 +90,25 @@ func TestRollUpCatchesUp(t *testing.T) {
 		if n := current(events.GranularityDay, 24*time.Hour); n != today+int64(runs)+1 {
 			t.Errorf("run %d counts %d events today, want %d", runs, n, today+int64(runs)+1)
 		}
+		// The days are counted to now, so this is how far the hours are. A run
+		// on a machine slow enough stops by itself, without an error.
+		to, err := store.CountedTo(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if done = to.Equal(now); !done && counted <= before {
+			t.Fatalf("run %d got nowhere: %d of %d hours counted", runs, counted, buckets)
+		}
 	}
 	if counted != buckets {
 		t.Errorf("%d hours counted, want %d", counted, buckets)
 	}
-	if runs < 2 {
-		t.Errorf("all counted in %d run: the test proves nothing", runs)
+	if runs < buckets/perRun {
+		t.Errorf("all counted in %d runs: the test proves nothing", runs)
 	}
 	t.Logf("%d hours in %d runs", counted, runs)
-	if n, err := store.RollUp(t.Context(), events.GranularityHour, now); err != nil || n > 20 {
-		t.Errorf("once caught up a run counts %d hours, %v; want the last ones alone", n, err)
+	if n, err := store.RollUp(t.Context(), events.GranularityHour, now); err != nil || n != names {
+		t.Errorf("once caught up a run counts %d hours, %v; want the current one alone", n, err)
 	}
 }
 

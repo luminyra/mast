@@ -3,7 +3,9 @@
 package persistence_test
 
 import (
+	"context"
 	"fmt"
+	"net/url"
 	"slices"
 	"sync"
 	"testing"
@@ -28,7 +30,54 @@ const app = "shop"
 // MAST_TEST_DATABASE_URL.
 func open(t testing.TB) *cask.DB {
 	t.Helper()
-	return casktest.Open(t, "MAST_TEST_DATABASE_URL", migrations.FS)
+	return openHooked(t, nil)
+}
+
+// openHooked is open with a hook. The schema names the connections too, for
+// waitsForLock.
+func openHooked(t testing.TB, hook cask.Hook) *cask.DB {
+	t.Helper()
+	u, err := url.Parse(casktest.URL(t, "MAST_TEST_DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	params := u.Query()
+	params.Set("application_name", params.Get("search_path"))
+	u.RawQuery = params.Encode()
+	db, err := cask.Open("pgx", cask.PoolConfig{URL: u.String()}, cask.Config{Dialect: cask.Postgres, Hook: hook})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := db.Migrate(t.Context(), migrations.FS); err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+
+// waitsForLock returns true once a connection of db waits for a lock, or
+// false if done has a result first, which it leaves there. However slow the
+// machine is, one of them comes.
+func waitsForLock(ctx context.Context, t *testing.T, db *cask.DB, done chan error) bool {
+	t.Helper()
+	for {
+		select {
+		case err := <-done:
+			done <- err
+			return false
+		default:
+		}
+		waiting, err := db.Get[int](ctx, `
+			SELECT count(*) FROM pg_stat_activity
+			WHERE application_name = current_setting('application_name') AND wait_event_type = 'Lock'`, cask.Args{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if waiting > 0 {
+			return true
+		}
+		time.Sleep(time.Millisecond)
+	}
 }
 
 // A row that is not there is an answer, not an error: an environment starts

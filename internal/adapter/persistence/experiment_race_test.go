@@ -50,11 +50,7 @@ func TestPauseDoesNotUndoConclusion(t *testing.T) {
 				_, err := other.Conclude(t.Context(), app, "prod", id, "b", "b sells more", appexp.Actor{})
 				concluded <- err
 			}()
-			select {
-			case err := <-concluded:
-				concluded <- err
-			case <-time.After(500 * time.Millisecond): // it waits for the pause
-			}
+			waitsForLock(t.Context(), t, db, concluded) // that of the pause
 		}
 		return time.Now()
 	})

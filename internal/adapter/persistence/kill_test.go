@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/luminyra/cask"
 	"github.com/luminyra/mast/internal/adapter/persistence"
 	appflags "github.com/luminyra/mast/internal/application/flags"
 	domain "github.com/luminyra/mast/internal/domain/flags"
@@ -78,12 +77,8 @@ func TestRollbackWaitsForKill(t *testing.T) {
 			_, err := svc.RollbackRelease(ctx, app, "prod", 1, "", appflags.Actor{})
 			rolledBack <- err
 		}()
-		for waiting := 0; waiting == 0; {
-			var err error
-			if waiting, err = db.Get[int](ctx, `SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`, cask.Args{}); err != nil {
-				return err
-			}
-			time.Sleep(time.Millisecond)
+		if !waitsForLock(ctx, t, db, rolledBack) {
+			t.Error("the rollback did not wait")
 		}
 		_, err := svc.KillFlag(tx, app, "prod", "pay", true, "", appflags.Actor{})
 		return err
