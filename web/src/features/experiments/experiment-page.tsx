@@ -1,8 +1,8 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
-import { Flag as FlagIcon, Pause, Play } from "lucide-react";
-import { useState } from "react";
+import { Flag as FlagIcon, FlaskConical, Pause, Play } from "lucide-react";
+import { type ReactNode, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
@@ -13,8 +13,8 @@ import { Facts } from "@/components/facts";
 import { SelectField } from "@/components/fields";
 import { FormDialog } from "@/components/form-dialog";
 import { FormField } from "@/components/form-field";
+import { IdTicket, IdTicketSkeleton } from "@/components/id-ticket";
 import { Note } from "@/components/note";
-import { PageHeader } from "@/components/page-header";
 import { Section } from "@/components/section";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -42,7 +42,7 @@ export function ExperimentPage() {
   // every exposure there ever was.
   const results = useQuery({ ...resultsQuery(scope, id, e.data?.state === "EXPERIMENT_STATE_RUNNING"), enabled: e.isSuccess && !draft });
   if (e.error instanceof ApiError && e.error.status === 404) return <NotFound />;
-  if (e.isPending) return <Skeleton className="h-96 w-full rounded-2xl" />;
+  if (e.isPending) return <IdTicketSkeleton />;
   if (e.isError) return <ErrorAlert error={e.error} />;
   const x = e.data;
   const concluded = x.state === "EXPERIMENT_STATE_CONCLUDED";
@@ -50,7 +50,25 @@ export function ExperimentPage() {
   const r = results.data;
   return (
     <>
-      <PageHeader title={x.name} description={x.hypothesis || undefined} badges={<ExperimentBadge state={x.state} />} actions={!concluded && can("publisher") && <Lifecycle e={x} />} />
+      <IdTicket
+        icon={FlaskConical}
+        name={x.name}
+        label={t("experiments.setup")}
+        description={x.hypothesis || undefined}
+        status={<ExperimentBadge state={x.state} />}
+        actions={!concluded && can("publisher") && <Lifecycle e={x} />}
+        facts={[
+          [
+            t("flags.flag"),
+            <Link key="flag" to={scope.to(`flags/${encodeURIComponent(x.flagKey)}`)} className="font-mono text-[13px] break-all text-link">
+              {x.flagKey}
+            </Link>,
+          ],
+          [t("experiments.createdAt"), <When key="created" value={x.createdAt} />],
+          [t("experiments.started"), <When key="started" value={x.startedAt ?? undefined} />],
+          ...(x.endedAt ? [[t("experiments.ended"), <When key="ended" value={x.endedAt} />] as [string, ReactNode]] : []),
+        ]}
+      />
       {concluded && (
         <Note className="mb-6">
           <span className="font-medium">{x.winningVariant ? t("experiments.won", { variant: x.winningVariant }) : t("experiments.noWinner")}</span>
@@ -92,15 +110,6 @@ export function ExperimentPage() {
           <Section title={t("experiments.setup")}>
             <Facts
               items={[
-                {
-                  key: "flag",
-                  label: t("flags.flag"),
-                  value: (
-                    <Link to={scope.to(`flags/${encodeURIComponent(x.flagKey)}`)} className="font-mono text-[13px] break-all text-link">
-                      {x.flagKey}
-                    </Link>
-                  ),
-                },
                 ...x.expectedWeights.map((w) => ({
                   key: w.variant,
                   label: (
@@ -113,9 +122,6 @@ export function ExperimentPage() {
                 })),
                 ...(x.primaryMetric ? [{ key: "metric", label: t("experiments.primary"), value: <MetricLine m={x.primaryMetric} /> }] : []),
                 ...x.guardrailMetrics.map((m, i) => ({ key: `g${i}`, label: t("experiments.guardrail", { n: i + 1 }), value: <MetricLine m={m} /> })),
-                { key: "created", label: t("experiments.createdAt"), value: <When value={x.createdAt} /> },
-                { key: "started", label: t("experiments.started"), value: <When value={x.startedAt ?? undefined} /> },
-                ...(x.endedAt ? [{ key: "ended", label: t("experiments.ended"), value: <When value={x.endedAt} /> }] : []),
               ]}
             />
           </Section>

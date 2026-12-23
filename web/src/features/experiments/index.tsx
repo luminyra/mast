@@ -36,7 +36,7 @@ export function Experiments() {
         </span>
       ),
     }),
-    col.accessor("state", { header: ({ column }) => <DataTableColumnHeader column={column} title={t("experiments.state")} />, cell: ({ getValue }) => <ExperimentBadge state={getValue()} /> }),
+    col.accessor("state", { meta: { aside: true }, header: ({ column }) => <DataTableColumnHeader column={column} title={t("experiments.state")} />, cell: ({ getValue }) => <ExperimentBadge state={getValue()} /> }),
     col.accessor("flagKey", {
       header: ({ column }) => <DataTableColumnHeader column={column} title={t("flags.flag")} />,
       cell: ({ getValue }) => (
@@ -45,7 +45,7 @@ export function Experiments() {
         </Link>
       ),
     }),
-    col.display({ id: "metric", header: t("experiments.primary"), meta: { className: "max-lg:hidden" }, cell: ({ row: { original: e } }) => e.primaryMetric?.name ?? "—" }),
+    col.display({ id: "metric", header: t("experiments.primary"), meta: { className: "@max-[52rem]/table:hidden" }, cell: ({ row: { original: e } }) => e.primaryMetric?.name ?? "—" }),
     col.accessor((e) => e.startedAt ?? "", { id: "started", header: ({ column }) => <DataTableColumnHeader column={column} title={t("experiments.started")} />, cell: ({ row }) => <When value={row.original.startedAt ?? undefined} /> }),
   ]);
   return (

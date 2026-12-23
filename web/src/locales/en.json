@@ -89,6 +89,7 @@
     "switch": "Switch to"
   },
   "table": {
+    "actions": "Actions",
     "pageOf": "Page {{page}} of {{pages}}",
     "pageOfMore": "Page {{page}} of {{pages}}+",
     "previous": "Previous page",

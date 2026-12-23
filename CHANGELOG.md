@@ -4,9 +4,15 @@ All notable changes to mast are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- The web console has the ticket look of ward's console, from `ticket.css` of `@luminyra/theme`: the way around it on a blue field, the page on a white sheet torn along the perforation, and tickets for the overview, flags, releases and experiments. The sign-in page is the same ticket, with mast's signal flags on its stub, and the logo is the one of mast's README. Pages, fields and permissions are the same.
+
 ### Fixed
 
-- Line numbers in the web console's diffs and documents are legible, code scrolls from the keyboard, and screen readers get a name for every field of a flag, a schema and an experiment.
+- The web console's loading placeholders show again.
+- An experiment's results fit a phone and a small window.
+- Line numbers in the web console's diffs and documents are legible, code scrolls from the keyboard, and screen readers get one main landmark and a name for every field of a flag, a schema and an experiment.
 
 ## [0.1.0] - 2026-12-23
 

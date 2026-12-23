@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, FileDiff } from "lucide-react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { cn } from "cn";
 
@@ -8,8 +9,7 @@ import { Actor } from "@/components/actor";
 import { ExperimentBadge, InstanceBadge } from "@/components/badges";
 import { ErrorAlert } from "@/components/error-alert";
 import { Facts } from "@/components/facts";
-import { PageHeader } from "@/components/page-header";
-import { Pass } from "@/components/pass";
+import { EnvBadge } from "@/components/page-header";
 import { Section } from "@/components/section";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -43,35 +43,49 @@ export function Overview() {
   const running = experiments.data?.filter((e) => e.state === "EXPERIMENT_STATE_RUNNING" || e.state === "EXPERIMENT_STATE_PAUSED") ?? [];
   return (
     <>
-      <PageHeader
-        title={t("nav.pages.overview")}
-        description={t("overview.hello", { name: me.name || me.subject })}
-        actions={
-          waiting > 0 && (
-            <Button nativeButton={false} render={<Link to={scope.to("draft")} />}>
-              <FileDiff data-icon="inline-start" />
-              {t("draft.review")}
-            </Button>
-          )
-        }
-      />
-      <ErrorAlert error={w.error ?? instances.error ?? experiments.error} className="mb-4" />
-      <ul className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        {(w.isPending || instances.isPending) && !w.error && !instances.error && Array.from({ length: 3 }, (_, i) => <Skeleton key={i} className="h-28 rounded-2xl" />)}
-        {w.data && active && instances.data && (
-          <>
-            <Pass to={active.version ? scope.to(`releases/${active.version}`) : scope.to("releases")} stub={active.version ? `v${active.version}` : "—"} ink={active.version ? "blue" : "slate"} title={t("overview.active")} note={active.version ? active.comment || t("overview.flags", { count: Object.keys(w.data.live.flags).length }) : t("overview.nothingLive")} sub={active.publishedAt && <When value={active.publishedAt} ago />} />
-            <Pass to={scope.to("draft")} stub={waiting} ink={waiting > 0 ? "amber" : "slate"} title={t("overview.unpublished")} note={waiting > 0 ? t("overview.waiting") : t("overview.clean")} />
-            <Pass
-              to={scope.to("instances")}
-              stub={total ? `${tally.current}/${total}` : "—"}
-              ink={!total ? "slate" : tally.failing > 0 ? "red" : tally.behind > 0 ? "amber" : "green"}
-              title={t("overview.onActive")}
-              note={!total ? t("overview.noInstances") : tally.current === total ? t("overview.allCurrent") : t("overview.notCurrent", { count: total - tally.current })}
+      <title>{`${t("nav.pages.overview")} · ${scope.app} · mast`}</title>
+      <section className="ticket mb-6 grid overflow-hidden rounded-3xl bg-ticket [--art:17rem] [--notch:12px] [--stub:calc(100%-var(--art))] max-lg:mask-none lg:grid-cols-[1fr_var(--art)] xl:[--art:24rem]">
+        <div className="flex min-w-0 flex-col p-5 sm:p-8 xl:p-10">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <h1 className="text-title">{t("nav.pages.overview")}</h1>
+                <EnvBadge />
+              </div>
+              <p className="mt-1 max-w-xl text-pretty text-muted-foreground">{t("overview.hello", { name: me.name || me.subject })}</p>
+            </div>
+            {waiting > 0 && (
+              <Button nativeButton={false} render={<Link to={scope.to("draft")} />}>
+                <FileDiff data-icon="inline-start" />
+                {t("draft.review")}
+              </Button>
+            )}
+          </div>
+          <ul className="mt-8 grid flex-1 content-end gap-x-8 sm:grid-cols-3">
+            <Stand
+              to={active?.version ? scope.to(`releases/${active.version}`) : scope.to("releases")}
+              value={active?.version ? `v${active.version}` : "—"}
+              loading={w.isPending}
+              title={t("overview.active")}
+              note={!active ? "" : active.version ? active.comment || t("overview.flags", { count: Object.keys(w.data?.live.flags ?? {}).length }) : t("overview.nothingLive")}
+              sub={active?.publishedAt && <When value={active.publishedAt} ago />}
             />
-          </>
-        )}
-      </ul>
+            <Stand to={scope.to("draft")} value={w.data ? waiting : "—"} tone={waiting > 0 ? "text-warning" : undefined} loading={w.isPending} title={t("overview.unpublished")} note={!w.data ? "" : waiting > 0 ? t("overview.waiting") : t("overview.clean")} />
+            <Stand
+              to={scope.to("instances")}
+              value={total && active ? `${tally.current}/${total}` : "—"}
+              tone={!total || !active ? undefined : tally.failing > 0 ? "text-destructive" : tally.behind > 0 ? "text-warning" : "text-success"}
+              loading={w.isPending || instances.isPending}
+              title={t("overview.onActive")}
+              note={!instances.data || !active ? "" : !total ? t("overview.noInstances") : tally.current === total ? t("overview.allCurrent") : t("overview.notCurrent", { count: total - tally.current })}
+            />
+          </ul>
+        </div>
+        <div className="drawing hidden items-center border-l-2 border-dashed border-background lg:grid">
+          <img src={`${import.meta.env.BASE_URL}cover.webp`} alt="" width={640} height={480} className="w-full" />
+        </div>
+      </section>
+      <ErrorAlert error={w.error ?? instances.error ?? experiments.error} className="mb-4" />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <Section className="lg:col-span-7 lg:self-start" title={t("overview.recent")} action={<More to={scope.to("releases")}>{t("overview.allReleases")}</More>}>
           <ErrorAlert error={releases.error} />
@@ -129,6 +143,30 @@ export function Overview() {
         </div>
       </div>
     </>
+  );
+}
+
+// Stand is one thing to know at a glance: its figure, what it means, and
+// the page that has more behind it.
+function Stand({ to, value, tone, loading, title, note, sub }: { to: string; value: ReactNode; tone?: string; loading: boolean; title: string; note: string; sub?: ReactNode }) {
+  return (
+    <li className="min-w-0 border-t border-ticket-line pt-3 pb-4">
+      <Link to={to as "/"} className="group flex flex-col gap-0.5 rounded-md outline-ring focus-visible:outline-2 focus-visible:outline-offset-4">
+        <span className="flex items-center gap-1 text-sm text-muted-foreground transition-colors group-hover:text-foreground">
+          <span className="truncate">{title}</span>
+          <ArrowRight className="size-3.5 shrink-0 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+        </span>
+        {loading ? (
+          <Skeleton className="mt-1 h-9 w-20 bg-ticket-line/60" />
+        ) : (
+          <>
+            <span className={cn("mt-1 truncate text-[1.75rem] leading-9 font-bold font-stretch-semi-condensed tabular-nums", tone)}>{value}</span>
+            <span className="line-clamp-2 text-sm text-pretty text-muted-foreground">{note}</span>
+            {sub && <span className="text-xs text-muted-foreground">{sub}</span>}
+          </>
+        )}
+      </Link>
+    </li>
   );
 }
 

@@ -70,15 +70,16 @@ export function Flags() {
     }),
     col.accessor((r) => t(`flags.types.${r.flag.type ?? "bool"}`), {
       id: "type",
-      meta: { className: "max-lg:hidden" },
+      meta: { className: "@max-[52rem]/table:hidden" },
       header: ({ column }) => <DataTableColumnHeader column={column} title={t("flags.type")} />,
       cell: ({ getValue }) => <span className="text-muted-foreground">{getValue()}</span>,
     }),
     col.display({ id: "serving", header: t("flags.serving"), cell: ({ row: { original: r } }) => <Serving flag={r.live} /> }),
     col.accessor((r) => r.change ?? "", {
       id: "change",
+      meta: { aside: true },
       header: ({ column }) => <DataTableColumnHeader column={column} title={t("flags.draft")} />,
-      cell: ({ row: { original: r } }) => (r.change ? <ChangeBadge change={r.change} /> : <span className="text-muted-foreground">—</span>),
+      cell: ({ row: { original: r } }) => (r.change ? <ChangeBadge change={r.change} /> : <span className="text-muted-foreground max-sm:hidden">—</span>),
     }),
     col.display({
       id: "actions",

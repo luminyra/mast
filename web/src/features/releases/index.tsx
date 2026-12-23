@@ -40,7 +40,7 @@ export function Releases() {
     col.accessor("comment", { header: t("releases.comment"), cell: ({ getValue }) => (getValue() ? <span className="line-clamp-2 break-words">{getValue()}</span> : <span className="text-muted-foreground">—</span>) }),
     col.accessor("publishedBy", { header: t("releases.by"), cell: ({ getValue }) => <Actor id={getValue()} /> }),
     col.display({ id: "at", header: t("releases.at"), cell: ({ row }) => <When value={row.original.publishedAt ?? undefined} /> }),
-    col.accessor("sha256", { header: "SHA-256", meta: { className: "max-lg:hidden" }, cell: ({ getValue }) => <code className="font-mono text-xs text-muted-foreground">{shortSHA(getValue())}</code> }),
+    col.accessor("sha256", { header: "SHA-256", meta: { className: "@max-[52rem]/table:hidden" }, cell: ({ getValue }) => <code className="font-mono text-xs text-muted-foreground">{shortSHA(getValue())}</code> }),
   ]);
   return (
     <>

@@ -6,17 +6,17 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
+import { cn } from "cn";
 
 import { Actor } from "@/components/actor";
 import { ChangeBadge } from "@/components/badges";
 import { CopyButton } from "@/components/copy-button";
 import { CodeBlock, DiffView } from "@/components/diff-view";
 import { ErrorAlert } from "@/components/error-alert";
-import { Facts } from "@/components/facts";
 import { TextField } from "@/components/fields";
 import { FormDialog } from "@/components/form-dialog";
+import { IdTicket, IdTicketSkeleton } from "@/components/id-ticket";
 import { Note } from "@/components/note";
-import { PageHeader } from "@/components/page-header";
 import { Section } from "@/components/section";
 import { Segmented } from "@/components/segmented";
 import { Badge } from "@/components/ui/badge";
@@ -49,7 +49,7 @@ export function ReleaseDetail() {
   const release = useQuery({ ...releaseQuery(scope, number), enabled: number > 0 });
   const other = useQuery({ ...releaseQuery(scope, base), enabled: base > 0 });
   if (number === 0 || (release.error instanceof ApiError && release.error.status === 404)) return <NotFound />;
-  if (release.isPending) return <Skeleton className="h-96 w-full rounded-2xl" />;
+  if (release.isPending) return <IdTicketSkeleton />;
   if (release.isError) return <ErrorAlert error={release.error} />;
   const r = release.data;
   const doc = parseDoc(r.documentJson);
@@ -58,32 +58,26 @@ export function ReleaseDetail() {
   const old = active > number;
   return (
     <>
-      <PageHeader
-        title={t("releases.title", { version: number })}
+      <IdTicket
+        name={t("releases.title", { version: number })}
+        mark={<span className={cn("font-bold font-stretch-semi-condensed tabular-nums", number < 1000 ? "text-[2.5rem]" : "text-2xl")}>v{number}</span>}
+        label={t("releases.about")}
         description={r.comment || undefined}
-        badges={number === active && <Badge variant="success">{t("releases.active")}</Badge>}
+        status={number === active && <Badge variant="success">{t("releases.active")}</Badge>}
         actions={workspace && old && can("publisher") && <Rollback version={number} active={active} killed={killedFlags(workspace.live)} />}
+        facts={[
+          [t("releases.by"), <Actor key="by" id={r.publishedBy} />],
+          [t("releases.at"), <When key="at" value={r.publishedAt ?? undefined} />],
+          [t("nav.pages.flags"), Object.keys(doc.flags).length],
+          [
+            "SHA-256",
+            <span key="sha" className="flex items-center gap-1">
+              <code className="font-mono text-xs">{shortSHA(r.sha256)}</code>
+              <CopyButton compact value={r.sha256} />
+            </span>,
+          ],
+        ]}
       />
-      <div className="flex flex-col gap-6">
-        <Section title={t("releases.about")}>
-          <Facts
-            items={[
-              { key: "by", label: t("releases.by"), value: <Actor id={r.publishedBy} /> },
-              { key: "at", label: t("releases.at"), value: <When value={r.publishedAt ?? undefined} /> },
-              { key: "flags", label: t("nav.pages.flags"), value: <span className="tabular-nums">{Object.keys(doc.flags).length}</span> },
-              {
-                key: "sha",
-                label: "SHA-256",
-                value: (
-                  <span className="flex items-center justify-end gap-1">
-                    <code className="font-mono text-xs">{shortSHA(r.sha256)}</code>
-                    <CopyButton compact value={r.sha256} />
-                  </span>
-                ),
-              },
-            ]}
-          />
-        </Section>
         <Tabs defaultValue="changes">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
             <TabsList>
@@ -126,7 +120,6 @@ export function ReleaseDetail() {
             </Section>
           </TabsContent>
         </Tabs>
-      </div>
     </>
   );
 }

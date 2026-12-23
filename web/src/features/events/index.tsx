@@ -65,7 +65,7 @@ export function Events() {
         </span>
       ),
     }),
-    col.accessor("source", { header: t("events.source"), cell: ({ getValue }) => getValue() || "—" }),
+    col.accessor("source", { meta: { className: "@max-[44rem]/table:hidden" }, header: t("events.source"), cell: ({ getValue }) => getValue() || "—" }),
     col.display({ id: "value", header: t("events.value"), meta: { align: "right" }, cell: ({ row: { original: e } }) => (e.hasValue ? count(e.value) : <span className="text-muted-foreground">—</span>) }),
     col.display({ id: "at", header: t("common.time"), cell: ({ row }) => <When value={row.original.occurredAt} /> }),
   ]);

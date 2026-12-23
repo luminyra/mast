@@ -2,7 +2,7 @@ import { LogIn, RotateCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { ErrorAlert } from "@/components/error-alert";
-import { PassPage } from "@/components/pass-page";
+import { passButton, passError, passHint, passOther, PassPage } from "@/components/pass-page";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 
@@ -13,22 +13,22 @@ export function Login({ ward, pending, error, unreachable, onRetry, onWard }: { 
   return (
     <PassPage title={t("login.title")}>
       <div>
-        <h1 className="text-title">{t("login.title")}</h1>
-        <p className="mt-1.5 text-sm text-pretty text-muted-foreground">{ward ? t("login.wardHint") : unreachable ? t("login.unreachableHint") : t("login.unconfigured")}</p>
+        <h1 className="text-title md:text-[2.75rem] md:leading-tight">{t("login.title")}</h1>
+        <p className={`mt-2 text-pretty ${passHint}`}>{ward ? t("login.wardHint") : unreachable ? t("login.unreachableHint") : t("login.unconfigured")}</p>
       </div>
-      <ErrorAlert error={error} />
+      <ErrorAlert error={error} className={passError} />
       {ward ? (
-        <Button size="lg" disabled={pending} onClick={onWard}>
+        <Button className={passButton} disabled={pending} onClick={onWard}>
           {pending ? <Spinner data-icon="inline-start" /> : <LogIn data-icon="inline-start" />}
           {t("login.withWard")}
         </Button>
       ) : unreachable ? (
-        <Button size="lg" variant="outline" disabled={pending} onClick={onRetry}>
+        <Button variant="outline" className={passOther} disabled={pending} onClick={onRetry}>
           {pending ? <Spinner data-icon="inline-start" /> : <RotateCw data-icon="inline-start" />}
           {t("common.retry")}
         </Button>
       ) : (
-        <pre className="w-full overflow-x-auto rounded-lg bg-muted px-4 py-3 font-mono text-xs leading-5">{`[auth]\nissuer = "https://auth.example.com"\nconsole_app = "<app id>"`}</pre>
+        <pre className="w-full overflow-x-auto rounded-xl bg-[light-dark(#163a9e,#0c1533)] px-4 py-3 font-mono text-[13px] leading-6 outline-white focus-visible:outline-2">{`[auth]\nissuer = "https://auth.example.com"\nconsole_app = "<app id>"`}</pre>
       )}
     </PassPage>
   );

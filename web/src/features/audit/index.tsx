@@ -80,7 +80,7 @@ export function Audit() {
     col.display({
       id: "detail",
       header: t("audit.detail"),
-      meta: { className: "max-w-xs max-md:hidden" },
+      meta: { className: "max-w-xs @max-[44rem]/table:hidden" },
       cell: ({ row: { original: e } }) => (
         <Hint content={<pre className="font-mono text-xs">{JSON.stringify(attrs(e), null, 2)}</pre>}>
           <span className="line-clamp-2 break-words text-muted-foreground">{[e.reason || summary(attrs(e), t), killed(e, t)].filter(Boolean).join(" · ") || "—"}</span>

@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
-import { FlaskConical, TestTubeDiagonal, Undo2 } from "lucide-react";
+import { Flag as FlagIcon, FlaskConical, TestTubeDiagonal, Undo2 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -8,19 +8,20 @@ import { ChangeBadge } from "@/components/badges";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DiffView } from "@/components/diff-view";
 import { ErrorAlert } from "@/components/error-alert";
+import { IdTicket, IdTicketSkeleton } from "@/components/id-ticket";
 import { JSONEditor } from "@/components/json-editor";
 import { Note } from "@/components/note";
 import { PageHeader } from "@/components/page-header";
 import { Row, Section, Settings } from "@/components/section";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useSession } from "@/context/session";
 import { NotFound } from "@/features/errors/not-found";
 import { FlagForm } from "@/features/flags/flag-form";
 import { KillDialog } from "@/features/flags/kill-dialog";
-import { type Flag, flagText, referrers } from "@/lib/doc";
+import { Serving } from "@/features/flags/serving";
+import { type Flag, flagText, referrers, variantsOf } from "@/lib/doc";
 import { newName } from "@/lib/names";
 import { editDraft, experimentsQuery, type Workspace, workspaceQuery } from "@/lib/queries";
 import { useScope } from "@/lib/scope";
@@ -32,7 +33,7 @@ export function FlagPage() {
   const { key = "" } = useParams({ strict: false });
   const { can } = useSession();
   const w = useQuery(workspaceQuery(scope));
-  if (w.isPending) return <Skeleton className="h-96 w-full rounded-2xl" />;
+  if (w.isPending) return <IdTicketSkeleton />;
   if (w.isError) return <ErrorAlert error={w.error} />;
   if (key === newName) return can("editor") ? <NewFlag w={w.data} /> : <NotFound />;
   if (!Object.hasOwn(w.data.doc.flags, key) && !Object.hasOwn(w.data.live.flags, key)) return <NotFound />;
@@ -96,11 +97,13 @@ function OneFlag({ name, w }: { name: string; w: Workspace }) {
   const shown = held ?? flag;
   return (
     <>
-      <PageHeader
+      <IdTicket
         mono
-        title={name}
+        icon={FlagIcon}
+        name={name}
+        label={t("flags.about")}
         description={(flag ?? live)?.description}
-        badges={
+        status={
           <>
             {live?.killed && <Badge variant="destructive">{t("flags.killed")}</Badge>}
             {!live && <Badge variant="secondary" className="h-6 px-2.5">{t("flags.notLive")}</Badge>}
@@ -116,6 +119,11 @@ function OneFlag({ name, w }: { name: string; w: Workspace }) {
             {live && can("publisher") && <KillDialog flagKey={name} killed={!!live.killed} />}
           </>
         }
+        facts={[
+          [t("flags.type"), t(`flags.types.${(flag ?? live)?.type ?? "bool"}`)],
+          [t("flags.serving"), <Serving key="serving" flag={live} />],
+          [t("flags.variants"), Object.keys(variantsOf((flag ?? live)!)).join(", ")],
+        ]}
       />
       {!flag && (
         <Note
