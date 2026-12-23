@@ -30,6 +30,9 @@ type Service struct {
 
 	mu   sync.RWMutex
 	live map[string]live // by hubKey, the latest release last used
+
+	ending   chan struct{} // closed by EndPolls
+	endPolls sync.Once
 }
 
 // New constructs a flags Service.
@@ -44,6 +47,7 @@ func New(store Store, audit Audit, publisher Publisher, hub *Hub) *Service {
 		publisher:   publisher,
 		hub:         hub,
 		live:        map[string]live{},
+		ending:      make(chan struct{}),
 		now:         func() time.Time { return time.Now().UTC() },
 	}
 }

@@ -12,6 +12,8 @@ const (
 	maxPollWait     = 55 * time.Second
 	defaultPollWait = 25 * time.Second
 	dbSyncInterval  = 2 * time.Second
+	// pollMargin is what is left of a caller's deadline to answer in.
+	pollMargin = 500 * time.Millisecond
 )
 
 // PollRelease waits up to wait for a release newer than sinceVersion.
@@ -26,6 +28,12 @@ func (s *Service) PollRelease(ctx context.Context, appID, env string, sinceVersi
 	}
 	if wait > maxPollWait {
 		wait = maxPollWait
+	}
+	// A poll that ends with nothing new is an answer, not a timeout: it ends
+	// before the call's deadline, which the server sets when the caller set
+	// none and which may be shorter than wait.
+	if deadline, ok := ctx.Deadline(); ok {
+		wait = max(min(wait, time.Until(deadline)-pollMargin), 0)
 	}
 
 	// Subscribe BEFORE checking the store so we never miss a concurrent publish.
@@ -51,6 +59,8 @@ func (s *Service) PollRelease(ctx context.Context, appID, env string, sinceVersi
 			return domain.Release{}, false, ctx.Err()
 		case <-timer.C:
 			return domain.Release{}, false, nil
+		case <-s.ending:
+			return domain.Release{}, false, nil
 		case <-ch:
 			// Again before looking, for the same reason.
 			ch, unsub = s.hub.Subscribe(appID, env)
@@ -58,6 +68,13 @@ func (s *Service) PollRelease(ctx context.Context, appID, env string, sinceVersi
 		case <-ticker.C:
 		}
 	}
+}
+
+// EndPolls has the polls that wait, and those to come, answer at once that
+// nothing is new: a server that stops would wait for them otherwise.
+func (s *Service) EndPolls(context.Context) error {
+	s.endPolls.Do(func() { close(s.ending) })
+	return nil
 }
 
 // ReportInstance records a backend replica's applied/rejected release heartbeat.

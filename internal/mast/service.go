@@ -156,7 +156,8 @@ func registerService(c *ioc.Container) {
 			lifecycle.Add(srv.Serve("platform-"+src.Name, consumer))
 		}
 
-		lifecycle.Add(srv.Serve("server", server))
+		// Stopped before the server, which waits for its calls to end.
+		lifecycle.Add(srv.Serve("server", server), srv.Hook("polls", nil, c.Need[*appflags.Service]().EndPolls))
 		if announcer != nil {
 			lifecycle.Add(srv.Serve("announce", announcer))
 		}
