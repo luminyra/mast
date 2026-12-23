@@ -4,6 +4,10 @@ All notable changes to mast are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- Line numbers in the web console's diffs and documents are legible, code scrolls from the keyboard, and screen readers get a name for every field of a flag, a schema and an experiment.
+
 ## [0.1.0] - 2026-12-23
 
 Released as `api/v0.1.0`, `event/v0.1.0`, `sdk/v0.1.0`, `v0.1.0`. The first release, of the service and its three Go modules.

@@ -177,8 +177,8 @@ function Editor({ schema: s, trigger }: { schema?: Schema; trigger: ReactElement
         {list.fields.length === 0 && <p className="text-sm text-muted-foreground">{t("schemas.noFields")}</p>}
         {list.fields.map((f, i) => (
           <div key={f.id} className="grid grid-cols-[minmax(0,1fr)_7.5rem_2.5rem] items-start gap-x-2 gap-y-3 rounded-2xl border p-4">
-            <TextField control={form.control} name={`fields.${i}.name`} mono placeholder={t("common.name")} />
-            <SelectField control={form.control} name={`fields.${i}.type`} items={Object.entries(types).map(([value, label]) => ({ value, label }))} />
+            <TextField control={form.control} name={`fields.${i}.name`} ariaLabel={t("common.name")} mono placeholder={t("common.name")} />
+            <SelectField control={form.control} name={`fields.${i}.type`} ariaLabel={t("flags.type")} items={Object.entries(types).map(([value, label]) => ({ value, label }))} />
             {editor && (
               <Button type="button" variant="quietDanger" size="icon" aria-label={t("common.removeItem", { name: fields[i]?.name ?? "" })} onClick={() => list.remove(i)}>
                 <X />

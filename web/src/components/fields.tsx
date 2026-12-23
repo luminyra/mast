@@ -22,10 +22,10 @@ interface Common<T extends FieldValues> {
 
 // TextField is a line of text; mono for what is written as in the document:
 // names, paths, durations and addresses.
-export function TextField<T extends FieldValues>({ control, name, label, description, className, placeholder, mono, disabled, type, list }: Common<T> & { placeholder?: string; mono?: boolean; disabled?: boolean; type?: string; list?: string }) {
+export function TextField<T extends FieldValues>({ control, name, label, description, className, placeholder, mono, disabled, type, list, ariaLabel }: Common<T> & { ariaLabel?: string; placeholder?: string; mono?: boolean; disabled?: boolean; type?: string; list?: string }) {
   return (
     <FormField control={control} name={name} label={label} description={description} className={className}>
-      {(field) => <Input {...field} value={field.value ?? ""} type={type} list={list} disabled={disabled || field.disabled} placeholder={placeholder} spellCheck={false} autoComplete="off" className={cn(mono && "font-mono text-[13px]")} />}
+      {(field) => <Input {...field} value={field.value ?? ""} type={type} list={list} aria-label={ariaLabel} disabled={disabled || field.disabled} placeholder={placeholder} spellCheck={false} autoComplete="off" className={cn(mono && "font-mono text-[13px]")} />}
     </FormField>
   );
 }
@@ -46,10 +46,10 @@ export function SwitchField<T extends FieldValues>({ control, name, label, descr
   );
 }
 
-export function SelectField<T extends FieldValues>({ control, name, label, description, className, items, placeholder }: Common<T> & { items: Option[]; placeholder?: string }) {
+export function SelectField<T extends FieldValues>({ control, name, label, description, className, items, placeholder, ariaLabel }: Common<T> & { ariaLabel?: string; items: Option[]; placeholder?: string }) {
   return (
     <FormField control={control} name={name} label={label} description={description} className={className}>
-      {(field) => <SelectDropdown id={field.id} items={items} value={field.value ?? ""} onChange={field.onChange} placeholder={placeholder} disabled={field.disabled} aria-invalid={field["aria-invalid"]} />}
+      {(field) => <SelectDropdown id={field.id} aria-label={ariaLabel} items={items} value={field.value ?? ""} onChange={field.onChange} placeholder={placeholder} disabled={field.disabled} aria-invalid={field["aria-invalid"]} />}
     </FormField>
   );
 }

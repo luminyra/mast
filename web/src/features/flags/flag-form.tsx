@@ -133,15 +133,15 @@ function Variants({ form: { control, formState }, type }: { form: Form; type: Fl
         <ul className="flex flex-col gap-3">
           {list.fields.map((f, i) => (
             <li key={f.id} className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)_2.5rem] items-start gap-2">
-              <TextField control={control} name={`variants.${i}.name`} mono placeholder={t("common.name")} />
+              <TextField control={control} name={`variants.${i}.name`} ariaLabel={t("common.name")} mono placeholder={t("common.name")} />
               {type === "bool" ? (
-                <SelectField control={control} name={`variants.${i}.value`} items={["true", "false"].map((v) => ({ value: v, label: v }))} />
+                <SelectField control={control} name={`variants.${i}.value`} ariaLabel={t("flags.value")} items={["true", "false"].map((v) => ({ value: v, label: v }))} />
               ) : type === "json" ? (
                 <FormField control={control} name={`variants.${i}.value`}>
                   {(field) => <Textarea {...field} spellCheck={false} aria-label={t("flags.value")} className="min-h-10 font-mono text-[13px]!" />}
                 </FormField>
               ) : (
-                <TextField control={control} name={`variants.${i}.value`} mono placeholder={t("flags.value")} />
+                <TextField control={control} name={`variants.${i}.value`} ariaLabel={t("flags.value")} mono placeholder={t("flags.value")} />
               )}
               {can("editor") && list.fields.length > 1 && (
                 <Button type="button" variant="quietDanger" size="icon" aria-label={t("common.removeItem", { name: names[i] ?? "" })} onClick={() => list.remove(i)}>
@@ -223,7 +223,7 @@ function RuleCard({ control, at, count, names, onMove, onRemove }: { control: C;
     <li className="rounded-2xl border bg-card">
       <div className="flex items-start gap-2 border-b px-4 py-3">
         <span className="mt-1.5 grid size-7 shrink-0 place-items-center rounded-full bg-brand-wash text-xs font-semibold text-brand-ink tabular-nums">{at + 1}</span>
-        <TextField control={control} name={`rules.${at}.id`} mono className="max-w-64" />
+        <TextField control={control} name={`rules.${at}.id`} ariaLabel={t("common.name")} mono className="max-w-64" />
         {editor && (
           <div className="ml-auto flex items-center">
             <Button type="button" variant="quiet" size="icon" aria-label={t("flags.moveUp")} disabled={at === 0} onClick={() => onMove(at - 1)}>
@@ -247,8 +247,8 @@ function RuleCard({ control, at, count, names, onMove, onRemove }: { control: C;
             return (
               <div key={f.id} className="grid grid-cols-[minmax(0,1fr)_2.5rem] items-start gap-2 sm:grid-cols-[10rem_minmax(0,1fr)_2.5rem]">
                 <div className="flex flex-col gap-2">
-                  <SelectField control={control} name={`rules.${at}.conditions.${i}.attr`} items={attributes} />
-                  {attr === "attribute" && <TextField control={control} name={`rules.${at}.conditions.${i}.name`} mono placeholder={t("flags.attributeName")} />}
+                  <SelectField control={control} name={`rules.${at}.conditions.${i}.attr`} ariaLabel={t("flags.when")} items={attributes} />
+                  {attr === "attribute" && <TextField control={control} name={`rules.${at}.conditions.${i}.name`} ariaLabel={t("flags.attributeName")} mono placeholder={t("flags.attributeName")} />}
                 </div>
                 {editor && (
                   <Button type="button" variant="quiet" size="icon" className="sm:order-last" aria-label={t("flags.removeCondition")} onClick={() => conditions.remove(i)}>
@@ -274,7 +274,7 @@ function RuleCard({ control, at, count, names, onMove, onRemove }: { control: C;
         </div>
         <div className="flex min-w-0 flex-col gap-4 lg:border-l lg:pl-10">
           <ChoiceField control={control} name={`rules.${at}.mode`} label={t("flags.serve")} items={[{ value: "serve", label: t("flags.oneVariant") }, { value: "split", label: t("flags.split") }]} />
-          {rule?.mode === "split" ? <Split control={control} at={at} names={names} /> : <SelectField control={control} name={`rules.${at}.serve`} items={options(names, rule?.serve)} placeholder={t("flags.pickVariant")} />}
+          {rule?.mode === "split" ? <Split control={control} at={at} names={names} /> : <SelectField control={control} name={`rules.${at}.serve`} ariaLabel={t("flags.serve")} items={options(names, rule?.serve)} placeholder={t("flags.pickVariant")} />}
         </div>
       </div>
     </li>
@@ -295,8 +295,8 @@ function Split({ control, at, names }: { control: C; at: number; names: string[]
     <div className="flex flex-col gap-2">
       {list.fields.map((f, i) => (
         <div key={f.id} className="grid grid-cols-[minmax(0,1fr)_4.5rem_3rem_2rem] items-start gap-2">
-          <SelectField control={control} name={`rules.${at}.split.${i}.variant`} items={options(names, split[i]?.variant)} placeholder={t("flags.pickVariant")} />
-          <TextField control={control} name={`rules.${at}.split.${i}.weight`} mono />
+          <SelectField control={control} name={`rules.${at}.split.${i}.variant`} ariaLabel={t("flags.pickVariant")} items={options(names, split[i]?.variant)} placeholder={t("flags.pickVariant")} />
+          <TextField control={control} name={`rules.${at}.split.${i}.weight`} ariaLabel={split[i]?.variant} mono />
           <span className="mt-2.5 text-right text-sm text-muted-foreground tabular-nums">{total > 0 ? `${Math.round(((Number(split[i]?.weight) || 0) / total) * 1000) / 10}%` : "—"}</span>
           {can("editor") && list.fields.length > 1 && (
             <Button type="button" variant="quiet" size="icon-sm" className="mt-1" aria-label={t("common.removeItem", { name: split[i]?.variant ?? "" })} onClick={() => list.remove(i)}>
@@ -329,7 +329,7 @@ function Requires({ control, doc, name }: { control: C; doc: Doc; name?: string 
           const other = doc.flags[picked[i]?.flag ?? ""];
           return (
             <div key={f.id} className="grid grid-cols-[minmax(0,1fr)_2.5rem] items-start gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2.5rem]">
-              <SelectField control={control} name={`requires.${i}.flag`} items={options(others, picked[i]?.flag)} placeholder={t("flags.pickFlag")} />
+              <SelectField control={control} name={`requires.${i}.flag`} ariaLabel={t("flags.pickFlag")} items={options(others, picked[i]?.flag)} placeholder={t("flags.pickFlag")} />
               {can("editor") && (
                 <Button type="button" variant="quiet" size="icon" className="sm:order-last" aria-label={t("common.removeItem", { name: picked[i]?.flag ?? "" })} onClick={() => list.remove(i)}>
                   <X />

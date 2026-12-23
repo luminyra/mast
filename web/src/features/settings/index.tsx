@@ -145,7 +145,7 @@ function Code({ title, text }: { title: string; text: string }) {
         <span className="text-sm font-medium">{title}</span>
         <CopyButton compact value={text} />
       </div>
-      <pre className="overflow-x-auto rounded-xl bg-muted px-4 py-3 font-mono text-[12.5px] leading-5 [tab-size:4]">{text}</pre>
+      <pre tabIndex={0} className="overflow-x-auto rounded-xl bg-muted outline-ring focus-visible:outline-2 px-4 py-3 font-mono text-[12.5px] leading-5 [tab-size:4]">{text}</pre>
     </div>
   );
 }

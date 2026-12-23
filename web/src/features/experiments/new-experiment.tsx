@@ -116,7 +116,7 @@ export function NewExperiment({ flag: asked }: { flag?: string }) {
           {weights.map((x, i) => (
             <div key={x.variant} className="grid grid-cols-[minmax(0,1fr)_6rem] items-center gap-3">
               <span className="truncate font-mono text-[13px]">{x.variant}</span>
-              <TextField control={control} name={`weights.${i}.weight`} mono />
+              <TextField control={control} name={`weights.${i}.weight`} ariaLabel={x.variant} mono />
             </div>
           ))}
           <p className="text-sm text-muted-foreground">{t("experiments.weightsNote")}</p>
