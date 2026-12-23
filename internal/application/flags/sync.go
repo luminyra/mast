@@ -23,6 +23,13 @@ func (s *Service) PollRelease(ctx context.Context, appID, env string, sinceVersi
 	if err := domain.ValidateEnv(env); err != nil {
 		return domain.Release{}, false, err
 	}
+	select {
+	case <-s.ending:
+		// Told that nothing is new, a backend would ask again at once, and
+		// again, for as long as the server takes to stop.
+		return domain.Release{}, false, fault.Unavailable("mast is stopping")
+	default:
+	}
 	if wait <= 0 {
 		wait = defaultPollWait
 	}
@@ -70,8 +77,9 @@ func (s *Service) PollRelease(ctx context.Context, appID, env string, sinceVersi
 	}
 }
 
-// EndPolls has the polls that wait, and those to come, answer at once that
-// nothing is new: a server that stops would wait for them otherwise.
+// EndPolls has the polls that wait answer at once that nothing is new: a
+// server that stops would wait for them otherwise. Those to come fail, and
+// backends try again later.
 func (s *Service) EndPolls(context.Context) error {
 	s.endPolls.Do(func() { close(s.ending) })
 	return nil

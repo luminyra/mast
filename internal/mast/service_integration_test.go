@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -125,5 +127,62 @@ func TestStopsWhileABackendPolls(t *testing.T) {
 	r.done <- err // for the cleanup
 	if took := time.Since(begin); err != nil || took > 5*time.Second {
 		t.Errorf("mast ended with %v after %s", err, took)
+	}
+}
+
+// A connection on which nothing comes holds up the HTTP server for 5 seconds,
+// and the gRPC server takes calls meanwhile. Backends, which poll again at
+// once after a poll that brought nothing, must not do that all the while.
+func TestBackendsBackOffWhileMastStops(t *testing.T) {
+	t.Parallel()
+	r, err := start(t, casktest.URL(t, "MAST_TEST_DATABASE_URL"), 10, "[[apps]]\nid = \"shop\"\nkeys = [\"mk_test\"]\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var polls atomic.Int32
+	ctx, cancel := context.WithCancel(metadata.AppendToOutgoingContext(t.Context(), "authorization", "Bearer mk_test"))
+	var backends, connected sync.WaitGroup
+	defer backends.Wait()
+	defer cancel()
+	for range 10 {
+		conn, err := grpc.NewClient(r.addrs["grpc"].String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		flags := mastv1.NewFlagServiceClient(conn)
+		connected.Add(1)
+		backends.Go(func() { // as the SDK does
+			defer func() { _ = conn.Close() }()
+			_, err := flags.PollRelease(ctx, &mastv1.PollReleaseRequest{AppId: "shop", Env: "prod", WaitSeconds: 1})
+			if err != nil {
+				t.Error(err)
+			}
+			connected.Done()
+			for ctx.Err() == nil {
+				polls.Add(1)
+				if _, err := flags.PollRelease(ctx, &mastv1.PollReleaseRequest{AppId: "shop", Env: "prod", WaitSeconds: 25}); err != nil {
+					select {
+					case <-ctx.Done():
+					case <-time.After(2 * time.Second):
+					}
+				}
+			}
+		})
+	}
+	idle, err := (&net.Dialer{}).DialContext(ctx, "tcp", r.addrs["http"].String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = idle.Close() }()
+	connected.Wait()
+	time.Sleep(500 * time.Millisecond)
+	before, begin := polls.Load(), time.Now()
+	r.stop()
+	err = <-r.done
+	r.done <- err // for the cleanup
+	took, n := time.Since(begin), polls.Load()-before
+	t.Logf("%d polls in the %s that mast took to stop", n, took)
+	if err != nil || took < 2*time.Second || n > 50 {
+		t.Errorf("mast ended with %v after %s and %d polls, want a slow stop with 5 polls of each backend at most", err, took, n)
 	}
 }

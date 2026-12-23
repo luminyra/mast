@@ -182,3 +182,38 @@ func TestSyncerReportsWithEveryPoll(t *testing.T) {
 		}
 	})
 }
+
+// hastyFlags answers each poll at once that nothing is new.
+type hastyFlags struct {
+	quietFlags
+	waits []int32
+}
+
+func (f *hastyFlags) PollRelease(_ context.Context, r *mastv1.PollReleaseRequest, _ ...grpc.CallOption) (*mastv1.PollReleaseResponse, error) {
+	f.waits = append(f.waits, r.GetWaitSeconds())
+	return &mastv1.PollReleaseResponse{}, nil
+}
+
+// A mast that does not wait is asked once a second, not over and over, and a
+// wait that makes no sense is the default one.
+func TestSyncerDoesNotSpin(t *testing.T) {
+	for _, seconds := range []int32{0, -1} {
+		synctest.Test(t, func(t *testing.T) {
+			flags, err := vane.New(vane.Document{}, vane.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			hasty := &hastyFlags{}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			time.AfterFunc(9500*time.Millisecond, cancel)
+			syncer := mast.NewSyncer(&mast.Client{Flags: hasty}, flags, mast.SyncConfig{AppID: "demo", InstanceID: "a", PollSeconds: seconds})
+			if err := syncer.Run(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if len(hasty.waits) != 10 || hasty.waits[0] != 25 {
+				t.Errorf("with PollSeconds %d: %d polls in 9.5 seconds that wait %d, want 10 that wait 25", seconds, len(hasty.waits), hasty.waits[0])
+			}
+		})
+	}
+}

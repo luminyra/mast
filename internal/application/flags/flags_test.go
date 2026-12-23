@@ -341,11 +341,13 @@ func TestEndPollsAnswersThoseThatWait(t *testing.T) {
 		svc := appflags.New(memory.NewFlags(), nil, nil, nil)
 		start := time.Now()
 		time.AfterFunc(time.Second, func() { _ = svc.EndPolls(t.Context()) })
-		for _, want := range []time.Duration{time.Second, time.Second} { // one that waits, one after
-			_, changed, err := svc.PollRelease(t.Context(), "shop", "prod", 0, 25*time.Second)
-			if took := time.Since(start); changed || err != nil || took != want {
-				t.Errorf("%v, %v after %s, want no change after %s", changed, err, took, want)
-			}
+		_, changed, err := svc.PollRelease(t.Context(), "shop", "prod", 0, 25*time.Second)
+		if took := time.Since(start); changed || err != nil || took != time.Second {
+			t.Errorf("one that waits: %v, %v after %s, want no change after 1s", changed, err, took)
+		}
+		_, _, err = svc.PollRelease(t.Context(), "shop", "prod", 0, 25*time.Second)
+		if code, _ := errs.Code.From(err); code != fault.CodeUnavailable || time.Since(start) != time.Second {
+			t.Errorf("one after: %v after %s, want it refused at once", err, time.Since(start))
 		}
 	})
 }

@@ -99,6 +99,10 @@ func (s *Syncer) LoadCache() error {
 // pollGrace is how much longer than its wait a poll may take.
 const pollGrace = 5 * time.Second
 
+// minPoll is how long after a poll the next one follows, at least, when it
+// brought nothing: an answer that comes too soon must not make Run spin.
+const minPoll = time.Second
+
 // SyncOnce performs a single poll iteration and applies any newer release.
 func (s *Syncer) SyncOnce(ctx context.Context) (bool, error) {
 	// The poll says how long it may take. mast ends a call that does not
@@ -143,12 +147,14 @@ func (s *Syncer) Run(ctx context.Context) error {
 		log = slog.Default()
 	}
 	for ctx.Err() == nil {
+		start := time.Now()
 		changed, err := s.SyncOnce(ctx)
 		switch {
 		case err == nil && !changed:
 			// mast lists the instances it hears from, so this one says that
 			// it is still there. A release that it took it has reported.
 			s.report(ctx, s.version.Load(), 0, "")
+			resil.Sleep(ctx, minPoll-time.Since(start))
 		case err != nil && ctx.Err() == nil:
 			log.WarnContext(ctx, "mast flag sync failed; retrying", slog.Any("error", err))
 			resil.Sleep(ctx, s.cfg.RetryDelay)
