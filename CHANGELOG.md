@@ -2,7 +2,11 @@
 
 All notable changes to mast are documented in this file.
 
-## Unreleased
+## [Unreleased]
+
+## [0.1.0] - 2026-12-23
+
+Released as `api/v0.1.0`, `event/v0.1.0`, `sdk/v0.1.0`, `v0.1.0`. The first release, of the service and its three Go modules.
 
 `0001_init.sql` changed in place. A database of the first mast needs this, with mast stopped and the database backed up:
 
@@ -42,7 +46,6 @@ UPDATE cask_migrations SET checksum = '27da951d3de65a7c2901d559d161c524b4f112e3d
 - **What is hidden in the properties of events is decided by [veil](https://github.com/luminyra/veil).** Keys such as `sk-…`, `ghp_…` and `AKIA…`, passwords in database URLs, `Basic` credentials, private keys and `access_token=…` in a URL used to be stored as they came. Email addresses, phone numbers, bank card numbers, resident identity numbers and IP addresses are now masked as well, in names of properties too. Numbers in `max_tokens`, `token_count` and other counts of tokens are no longer hidden, nor are `token_type` and names such as `classname`, in which `ssn` is not a word. Every other name with `token` or `ssn` in it, such as `access_token_raw`, is hidden as before. Names with the word `pin`, `iban`, `jwt` or `passport`, such as `cardPin` and `passport_no`, are hidden too, but not those of pins on a map or of pinned things, such as `pin_color` and `is_pinned`; `session_id` is kept, so it must not be one that signs a user in. A credential in text becomes `[REDACTED:api_key]` or another kind instead of `[REDACTED]`. The `flag` and `variant` of an exposure, numbers, UUIDs and the fields beside the properties are never changed, so experiments and metric series are not affected; analyses that group by a masked property are. Events already stored stay as they are. See [What is hidden in events](README.md#what-is-hidden-in-events).
 - Reactions of lark, `message.reaction_added` and `message.reaction_removed`, are not taken.
 - The web console is rebuilt to match ward's, quay's and weir's. It signs in at ward instead of taking a pasted key, and covers what the API offers: editing flags as a form or JSON, reviewing and discarding the draft, comparing and rolling back releases, trying flags out, creating, running and concluding experiments with guardrails and interval charts, event trends and schemas, rejected events, instances, the audit log and the service's settings. English and Chinese, light and dark, desktop and phone.
-
 - **A kill switch is only taken back by restoring the flag.** Rolling back to a release from before a flag was killed used to turn it on again at once, as did publishing a document with the flag not `killed`. Both now leave it killed, and so does saving a draft; the rest of the document is as asked. This holds for a flag that was removed while it was killed and comes back, too. If you turned flags on again by rolling back or publishing, call `POST …/flags/{flag_key}:kill` with `"killed": false`, or use Restore in the console. The document that `PUT …/draft`, `POST …/releases` and `POST …/releases:rollback` answer with may therefore have `"killed": true` where the one sent or rolled back to does not, and another `sha256`. A restored flag serves by its rules in the latest release, as before. No request or table changed.
 - Metric series count only the hours that events reached since the last rollup, on one replica at a time, instead of the last two hours again every minute on each. With 1.2 million events in two hours a rollup takes 0.2 s instead of 9 to 12 s. Days are brought up to date every `rollup.day_every`, 15 minutes by default, so a chart by day may lag that much. `rollup.lookback` is gone; remove it from your configuration, and `GET /v1/apps/{app_id}/settings` answers `rollup.dayEvery` in its place.
 - Ingesting a batch takes a few round trips to PostgreSQL instead of three per event: 500 events take about 26 ms instead of 0.9 to 1.3 s, and 65 ms instead of over a second with `events.enabled`. Replicas book a hundredth of `limits.ingest_per_window` at a time, 100 events at most, so with several of them an app may be limited that much early.
