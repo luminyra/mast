@@ -4,8 +4,8 @@ go 1.27
 
 require (
 	github.com/luminyra/hail v0.10.0
-	github.com/luminyra/mast/api v0.0.0-20261223073835-efe76b6ba5b2
-	github.com/luminyra/mast/event v0.0.0-20261223073835-efe76b6ba5b2
+	github.com/luminyra/mast/api v0.1.0
+	github.com/luminyra/mast/event v0.1.0
 	github.com/luminyra/resil v0.8.0
 	github.com/luminyra/trans/rpc v0.8.0
 	github.com/luminyra/vane v0.2.2
@@ -23,7 +23,7 @@ require (
 	github.com/luminyra/seal v0.8.0 // indirect
 	github.com/luminyra/trans v0.8.0 // indirect
 	github.com/luminyra/trans/proto v0.3.4 // indirect
-	github.com/luminyra/trans/rest v0.6.1 // indirect
+	github.com/luminyra/trans/rest v0.7.0 // indirect
 	github.com/luminyra/veto v0.3.1 // indirect
 	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
