@@ -24,7 +24,7 @@ import (
 
 type ingestFunc func(app string, ev evdomain.Event) error
 
-func (f ingestFunc) IngestBatch(_ context.Context, app string, batch []evdomain.Event, _ time.Time) (appevents.IngestResult, error) {
+func (f ingestFunc) IngestPlatform(_ context.Context, app string, batch []evdomain.Event, _ time.Time) (appevents.IngestResult, error) {
 	return appevents.IngestResult{}, f(app, batch[0])
 }
 

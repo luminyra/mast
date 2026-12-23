@@ -17,6 +17,7 @@ All notable changes to mast are documented in this file.
 
 - A backend's poll for a release that brings nothing new is answered instead of failing with `DeadlineExceeded`. mast ended each after 10 seconds, though the SDK waits 25 by default: the SDK logged "mast flag sync failed" about every 12 seconds, did not poll for 2 seconds after each, and never reported the instance again, so that mast stopped listing it after two minutes. mast now answers before the call's deadline, also to older SDKs, and the SDK's polls carry a deadline of their own, which also ends one over a connection that died unnoticed.
 - mast stops at once while backends poll it for releases. It waited for their polls, up to 22 seconds with the default `lifecycle`, and then exited with an error.
+- Events of ward, till and lark no longer count towards the `limits.ingest_per_window` of their app. An app that reported more than that, or a browser that did it at the edge, held up its own payments, and mast dropped them after an hour of tries.
 - The console takes over a language and a scheme from its address only when they come with the answer to its own sign-in.
 - What the console says about a sign-in at ward that failed is in the language of the page.
 

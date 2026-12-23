@@ -27,6 +27,22 @@ type IngestResult struct {
 // a batch of events for appID. Invalid items are recorded in ingest_errors rather
 // than failing valid siblings in the same batch.
 func (s *Service) IngestBatch(ctx context.Context, appID string, batch []domain.Event, clientSentAt time.Time) (IngestResult, error) {
+	if s.limiter != nil && appID != "" && len(batch) > 0 && len(batch) <= MaxBatchSize {
+		ok, err := s.limiter.Allow(ctx, "ingest:"+appID, len(batch))
+		if err != nil {
+			return IngestResult{}, err
+		}
+		if !ok {
+			return IngestResult{}, fault.RateLimited("event ingest rate limit exceeded")
+		}
+	}
+	return s.IngestPlatform(ctx, appID, batch, clientSentAt)
+}
+
+// IngestPlatform is IngestBatch for the events of the platform's own
+// services. They do not count towards the app's limit, which an app that
+// reports much would use up, and its payments would come late or never.
+func (s *Service) IngestPlatform(ctx context.Context, appID string, batch []domain.Event, clientSentAt time.Time) (IngestResult, error) {
 	if appID == "" {
 		return IngestResult{}, fault.Invalid("app_id is required", nil)
 	}
@@ -35,15 +51,6 @@ func (s *Service) IngestBatch(ctx context.Context, appID string, batch []domain.
 	}
 	if len(batch) > MaxBatchSize {
 		return IngestResult{}, fault.Invalid(fmt.Sprintf("batch exceeds maximum size of %d events", MaxBatchSize), nil)
-	}
-	if s.limiter != nil {
-		ok, err := s.limiter.Allow(ctx, "ingest:"+appID, len(batch))
-		if err != nil {
-			return IngestResult{}, err
-		}
-		if !ok {
-			return IngestResult{}, fault.RateLimited("event ingest rate limit exceeded")
-		}
 	}
 
 	now := s.now()

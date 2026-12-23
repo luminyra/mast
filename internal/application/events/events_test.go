@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -152,6 +153,23 @@ func TestIngestPublishesNewEventsAlone(t *testing.T) {
 	}
 	if !slices.Equal(pub.ids, []string{"1", "2"}) {
 		t.Errorf("published %v, want 1 and 2 once each", pub.ids)
+	}
+}
+
+// limited lets nothing more through.
+type limited struct{}
+
+func (limited) Allow(context.Context, string, int) (bool, error) { return false, nil }
+
+// An app that used up its limit still has its payments counted.
+func TestPlatformEventsPassTheAppsLimit(t *testing.T) {
+	svc := appevents.New(memory.NewEvents(), nil, limited{}, nil, memory.IDs("ev"), nil)
+	batch := []domain.Event{{EventID: "till:1", Name: "till.payment.succeeded", SubjectID: "u"}}
+	if res, err := svc.IngestBatch(t.Context(), "app", batch, time.Time{}); !strings.Contains(fmt.Sprint(err), "rate limit") {
+		t.Errorf("the app's own event = %+v, %v, want it refused", res, err)
+	}
+	if res, err := svc.IngestPlatform(t.Context(), "app", batch, time.Time{}); err != nil || res.Accepted != 1 {
+		t.Errorf("the platform's event = %+v, %v, want it taken", res, err)
 	}
 }
 
