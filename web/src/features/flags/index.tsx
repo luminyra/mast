@@ -1,12 +1,16 @@
 import { DataTableColumnHeader } from "@luminyra/console/data-table/column-header";
 import { DataTable } from "@luminyra/console/data-table/data-table";
+import { EntityIcon } from "@luminyra/console/entity-icon";
+import { ErrorAlert } from "@luminyra/console/error-alert";
+import { FlowEmpty } from "@luminyra/console/flow-empty";
 import { columns } from "@luminyra/console/lib/table";
+import { Section } from "@luminyra/console/section";
 import { Segmented } from "@luminyra/console/segmented";
 import { Button } from "@luminyra/console/ui/button";
-import { Card } from "@luminyra/console/ui/card";
+import { Skeleton } from "@luminyra/console/ui/skeleton";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, FileDiff, Plus } from "lucide-react";
+import { FileDiff, OctagonX, PencilLine, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -14,9 +18,11 @@ import { ChangeBadge } from "@/components/badges";
 import { Note } from "@/components/note";
 import { PageHeader } from "@/components/page-header";
 import { useSession } from "@/context/session";
+import { FlagFlow } from "@/features/flags/flow";
 import { KillDialog } from "@/features/flags/kill-dialog";
 import { Serving } from "@/features/flags/serving";
 import type { Change, Flag } from "@/lib/doc";
+import { valueSlots } from "@/lib/flag-flow";
 import { newName } from "@/lib/names";
 import { workspaceQuery } from "@/lib/queries";
 import { useScope } from "@/lib/scope";
@@ -29,25 +35,28 @@ interface FlagRow {
   change?: Change;
 }
 
-const views = ["all", "changed", "killed"] as const;
-type View = (typeof views)[number];
+// A graph of more flags than this is too long to begin with.
+const many = 30;
 
-// Flags lists the flags of an environment as the draft has them, each
-// with how it differs from what is live.
+// Flags shows how the flags of an environment answer, as they are live or as
+// the draft has them, in a graph or a table, each with how the two differ.
 export function Flags() {
   const { t } = useTranslation();
   const scope = useScope();
   const { can } = useSession();
   const w = useQuery(workspaceQuery(scope));
-  const [view, setView] = useState<View>("all");
+  const [version, setVersion] = useState<"live" | "draft">("live");
   const rows = useMemo<FlagRow[]>(() => {
     if (!w.data) return [];
     const { doc, live, changes } = w.data;
     return [...new Set([...Object.keys(doc.flags), ...Object.keys(live.flags)])].sort().map((key) => ({ key, flag: doc.flags[key] ?? live.flags[key], live: live.flags[key], change: changes[key] }));
   }, [w.data]);
-  const shown = rows.filter((r) => view === "all" || (view === "changed" ? r.change : r.live?.killed));
+  const slots = useMemo(() => (w.data ? valueSlots(w.data.live, w.data.doc) : new Map<string, number>()), [w.data]);
+  // Without changes there is one version to show.
+  const drawn = Object.keys(w.data?.changes ?? {}).length ? version : "live";
+  const flags = useMemo(() => rows.map((r) => ({ key: r.key, flag: (drawn === "live" ? w.data?.live : w.data?.doc)?.flags[r.key], change: r.change })), [rows, drawn, w.data]);
   const changed = rows.filter((r) => r.change).length;
-  const add = can("editor") && (
+  const add = can("editor") && rows.length > 0 && (
     <Button nativeButton={false} render={<Link to={scope.to(`flags/${newName}`)} />}>
       <Plus data-icon="inline-start" />
       {t("flags.new")}
@@ -59,11 +68,14 @@ export function Flags() {
       id: "key",
       header: ({ column }) => <DataTableColumnHeader column={column} title={t("flags.flag")} />,
       cell: ({ row: { original: r } }) => (
-        <span className="flex min-w-0 flex-col">
+        <span className="flex min-w-0 items-center gap-3">
+          <EntityIcon kind="flag" className="max-sm:hidden" />
+          <span className="flex min-w-0 flex-col">
           <Link to={scope.to(`flags/${encodeURIComponent(r.key)}`)} className="w-fit font-mono text-[13px] font-medium break-all text-link">
             {r.key}
           </Link>
           {r.flag.description && <span className="line-clamp-1 max-w-md text-xs font-normal text-muted-foreground">{r.flag.description}</span>}
+          </span>
         </span>
       ),
     }),
@@ -101,33 +113,61 @@ export function Flags() {
           {t("draft.count", { count: changed })}
         </Note>
       )}
-      <Card className="py-0">
-        <DataTable
-          key={view}
-          columns={cols}
-          rowId={(r) => r.key}
-          data={shown}
-          loading={w.isPending}
-          error={w.error}
-          search={rows.length > 0 ? t("flags.search") : undefined}
-          toolbar={rows.length > 0 && <Segmented label={t("flags.view")} value={view} onChange={setView} items={views.map((v) => ({ value: v, label: t(`flags.views.${v}`) }))} />}
-          empty={
-            view !== "all" ? (
-              t("common.noMatches")
-            ) : (
-              <span className="flex flex-col items-center gap-4">
-                {t("flags.empty")}
-                {can("editor") && (
-                  <Button variant="outline" size="sm" nativeButton={false} render={<Link to={scope.to(`flags/${newName}`)} />}>
-                    {t("flags.first")}
-                    <ArrowRight />
-                  </Button>
-                )}
-              </span>
-            )
-          }
-        />
-      </Card>
+      <Section
+        flush
+        title={t("ways.title")}
+        description={rows.length > 0 ? t(can("editor") ? "ways.description" : "ways.readOnly") : undefined}
+        action={
+          changed > 0 && (
+            <Segmented
+              label={t("ways.version")}
+              value={version}
+              onChange={setVersion}
+              items={[
+                { value: "live", label: t("evaluate.live", { version: w.data!.active.version }) },
+                { value: "draft", label: t("nav.pages.draft") },
+              ]}
+            />
+          )
+        }
+      >
+        <ErrorAlert error={w.error} className="m-4 w-auto sm:m-5" />
+        {w.isPending && <Skeleton className="m-4 h-80 sm:m-5" />}
+        {w.isSuccess && rows.length === 0 && (
+          <FlowEmpty
+            columns={[
+              { title: t("ways.columns.flag"), kind: "flag" },
+              { title: t("ways.columns.rule"), kind: "rule" },
+              { title: t("ways.columns.audience"), kind: "segment" },
+              { title: t("ways.columns.value"), kind: "value" },
+            ]}
+            action={
+              can("editor") && (
+                <Button nativeButton={false} render={<Link to={scope.to(`flags/${newName}`)} />}>
+                  <Plus data-icon="inline-start" />
+                  {t("flags.first")}
+                </Button>
+              )
+            }
+          >
+            {t("ways.empty")}
+          </FlowEmpty>
+        )}
+        {rows.length > 0 && (
+          <FlagFlow
+            flags={flags}
+            slots={slots}
+            draft={w.data!.doc}
+            version={drawn === "live" ? `v${w.data!.active.version}` : t("nav.pages.draft")}
+            initial={rows.length > many ? "table" : "graph"}
+            filters={[
+              { id: "changed", label: t("flags.views.changed"), icon: <PencilLine />, test: (n) => n.id.startsWith("f:") && !!rows.find((r) => `f:${r.key}` === n.id)?.change },
+              { id: "killed", label: t("flags.views.killed"), icon: <OctagonX />, test: (n) => n.id.startsWith("f:") && !!rows.find((r) => `f:${r.key}` === n.id)?.live?.killed },
+            ]}
+            table={(kept) => <DataTable columns={cols} rowId={(r) => r.key} data={rows.filter((r) => kept.has(`f:${r.key}`))} />}
+          />
+        )}
+      </Section>
     </>
   );
 }

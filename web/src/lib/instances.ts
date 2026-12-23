@@ -10,3 +10,11 @@ export function instanceState(i: Pick<Instance, "appliedVersion" | "rejectedVers
   if (applied >= active) return "current";
   return Number(i.rejectedVersion) > applied ? "failing" : "behind";
 }
+
+// worst is how several instances stand together: as the worst of them.
+export const worst = (states: InstanceState[]): InstanceState => (states.includes("failing") ? "failing" : states.includes("behind") ? "behind" : "current");
+
+// rejectedFlag is the flag an instance stumbled on, read from what the SDK
+// said: "vane: invalid document: flags.search.semantic.rules[0]: …" names
+// search.semantic. Keys may have dots, so what follows one is told by name.
+export const rejectedFlag = (reason: string): string | undefined => /\bflags\.([\w\-.]+?)(?:\.(?:rules|variants|default|requires|type|salt|bucket_by|after|before|killed)\b|[:\s]|$)/.exec(reason)?.[1];

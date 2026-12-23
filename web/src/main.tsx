@@ -6,9 +6,10 @@ import { toast } from "sonner";
 
 import { productArt } from "./product-art";
 import { App } from "@/app";
+import { Raw } from "@/components/raw";
 import { Reload } from "@/components/reload";
 import { ready } from "@/i18n";
-import { isConflict } from "@/lib/api";
+import { ApiError, isConflict } from "@/lib/api";
 import "sonner/dist/styles.css";
 import "@/styles.css";
 
@@ -30,7 +31,7 @@ const queryClient: QueryClient = new QueryClient({
   mutationCache: new MutationCache({
     onSuccess: () => queryClient.invalidateQueries({ predicate: (q) => !keep.has(String(q.queryKey[0])) }),
     onError: (error, _variables, _context, mutation) => {
-      if (!mutation.meta?.inline) toast.error(error.message);
+      if (!mutation.meta?.inline) toast.error(error.message, { description: error instanceof ApiError ? error.raw : undefined });
     },
   }),
 });
@@ -39,4 +40,4 @@ startTheme("mast");
 // The active language is loaded before the first render, so no raw keys
 // show while its chunk arrives.
 await ready;
-renderConsole(<App />, { product: { name: "mast", ...productArt, errorAction: (error, done) => isConflict(error) && <Reload onDone={done} /> }, queryClient });
+renderConsole(<App />, { product: { name: "mast", ...productArt, errorAction: (error, done) => <>{error instanceof ApiError && error.raw && <Raw className="mt-1.5">{error.raw}</Raw>}{isConflict(error) && <Reload onDone={done} />}</> }, queryClient });

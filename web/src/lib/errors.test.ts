@@ -1,0 +1,28 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+import { reasonOf, statusReason } from "./errors.ts";
+
+const zh = JSON.parse(readFileSync(new URL("../locales/zh.json", import.meta.url), "utf8")).errors as Record<string, string>;
+
+test("mast's sentences are known, with the names in them", () => {
+  const cases: [string, string, Record<string, string>][] = [
+    ["the latest release is now v42; reload it and try again", "releaseChanged", { version: "42" }],
+    ['flag "a.b" not found', "flagNotFound", { name: "a.b" }],
+    ['cannot pause experiment in state "draft"', "experimentState", {}],
+    ['properties.plan value "gold" not in allowed enum', "propertyValue", { name: "plan", value: "gold" }],
+    ['properties.x is not allowed by strict schema "order.paid"', "propertyExtra", { name: "x" }],
+    ["vane: invalid document: flags.search.semantic.rules[0]: unknown operator", "badDocument", { at: "flags.search.semantic.rules[0]" }],
+    ["invalid vane document: unexpected end of JSON input", "badDocument", { at: "" }],
+  ];
+  for (const [raw, key, vars] of cases) {
+    assert.deepEqual(reasonOf(raw), { key, vars }, raw);
+    assert.ok(zh[key], key);
+  }
+  assert.equal(reasonOf("something new"), undefined);
+});
+
+test("every kind of failure has words of its own", () => {
+  for (const status of [0, 400, 401, 403, 404, 409, 422, 429, 500, 503]) assert.ok(zh[statusReason(status)], String(status));
+});

@@ -69,22 +69,15 @@ export function MetricReport({ title, result, control, guardrail }: { title: str
       {measured.length > 0 && edge > 0 && (
         <figure className="@container flex flex-col gap-3 px-6 pt-1 pb-6">
           <figcaption className="text-sm text-muted-foreground">{t("experiments.interval", { control })}</figcaption>
-          {measured.map((v) => {
-            const at = (x: number) => `${50 + (x / edge) * 50}%`;
-            return (
-              <div key={v.variant} className="grid grid-cols-1 items-center gap-x-4 gap-y-1 @lg:grid-cols-[7rem_minmax(0,1fr)_12rem]">
+          {measured.map((v) => (
+              <div key={v.variant} className="grid grid-cols-1 items-center gap-x-4 gap-y-1 @lg:grid-cols-[7rem_minmax(0,1fr)_14rem]">
                 <span className="truncate font-mono text-[13px]">{v.variant}</span>
-                <div className="relative h-7 rounded-md bg-muted/60" role="img" aria-label={`${v.variant}: ${signed(v.lift, diff)} [${signed(v.ciLow, diff)}, ${signed(v.ciHigh, diff)}]`}>
-                  <span className="absolute inset-y-0 left-1/2 w-px bg-input" />
-                  <span className={cn("absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full", v.significant ? "bg-(--chart-1)" : "bg-(--chart-other)")} style={{ left: at(v.ciLow), right: `${50 - (v.ciHigh / edge) * 50}%` }} />
-                  <span className={cn("absolute top-1/2 size-3 -translate-1/2 rounded-full border-2 border-card", v.significant ? "bg-(--chart-1)" : "bg-(--chart-other)")} style={{ left: at(v.lift) }} />
-                </div>
+                <Interval v={v} edge={edge} label={`${v.variant}: ${signed(v.lift, diff)} [${signed(v.ciLow, diff)}, ${signed(v.ciHigh, diff)}]`} />
                 <span className="text-xs text-muted-foreground tabular-nums @lg:text-right">
                   {signed(v.ciLow, diff)} … {signed(v.ciHigh, diff)}
                 </span>
               </div>
-            );
-          })}
+          ))}
         </figure>
       )}
     </Section>
@@ -93,4 +86,18 @@ export function MetricReport({ title, result, control, guardrail }: { title: str
 
 function Lift({ v }: { v: VariantStats }) {
   return <span className={cn(v.significant && "font-medium")}>{signed(v.relativeLift, (x) => percent(x, 1))}</span>;
+}
+
+// Interval draws how far a variant is from the control with its 95% interval,
+// around zero in the middle, on a scale that ends at edge.
+export function Interval({ v, edge, label, className }: { v: VariantStats; edge: number; label: string; className?: string }) {
+  const at = (x: number) => `${50 + (x / edge) * 50}%`;
+  const ink = v.significant ? "bg-(--chart-1)" : "bg-(--chart-other)";
+  return (
+    <div className={cn("relative h-7 rounded-md bg-muted/60", className)} role="img" aria-label={label}>
+      <span className="absolute inset-y-0 left-1/2 w-px bg-input" />
+      <span className={cn("absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full", ink)} style={{ left: at(v.ciLow), right: `${50 - (v.ciHigh / edge) * 50}%` }} />
+      <span className={cn("absolute top-1/2 size-3 -translate-1/2 rounded-full border-2 border-card", ink)} style={{ left: at(v.lift) }} />
+    </div>
+  );
 }

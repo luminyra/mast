@@ -13,7 +13,7 @@ import { Hint, When } from "@luminyra/console/when";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import { Flag as FlagIcon, FlaskConical, Pause, Play } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { lazy, type ReactNode, Suspense, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
@@ -23,11 +23,15 @@ import { SelectField } from "@/components/fields";
 import { DetailError, DetailHeader, DetailHeaderSkeleton } from "@/components/detail-header";
 import { Note } from "@/components/note";
 import { useSession } from "@/context/session";
+import { SplitCheck } from "@/features/experiments/glance";
 import { MetricReport } from "@/features/experiments/metric-report";
 import { api, ApiError, enc, envPath, type Experiment, type Metric, type Results } from "@/lib/api";
-import { count, pValue } from "@/lib/format";
-import { experimentQuery, resultsQuery } from "@/lib/queries";
+import { bucketLabel, count, pValue } from "@/lib/format";
+import { experimentQuery, resultsQuery, seriesQuery } from "@/lib/queries";
 import { useScope } from "@/lib/scope";
+
+// Recharts comes with the first chart, after the page.
+const TimeChart = lazy(() => import("@/components/charts/time-chart").then((m) => ({ default: m.TimeChart })));
 
 // ExperimentPage is one experiment: what it asks, and what the numbers
 // say so far.
@@ -88,6 +92,7 @@ export function ExperimentPage() {
               {r?.srm?.mismatch && <Note tone="warning">{t("experiments.srmMismatch", { p: pValue(r.srm.pValue) })}</Note>}
               {r?.primary && <MetricReport title={t("experiments.primary")} result={r.primary} control={x.controlVariant} />}
               {r?.guardrails.map((g, i) => <MetricReport key={i} title={t("experiments.guardrail", { n: i + 1 })} result={g} control={x.controlVariant} guardrail />)}
+              {x.primaryMetric && <Trend metric={x.primaryMetric} />}
             </>
           )}
         </div>
@@ -105,13 +110,14 @@ export function ExperimentPage() {
                   [t("experiments.computed"), <When value={r.computedAt} ago />],
                 ]}
               />
+              <SplitCheck e={x} results={r} />
             </Section>
           )}
           <Section title={t("experiments.setup")}>
             <Facts
               align="end"
               items={[
-                ...x.expectedWeights.map((w): Fact => [
+                ...(r ? [] : x.expectedWeights).map((w): Fact => [
                   (
                     <span className="font-mono text-[13px]">
                       {w.variant}
@@ -128,6 +134,32 @@ export function ExperimentPage() {
         </div>
       </div>
     </>
+  );
+}
+
+// Trend is how often the primary metric's event comes in, from everybody:
+// mast counts no days apart by variant.
+function Trend({ metric }: { metric: Metric }) {
+  const { t } = useTranslation();
+  const scope = useScope();
+  const series = useQuery(seriesQuery(scope, metric.eventName, "30d"));
+  return (
+    <Section
+      title={t("glance.trend")}
+      description={t("glance.trendNote", { event: metric.eventName })}
+      action={
+        <Button variant="outline" size="sm" nativeButton={false} render={<Link to={scope.to("events")} search={{ name: metric.eventName }} />}>
+          {t("glance.openEvents")}
+        </Button>
+      }
+    >
+      <ErrorAlert error={series.error} />
+      {!series.error && (
+        <Suspense fallback={<Skeleton className="h-50 w-full" />}>
+          <TimeChart kind="bar" height={200} loading={series.isPending} empty={t("events.nothingInRange")} data={(series.data ?? []).map((p) => ({ x: p.at, count: p.count }))} series={[{ key: "count", label: t("events.count"), color: "var(--chart-solo)" }]} format={count} label={(at, full) => bucketLabel(at, "day", full)} />
+        </Suspense>
+      )}
+    </Section>
   );
 }
 

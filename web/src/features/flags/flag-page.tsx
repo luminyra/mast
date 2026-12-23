@@ -1,13 +1,14 @@
 import { ConfirmDialog } from "@luminyra/console/confirm-dialog";
 import { NotFound } from "@luminyra/console/not-found";
 import { Row, Section, Settings } from "@luminyra/console/section";
+import { Segmented } from "@luminyra/console/segmented";
 import { Badge } from "@luminyra/console/ui/badge";
 import { Button } from "@luminyra/console/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@luminyra/console/ui/tabs";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { Flag as FlagIcon, FlaskConical, TestTubeDiagonal, Undo2 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ChangeBadge } from "@/components/badges";
@@ -18,9 +19,12 @@ import { Note } from "@/components/note";
 import { PageHeader } from "@/components/page-header";
 import { useSession } from "@/context/session";
 import { FlagForm } from "@/features/flags/flag-form";
+import { FlagFlow } from "@/features/flags/flow";
 import { KillDialog } from "@/features/flags/kill-dialog";
 import { Serving } from "@/features/flags/serving";
+import { ShiftSection } from "@/features/flags/shift-flow";
 import { type Flag, flagText, referrers, variantsOf } from "@/lib/doc";
+import { valueSlots } from "@/lib/flag-flow";
 import { newName } from "@/lib/names";
 import { editDraft, experimentsQuery, type Workspace, workspaceQuery } from "@/lib/queries";
 import { useScope } from "@/lib/scope";
@@ -158,6 +162,7 @@ function OneFlag({ name, w }: { name: string; w: Workspace }) {
           ))}
         </ul>
       )}
+      <Answers name={name} w={w} />
       <Tabs defaultValue={flag ? "settings" : "changes"}>
         <TabsList className="mb-2">
           {flag && <TabsTrigger value="settings">{t("flags.tabs.settings")}</TabsTrigger>}
@@ -212,7 +217,8 @@ function OneFlag({ name, w }: { name: string; w: Workspace }) {
             </Section>
           </TabsContent>
         )}
-        <TabsContent value="changes">
+        <TabsContent value="changes" className="flex flex-col gap-5">
+          {change && <ShiftSection single from={w.live} to={w.doc} changes={{ [name]: change }} labels={[w.active.version ? `v${w.active.version}` : "∅", t("nav.pages.draft")]} />}
           <Section
             flush
             title={t("flags.changesTitle")}
@@ -240,5 +246,45 @@ function OneFlag({ name, w }: { name: string; w: Workspace }) {
         </TabsContent>
       </Tabs>
     </>
+  );
+}
+
+// Answers draws who gets what from the flag, live or once the draft is
+// published, and where a rule's rollout is changed on the spot.
+function Answers({ name, w }: { name: string; w: Workspace }) {
+  const { t } = useTranslation();
+  const { can } = useSession();
+  const change = w.changes[name];
+  const [picked, setPicked] = useState<"live" | "draft">("live");
+  const slots = useMemo(() => valueSlots(w.live, w.doc), [w]);
+  // A flag that is not live yet, or no longer changed, has one version.
+  const version = change === "added" ? "draft" : change ? picked : "live";
+  const flags = useMemo(() => [{ key: name, flag: (version === "live" ? w.live : w.doc).flags[name] as Flag | undefined }], [name, version, w]);
+  return (
+    <Section
+      flush
+      className="mb-6"
+      title={t("ways.titleOne")}
+      description={t(can("editor") ? "ways.descriptionOne" : "ways.readOnlyOne")}
+      action={
+        change === "modified" || change === "removed" ? (
+          <Segmented
+            label={t("ways.version")}
+            value={picked}
+            onChange={setPicked}
+            items={[
+              { value: "live", label: t("evaluate.live", { version: w.active.version }) },
+              { value: "draft", label: t("nav.pages.draft") },
+            ]}
+          />
+        ) : (
+          <Badge variant="outline" className="h-6 px-2.5">
+            {version === "draft" ? t("nav.pages.draft") : t("evaluate.live", { version: w.active.version })}
+          </Badge>
+        )
+      }
+    >
+      <FlagFlow flags={flags} slots={slots} draft={w.doc} version={version === "live" ? `v${w.active.version}` : t("nav.pages.draft")} toolbar={false} />
+    </Section>
   );
 }

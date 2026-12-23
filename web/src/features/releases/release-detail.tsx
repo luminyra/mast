@@ -25,6 +25,7 @@ import { TextField } from "@/components/fields";
 import { DetailError, DetailHeader, DetailHeaderSkeleton } from "@/components/detail-header";
 import { Note } from "@/components/note";
 import { useSession } from "@/context/session";
+import { ShiftSection } from "@/features/flags/shift-flow";
 import { api, ApiError, envPath, type Release } from "@/lib/api";
 import { changes, type Doc, docText, flagText, killedFlags, parseDoc } from "@/lib/doc";
 import { shortSHA } from "@/lib/format";
@@ -104,11 +105,14 @@ export function ReleaseDetail() {
                 <p className="text-sm text-muted-foreground">{t("diff.none")}</p>
               </Section>
             ) : (
-              changed.map(([key, change]) => (
+              <>
+              <ShiftSection from={from} to={doc} changes={Object.fromEntries(changed)} labels={[base > 0 ? `v${base}` : "∅", `v${number}`]} />
+              {changed.map(([key, change]) => (
                 <Section key={key} flush title={<span className="font-mono text-[15px] break-all">{key}</span>} action={<ChangeBadge change={change} />}>
                   <DiffView from={flagText(from.flags[key])} to={flagText(doc.flags[key])} labels={[base > 0 ? `v${base}` : "∅", `v${number}`]} />
                 </Section>
-              ))
+              ))}
+              </>
             )}
           </TabsContent>
           <TabsContent value="document">

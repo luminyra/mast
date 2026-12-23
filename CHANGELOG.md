@@ -6,10 +6,15 @@ All notable changes to mast are documented in this file.
 
 ### Added
 
+- The web console draws how flags answer, from a flag through its rules and audiences to the value returned, with the share each rollout lets in. Pressing a rule changes its share, into the draft. A draft and a release are drawn as before and after, above their text. On a phone, and for who prefers it, the same is a table.
+- The console draws which release each service and instance runs, and says of one that refused a release why, with the way to the flag.
+- An experiment's page shows its primary event day by day and whether the split is as it was set; the list of experiments shows how each stands.
+- `pnpm look` serves the console over made-up data; no mast has to run.
 - The console's `config.json` takes a `look_domain`, such as `example.com`: the language, the scheme and the theme color picked in one console below it are then those of all, and so are the first two when picked on the login page of a ward with the same `look_domain`. Without it nothing changes. An older console ignores it.
 
 ### Changed
 
+- The console says what went wrong in its own language, with mast's original message under it, and names what to do.
 - The edges of fields and buttons in the web console are lighter and alike, and darken when pointed at or when the system asks for more contrast; a field, its label and the button beside it line up. When a flag's rollout starts and ends is picked from a calendar in the console's language, with a time beside it, not in the browser's own field.
 - The language, the theme color and the scheme are three buttons in the console's top bar. The user menu no longer has them, and on a phone it shows the picture alone.
 

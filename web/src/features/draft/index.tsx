@@ -10,7 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@luminyra/console/ui/t
 import { When } from "@luminyra/console/when";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { FileDiff, Rocket, Trash2 } from "lucide-react";
+import { ArrowRight, FileDiff, Rocket, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
@@ -24,6 +24,7 @@ import { JSONEditor } from "@/components/json-editor";
 import { Note } from "@/components/note";
 import { PageHeader } from "@/components/page-header";
 import { useSession } from "@/context/session";
+import { ShiftSection } from "@/features/flags/shift-flow";
 import { docText, flagText, parseDoc } from "@/lib/doc";
 import { discardDraft, publishDraft, saveDraft, type Workspace, workspaceQuery } from "@/lib/queries";
 import { useScope } from "@/lib/scope";
@@ -91,10 +92,18 @@ export function DraftPage() {
             <TabsContent value="changes" className="flex flex-col gap-5">
               {changed.length === 0 ? (
                 <Section title={t("draft.changes")}>
-                  <EmptyState icon={FileDiff}>{t("draft.empty")}</EmptyState>
+                  <div className="flex flex-col items-center pb-4">
+                    <EmptyState icon={FileDiff} className="pb-4">{t("draft.empty")}</EmptyState>
+                    <Button variant="outline" size="sm" nativeButton={false} render={<Link to={scope.to("flags")} />}>
+                      {t("draft.toFlags")}
+                      <ArrowRight />
+                    </Button>
+                  </div>
                 </Section>
               ) : (
-                changed.map(([key, change]) => (
+                <>
+                <ShiftSection from={data.live} to={data.doc} changes={data.changes} labels={[data.active.version ? `v${data.active.version}` : "∅", t("nav.pages.draft")]} />
+                {changed.map(([key, change]) => (
                   <Section
                     key={key}
                     flush
@@ -107,7 +116,8 @@ export function DraftPage() {
                   >
                     <DiffView from={flagText(data.live.flags[key])} to={flagText(data.doc.flags[key])} labels={[data.active.version ? `v${data.active.version}` : "∅", t("nav.pages.draft")]} />
                   </Section>
-                ))
+                ))}
+                </>
               )}
             </TabsContent>
             <TabsContent value="json">

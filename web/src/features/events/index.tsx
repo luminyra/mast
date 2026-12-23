@@ -1,5 +1,7 @@
 import { DataTable } from "@luminyra/console/data-table/data-table";
 import { ErrorAlert } from "@luminyra/console/error-alert";
+import { BarList } from "@luminyra/console/charts/bar-list";
+import { EntityIcon } from "@luminyra/console/entity-icon";
 import { Facts } from "@luminyra/console/facts";
 import { columns } from "@luminyra/console/lib/table";
 import { Section } from "@luminyra/console/section";
@@ -17,6 +19,7 @@ import { useTranslation } from "react-i18next";
 
 import { TimeChart } from "@/components/charts/time-chart";
 import { JSONDialog } from "@/components/json-dialog";
+import { Named } from "@/components/icons";
 import { PageHeader } from "@/components/page-header";
 import { useEventNames } from "@/features/experiments/new-experiment";
 import type { StoredEvent } from "@/lib/api";
@@ -48,9 +51,11 @@ export function Events() {
     col.accessor("name", {
       header: t("events.event"),
       cell: ({ row: { original: e } }) => (
-        <button type="button" className="rounded-sm text-left font-mono text-[13px] font-medium break-all text-link outline-ring focus-visible:outline-2" onClick={() => setOpen(e)}>
-          {e.name}
-        </button>
+        <Named kind="event">
+          <button type="button" className="rounded-sm text-left font-mono text-[13px] font-medium break-all text-link outline-ring focus-visible:outline-2" onClick={() => setOpen(e)}>
+            {e.name}
+          </button>
+        </Named>
       ),
     }),
     col.display({
@@ -73,7 +78,21 @@ export function Events() {
     <>
       <PageHeader title={t("nav.pages.events")} description={t("events.description")} />
       <div className="flex flex-col gap-5">
-        <Series name={name || top} />
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
+          <Series name={name || top} />
+          <Section title={t("events.mix")} description={t("events.mixNote", { count: recent.length })}>
+            <BarList
+              label={t("events.mix")}
+              empty={t("events.empty")}
+              format={count}
+              items={[...tally]
+                .sort((a, b) => b[1] - a[1])
+                .slice(0, 6)
+                .map(([n, value]) => ({ key: n, name: n, label: <span className="font-mono text-[13px]">{n}</span>, icon: <EntityIcon kind="event" />, value, onOpen: () => filter({ name: n, subject }) }))}
+              total={recent.length}
+            />
+          </Section>
+        </div>
         <Section flush title={t("events.recent")}>
           <DataTable
             key={`${name} ${subject}`}
@@ -168,8 +187,8 @@ function Series({ name }: { name: string }) {
         empty={name ? t("events.nothingInRange") : t("events.empty")}
         data={points.map((p) => ({ x: p.at, count: p.count, subjects: p.subjects }))}
         series={[
-          { key: "count", label: t("events.count"), color: "var(--chart-3)" },
-          { key: "subjects", label: t("events.subjects"), color: "var(--chart-1)", dashed: true },
+          { key: "count", label: t("events.count"), color: "var(--chart-1)" },
+          { key: "subjects", label: t("events.subjects"), color: "var(--chart-3)", dashed: true },
         ]}
         format={count}
         label={(x, full) => bucketLabel(x, g, full)}

@@ -1,0 +1,71 @@
+// mast says what is wrong in English. These are the sentences it has, each
+// with the console's own words for it, under errors in the catalogs. The
+// names in a sentence are put into them.
+
+const sentences: [RegExp, string, ...string[]][] = [
+  [/^the draft has changed; reload it and try again$/, "draftChanged"],
+  [/^the latest release is now v(\d+); reload it and try again$/, "releaseChanged", "version"],
+  [/^no draft to publish$/, "noDraft"],
+  [/^no release published yet$/, "noRelease"],
+  [/^release not found$/, "releaseNotFound"],
+  [/^release v(\d+) not found$/, "releaseGone", "version"],
+  [/^flag "(.+)" not found$/, "flagNotFound", "name"],
+  [/^flag_key is required$/, "flagRequired"],
+  [/^experiment not found$/, "experimentNotFound"],
+  [/^cannot (?:start|pause|conclude) experiment in state /, "experimentState"],
+  [/^winning_variant "(.+)" is not part of this experiment$/, "notAVariant", "name"],
+  [/^expected_weights must include at least 2 variants$/, "twoVariants"],
+  [/^each variant weight must have a non-empty variant and weight > 0$/, "badWeights"],
+  [/^control_variant "(.*)" must be present in expected_weights$/, "controlMissing", "name"],
+  [/^duplicate variant "(.+)" in expected_weights$/, "twice", "name"],
+  [/^duplicate field "(.+)"$/, "twice", "name"],
+  [/^fields\[\d+\]\.name is required$/, "fieldName"],
+  [/^fields\[\d+\]\.type "?(.*?)"? is invalid$/, "fieldType", "name"],
+  [/^window_seconds must be >= 0$/, "badWindow"],
+  [/^invalid vane document: (.+)$/s, "badDocument", "at"],
+  [/^vane: invalid document: (.+)$/s, "badDocument", "at"],
+  [/^either subject_id or anonymous_id is required$/, "noSubject"],
+  [/^app_id is required$/, "noApp"],
+  [/^env must be /, "badEnv"],
+  [/^value must be a finite number$/, "badNumber"],
+  [/^properties\.flag must be a string of at most 512 bytes$/, "badFlagProperty"],
+  [/^properties\.(\S+) is not allowed by strict schema /, "propertyExtra", "name"],
+  [/^properties\.(\S+) is required$/, "propertyMissing", "name"],
+  [/^properties\.(\S+) must be a bool$/, "propertyBool", "name"],
+  [/^properties\.(\S+) must be a number$/, "propertyNumber", "name"],
+  [/^properties\.(\S+) must be a string$/, "propertyString", "name"],
+  [/^properties\.(\S+) value "?(.*?)"? not in allowed enum$/s, "propertyValue", "name", "value"],
+  [/^identifiers must not contain NUL characters$/, "nul"],
+  [/^event ingest rate limit exceeded$/, "tooMany"],
+  [/^invalid page_token$/, "badPage"],
+];
+
+export interface Reason {
+  key: string;
+  vars: Record<string, string>;
+}
+
+// reasonOf finds the console's words for one of mast's sentences.
+export function reasonOf(raw: string): Reason | undefined {
+  for (const [re, key, ...names] of sentences) {
+    const m = re.exec(raw.trim());
+    if (m) return { key, vars: Object.fromEntries(names.map((n, i) => [n, where(n, m[i + 1])])) };
+  }
+  return undefined;
+}
+
+// Of a document's problem only the place is said, such as
+// flags.checkout.rules[0]: what is wrong there stays in mast's words.
+const where = (name: string, v: string) => (name === "at" ? (/^flags\.[^:\s]+/.exec(v)?.[0].replace(/[.,;]$/, "") ?? "") : v);
+
+// statusReason says what a failure of a kind without a sentence means. Status
+// 0 is no answer at all.
+export function statusReason(status: number): string {
+  if (status === 0) return "network";
+  if (status === 401) return "signedOut";
+  if (status === 403) return "forbidden";
+  if (status === 404) return "notFound";
+  if (status === 409) return "conflict";
+  if (status === 429) return "tooMany";
+  return status >= 500 ? "server" : "refused";
+}

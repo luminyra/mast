@@ -2,6 +2,8 @@ import { shareLook } from "@luminyra/console/lib/look";
 import { serverURL } from "@luminyra/console/lib/server";
 import i18next from "i18next";
 
+import { failureInWords } from "@/lib/words";
+
 // The console is deployed apart from mast. config.json, beside
 // index.html, names the mast it talks to; without it, or
 // without a server in it, the console calls its own origin, as when one
@@ -14,6 +16,8 @@ export class ApiError extends Error {
     readonly status: number,
     message: string,
     readonly code?: string,
+    // raw is what mast said, where message puts it in other words.
+    readonly raw?: string,
   ) {
     super(message);
   }
@@ -84,6 +88,8 @@ export async function request<T>(method: string, path: string, opts: Options = {
     headers,
     credentials: "omit",
     body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+  }).catch((e: unknown) => {
+    throw told(0, e instanceof Error ? e.message : String(e));
   });
   if (res.status === 204) return undefined as T;
   const text = await res.text();
@@ -98,10 +104,15 @@ export async function request<T>(method: string, path: string, opts: Options = {
 export function failure(status: number, text: string, fallback: string): ApiError {
   try {
     const v = JSON.parse(text);
-    return new ApiError(status, String(v?.detail || v?.title || v?.message || fallback), typeof v?.code === "string" ? v.code : undefined);
+    return told(status, String(v?.detail || v?.title || v?.message || fallback), typeof v?.code === "string" ? v.code : undefined);
   } catch {
-    return new ApiError(status, text.trim() || fallback || String(status));
+    return told(status, text.trim() || fallback || String(status));
   }
+}
+
+function told(status: number, raw: string, code?: string): ApiError {
+  const words = failureInWords(status, raw);
+  return new ApiError(status, words, code, words === raw ? undefined : raw);
 }
 
 export const api = {
