@@ -84,7 +84,7 @@ func (s *Service) IngestBatch(ctx context.Context, appID string, batch []domain.
 		}
 		ev.ReceivedAt = now
 		ev.OccurredAt = domain.NormalizeTimestamp(ev.OccurredAt, clientSentAt, now)
-		ev.Properties = domain.RedactProperties(ev.Properties)
+		ev.Redact()
 		if ev.SubjectID == "" {
 			ev.SubjectID = subjects[ev.AnonymousID]
 		}

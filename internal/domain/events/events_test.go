@@ -33,29 +33,6 @@ func TestSchemaValidation(t *testing.T) {
 	}
 }
 
-func TestRedactProperties(t *testing.T) {
-	in := map[string]any{
-		"plan":     "pro",
-		"password": "hunter2",
-		"nested": map[string]any{
-			"api_key": "secret",
-			"note":    "Authorization: Bearer abcdefgh12345678 and sk_live1234567890abcd",
-		},
-	}
-	out := RedactProperties(in)
-	if out["password"] != RedactedValue {
-		t.Fatalf("password not redacted: %v", out["password"])
-	}
-	nested := out["nested"].(map[string]any)
-	if nested["api_key"] != RedactedValue {
-		t.Fatalf("nested api_key not redacted: %v", nested["api_key"])
-	}
-	note := nested["note"].(string)
-	if note != "Authorization: Bearer [REDACTED] and [REDACTED]" {
-		t.Fatalf("unexpected redacted note: %q", note)
-	}
-}
-
 func TestNormalizeTimestamp(t *testing.T) {
 	now := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
 	// Client clock is 10 minutes fast: sentAt = now + 10m, occurredAt = now + 9m -> adjusted to now - 1m.

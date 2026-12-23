@@ -6,11 +6,36 @@ mast is the feature flag, A/B experimentation, and event hub service of the Lumi
 - **Kill switches that stay on.** A killed flag is only turned on again by restoring it (`POST …/flags/{flag_key}:kill` with `"killed": false`, or Restore in the console). Rolling back, saving a draft and publishing leave it killed whatever their document says, also when the flag was removed in between, and the rest of the document goes out as it is. A rollback at the same moment as a kill leaves the flag killed. Restored, a flag serves by the rules it has in the latest release: after a rollback to v1, those of v1. Rolling back to a release in which a flag was killed kills it again. Releases name their killed flags as `killed_flags` in the audit log and `killedFlags` in the `flag.release.published` event.
 - **Low-latency sync for Go services (`mast/sdk`).** Backends long-poll mast for new releases, keep a local disk cache for offline startup, evaluate flags in-memory at ~70 ns with zero network I/O, and report their applied version back.
 - **Direct edge endpoints for Web & Flutter (`sail`).** `GET /v1/edge/apps/{app_id}/envs/{env}/snapshot` serves user-specific snapshots with `ETag`/`304 Not Modified`; `POST /v1/edge/apps/{app_id}/events` accepts batched JSON, `gzip`, and browser `navigator.sendBeacon` payloads.
-- **Event schema governance & redaction.** Register schemas validated with [veto](https://github.com/luminyra/veto) (strict or loose), link pre-login `anonymous_id` to ward `subject_id` via `AliasIdentity`, automatically redact secrets/PII, and inspect rejected payloads in `ingest_errors`.
+- **Event schema governance & redaction.** Register schemas validated with [veto](https://github.com/luminyra/veto) (strict or loose), link pre-login `anonymous_id` to ward `subject_id` via `AliasIdentity`, hide credentials and personal data in properties before they are stored ([what is hidden](#what-is-hidden-in-events)), and inspect rejected payloads in `ingest_errors`.
 - **Automatic platform events.** Subscribe to NATS JetStream ([dove](https://github.com/luminyra/dove)) streams of `ward`, `till` and `lark` so registrations, payments, subscriptions and messages feed experiment metrics without duplicate tracking code. Each is stored as `<service>.<type>`, such as `till.payment.succeeded`, with amounts as its value and without names, addresses or message text.
 - **Pure-Go A/B experiment statistics.** First-exposure deduplication, configurable attribution windows, two-proportion Z-test (conversion rates), Welch's t-test (continuous values like revenue/latency/cost), 95% confidence intervals, and Sample Ratio Mismatch (SRM) chi-square alerts (`p < 0.001`).
 - **Cold archive & outbound hub.** Hourly and daily rollups in PostgreSQL, the hours brought up to date every minute and the days every 15, late events included; raw events older than `archive.hot_max_age` moved to gzipped JSONL under `events/<app>/dt=<YYYY-MM-DD>/` via [silo](https://github.com/luminyra/silo), those of experiments still under way excepted, as are the days that the rollups have yet to reach, and none while the rollups are more than two days behind; release, kill, experiment, and cleaned event notifications via NATS and [hail](https://github.com/luminyra/hail) Standard Webhooks; tamper-evident audit trail via [wake](https://github.com/luminyra/wake), schema changes included.
 - **Bounded lists.** A backend is listed until `retention.instances` (2 minutes) after its last report, and a rejected event is kept for `retention.rejected_events` (7 days). Releases, events and rejected events are read a page at a time: `page_token` takes the `next_page_token` of the page before.
+
+## What is hidden in events
+
+mast hides credentials and personal data in the `properties` of an event with [veil](https://github.com/luminyra/veil) before it checks the event against its schema, stores it or sends it on. This holds for events of the SDK, the edge endpoints and the platform streams, and for the payloads of rejected events.
+
+| Found in | Stored as |
+| --- | --- |
+| A property whose name says it is secret, whatever its type: it ends in `token`, `otp`, `signature`, `credentials` and the like, starts or ends with `ssn`, or contains `password`, `passwd`, `secret`, `api_key`, `authorization`, `cookie`, `private_key`, `credit_card`, `card_number` or `cvv` | `[REDACTED]` |
+| Keys with the prefixes of common providers (`sk-`, `ghp_`, `AKIA` and more) and mast's `mk_` and `bk_`, JSON Web Tokens, `Bearer` and `Basic` credentials, PEM private keys, passwords in URLs, and `password=…` or `access_token=…` in text | `[REDACTED:api_key]` and so on, the text around it kept |
+| Email addresses | `a***@example.com` |
+| Phone numbers: international ones with `+`, and those of mainland China | `+86*******8000` |
+| Bank card numbers | `**** **** **** 1111` |
+| Resident identity numbers of mainland China | `1****************X` |
+| IP addresses | `[REDACTED:ip]` |
+
+Kept as they come:
+
+- the fields beside the properties: `event_id`, `subject_id`, `anonymous_id`, `org_id`, `name`, `env`, `source`, `value` and the times. **Do not put an email address or a phone number in `subject_id`.**
+- the `flag` and `variant` of an exposure, so experiments and metric series count as before;
+- numbers and booleans, unless the name of the property says it is secret. A phone or card number sent as a JSON number is not noticed, so send those as strings, or better not at all;
+- UUIDs, and digits in a property that is an identifier or a version by its name (`order_id`, `messageId`, `app_version`), in which only credentials, email addresses and resident identity numbers are hidden.
+
+For your own analysis this means that events can no longer be grouped by a full email address, phone number or IP address: use `subject_id`, or a property of your own such as the country. Different people can have the same masked value, so do not count by one. Some values are hidden by mistake, for instance one in ten order numbers that begin like a bank card, unless the property ends in `_id`. In a schema, give a property that may be hidden the type `string` and no list of values; otherwise its events are rejected.
+
+Events that are already stored or archived stay as they are.
 
 ## Modules
 
