@@ -32,6 +32,7 @@ var ToPublic = ErrorDomain.MapCodes(map[string]trans.Code{
 	"MAST_INVALID_ARGUMENT": trans.InvalidArgument,
 	"MAST_CONFLICT":         trans.AlreadyExists,
 	"MAST_RATE_LIMITED":     trans.ResourceExhausted,
+	"MAST_UNAVAILABLE":      trans.Unavailable,
 })
 
 type principalKey struct{}

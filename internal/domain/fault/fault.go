@@ -9,6 +9,7 @@ const (
 	CodeInvalidArgument = "MAST_INVALID_ARGUMENT"
 	CodeConflict        = "MAST_CONFLICT"
 	CodeRateLimited     = "MAST_RATE_LIMITED"
+	CodeUnavailable     = "MAST_UNAVAILABLE"
 )
 
 // NotFound reports that what the caller names does not exist.
@@ -19,6 +20,9 @@ func Conflict(msg string) error { return coded(CodeConflict, msg) }
 
 // RateLimited reports that the caller has to slow down.
 func RateLimited(msg string) error { return coded(CodeRateLimited, msg) }
+
+// Unavailable reports that the caller has to try again later.
+func Unavailable(msg string) error { return coded(CodeUnavailable, msg) }
 
 // Invalid reports a request that cannot be taken. err, which may be nil, is
 // the cause, for the log.
