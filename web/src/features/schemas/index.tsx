@@ -19,7 +19,7 @@ import { z } from "zod";
 
 import { SelectField, SwitchField, TextField } from "@/components/fields";
 import { PageHeader } from "@/components/page-header";
-import { TagInput } from "@/components/tag-input";
+import { TagInput } from "@luminyra/console/tag-input";
 import { useSession } from "@/context/session";
 import { api, appPath, enc, type FieldType, type Schema } from "@/lib/api";
 import { schemasQuery } from "@/lib/queries";

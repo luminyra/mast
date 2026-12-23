@@ -13,8 +13,8 @@ import { type Control, useFieldArray, useForm, type UseFormReturn, useWatch } fr
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
-import { ChoiceField, SelectField, SwitchField, TextField } from "@/components/fields";
-import { TagInput } from "@/components/tag-input";
+import { ChoiceField, MomentField, SelectField, SwitchField, TextField } from "@/components/fields";
+import { TagInput } from "@luminyra/console/tag-input";
 import { useSession } from "@/context/session";
 import { flagSchema, type FormValues } from "@/features/flags/schema";
 import { type Doc, type Flag, type FlagType, flagTypes, listConditions, variantsOf } from "@/lib/doc";
@@ -72,8 +72,8 @@ export function FlagForm({ doc, name, flag, create, onSave, onDirty }: { doc: Do
               <TextField control={form.control} name="salt" label={t("flags.salt")} placeholder={name ?? t("flags.key")} mono description={t("flags.saltNote")} />
             </div>
             <div className="grid gap-5 sm:grid-cols-2">
-              <TextField control={form.control} name="after" type="datetime-local" label={t("flags.after")} />
-              <TextField control={form.control} name="before" type="datetime-local" label={t("flags.before")} />
+              <MomentField control={form.control} name="after" label={t("flags.after")} />
+              <MomentField control={form.control} name="before" label={t("flags.before")} />
             </div>
             <p className="-mt-2 text-sm text-muted-foreground">{t("flags.windowNote", { zone: Intl.DateTimeFormat().resolvedOptions().timeZone })}</p>
           </FieldGroup>
@@ -138,7 +138,7 @@ function Variants({ form: { control, formState }, type }: { form: Form; type: Fl
                 <SelectField control={control} name={`variants.${i}.value`} ariaLabel={t("flags.value")} items={["true", "false"].map((v) => ({ value: v, label: v }))} />
               ) : type === "json" ? (
                 <FormField control={control} name={`variants.${i}.value`}>
-                  {(field) => <Textarea {...field} spellCheck={false} aria-label={t("flags.value")} className="min-h-10 font-mono text-[13px]!" />}
+                  {(field) => <Textarea {...field} spellCheck={false} aria-label={t("flags.value")} className="min-h-10 font-mono" />}
                 </FormField>
               ) : (
                 <TextField control={control} name={`variants.${i}.value`} ariaLabel={t("flags.value")} mono placeholder={t("flags.value")} />
@@ -256,7 +256,7 @@ function RuleCard({ control, at, count, names, onMove, onRemove }: { control: C;
                   </Button>
                 )}
                 <FormField control={control} name={`rules.${at}.conditions.${i}.values`} className="max-sm:col-span-2">
-                  {(field) => <TagInput id={field.id} value={field.value} onChange={field.onChange} mono disabled={!editor} aria-label={t("flags.anyOf")} aria-invalid={field["aria-invalid"]} placeholder={t("flags.anyOf")} suggestions={attr === "platforms" ? platforms : []} />}
+                  {(field) => <TagInput id={field.id} value={field.value} onChange={field.onChange} mono disabled={!editor} aria-label={t("flags.anyOf")} aria-invalid={field["aria-invalid"]} placeholder={t("flags.anyOf")} suggestions={attr === "platforms" ? platforms.map((value) => ({ value })) : []} />}
                 </FormField>
               </div>
             );
@@ -336,7 +336,7 @@ function Requires({ control, doc, name }: { control: C; doc: Doc; name?: string 
                 </Button>
               )}
               <FormField control={control} name={`requires.${i}.variants`} className="max-sm:col-span-2">
-                {(field) => <TagInput id={field.id} value={field.value} onChange={field.onChange} mono disabled={!can("editor")} aria-label={t("flags.servesOneOf")} aria-invalid={field["aria-invalid"]} placeholder={t("flags.servesOneOf")} suggestions={other ? Object.keys(variantsOf(other)) : []} />}
+                {(field) => <TagInput id={field.id} value={field.value} onChange={field.onChange} mono disabled={!can("editor")} aria-label={t("flags.servesOneOf")} aria-invalid={field["aria-invalid"]} placeholder={t("flags.servesOneOf")} suggestions={other ? Object.keys(variantsOf(other)).map((value) => ({ value })) : []} />}
               </FormField>
             </div>
           );

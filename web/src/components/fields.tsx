@@ -1,3 +1,4 @@
+import { DateTimePicker } from "@luminyra/console/date-picker";
 import { FormField } from "@luminyra/console/form-field";
 import { SelectDropdown, type Option } from "@luminyra/console/select-dropdown";
 import { Field, FieldContent, FieldDescription, FieldLabel } from "@luminyra/console/ui/field";
@@ -24,7 +25,16 @@ interface Common<T extends FieldValues> {
 export function TextField<T extends FieldValues>({ control, name, label, description, className, placeholder, mono, disabled, type, list, ariaLabel }: Common<T> & { ariaLabel?: string; placeholder?: string; mono?: boolean; disabled?: boolean; type?: string; list?: string }) {
   return (
     <FormField control={control} name={name} label={label} description={description} className={className}>
-      {(field) => <Input {...field} value={field.value ?? ""} type={type} list={list} aria-label={ariaLabel} disabled={disabled || field.disabled} placeholder={placeholder} spellCheck={false} autoComplete="off" className={cn(mono && "font-mono text-[13px]")} />}
+      {(field) => <Input {...field} value={field.value ?? ""} type={type} list={list} aria-label={ariaLabel} disabled={disabled || field.disabled} placeholder={placeholder} spellCheck={false} autoComplete="off" className={cn(mono && "font-mono")} />}
+    </FormField>
+  );
+}
+
+// MomentField is a day and a time of it, in the browser's zone.
+export function MomentField<T extends FieldValues>({ control, name, label, description, className }: Common<T>) {
+  return (
+    <FormField control={control} name={name} label={label} description={description} className={className}>
+      {(field) => <DateTimePicker {...field} value={field.value ?? ""} clearable />}
     </FormField>
   );
 }
