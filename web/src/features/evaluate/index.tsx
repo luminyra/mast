@@ -19,7 +19,7 @@ import { useTranslation } from "react-i18next";
 
 import { TextField } from "@/components/fields";
 import { PageHeader } from "@/components/page-header";
-import { TagInput } from "@/components/tag-input";
+import { TagInput } from "@luminyra/console/tag-input";
 import { api, type Caller, envPath, type Evaluation, type Snapshot } from "@/lib/api";
 import { workspaceQuery } from "@/lib/queries";
 import { useScope } from "@/lib/scope";
@@ -142,7 +142,7 @@ function Attributes({ form }: { form: ReturnType<typeof useForm<Values>> }) {
   const { t } = useTranslation();
   return (
     <FormField control={form.control} name="attrs" label={t("evaluate.attrs")} description={t("evaluate.attrsNote")}>
-      {(field) => <Textarea {...field} {...form.register("attrs", { validate: (v) => attributes(v) !== null || t("evaluate.badAttrs") })} spellCheck={false} placeholder={"city=Paris\nplan=pro"} className="font-mono text-[13px]!" />}
+      {(field) => <Textarea {...field} {...form.register("attrs", { validate: (v) => attributes(v) !== null || t("evaluate.badAttrs") })} spellCheck={false} placeholder={"city=Paris\nplan=pro"} className="font-mono" />}
     </FormField>
   );
 }
