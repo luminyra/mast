@@ -20,7 +20,7 @@ import { z } from "zod";
 
 import { ExperimentBadge } from "@/components/badges";
 import { SelectField } from "@/components/fields";
-import { IdTicket, IdTicketSkeleton } from "@/components/id-ticket";
+import { DetailError, DetailHeader, DetailHeaderSkeleton } from "@/components/detail-header";
 import { Note } from "@/components/note";
 import { useSession } from "@/context/session";
 import { MetricReport } from "@/features/experiments/metric-report";
@@ -42,15 +42,15 @@ export function ExperimentPage() {
   // every exposure there ever was.
   const results = useQuery({ ...resultsQuery(scope, id, e.data?.state === "EXPERIMENT_STATE_RUNNING"), enabled: e.isSuccess && !draft });
   if (e.error instanceof ApiError && e.error.status === 404) return <NotFound />;
-  if (e.isPending) return <IdTicketSkeleton />;
-  if (e.isError) return <ErrorAlert error={e.error} />;
+  if (e.isPending) return <DetailHeaderSkeleton />;
+  if (e.isError) return <DetailError name={id} error={e.error} />;
   const x = e.data;
   const concluded = x.state === "EXPERIMENT_STATE_CONCLUDED";
   const total = x.expectedWeights.reduce((n, w) => n + w.weight, 0);
   const r = results.data;
   return (
     <>
-      <IdTicket
+      <DetailHeader
         icon={FlaskConical}
         name={x.name}
         label={t("experiments.setup")}
@@ -75,8 +75,8 @@ export function ExperimentPage() {
           {x.conclusion && <span className="mt-1 block text-muted-foreground">{x.conclusion}</span>}
         </Note>
       )}
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
-        <div className="flex min-w-0 flex-col gap-6 lg:col-span-8">
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
+        <div className="flex min-w-0 flex-col gap-5 lg:col-span-8">
           {draft ? (
             <Section title={t("experiments.results")}>
               <p className="text-sm text-pretty text-muted-foreground">{t("experiments.notStarted")}</p>
@@ -84,14 +84,14 @@ export function ExperimentPage() {
           ) : (
             <>
               <ErrorAlert error={results.error} />
-              {results.isPending && <Skeleton className="h-80 w-full rounded-2xl" />}
+              {results.isPending && <Skeleton className="h-80 w-full rounded-xl" />}
               {r?.srm?.mismatch && <Note tone="warning">{t("experiments.srmMismatch", { p: pValue(r.srm.pValue) })}</Note>}
               {r?.primary && <MetricReport title={t("experiments.primary")} result={r.primary} control={x.controlVariant} />}
               {r?.guardrails.map((g, i) => <MetricReport key={i} title={t("experiments.guardrail", { n: i + 1 })} result={g} control={x.controlVariant} guardrail />)}
             </>
           )}
         </div>
-        <div className="flex min-w-0 flex-col gap-6 lg:col-span-4">
+        <div className="flex min-w-0 flex-col gap-5 lg:col-span-4">
           {r && (
             <Section title={t("experiments.health")}>
               <Facts

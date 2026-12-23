@@ -16,7 +16,7 @@ pnpm lint && pnpm types:check && pnpm test
 
 ## Code
 
-The console is assembled from the same parts as [ward's](https://github.com/luminyra/ward/tree/main/web), [quay's](https://github.com/luminyra/quay/tree/main/web) and [weir's](https://github.com/luminyra/weir/tree/main/web), whose look it shares: the shell, tables, forms, dialogs and tickets are [@luminyra/console](https://github.com/luminyra/theme/tree/main/console), and are changed there. Quay's README describes those parts, the ticket look and the palette; mast's signal flags are on the overview's stub, and a flag, a release and an experiment are tickets. What is mast's own:
+The console is assembled from the same parts as [ward's](https://github.com/luminyra/ward/tree/main/web), [quay's](https://github.com/luminyra/quay/tree/main/web) and [weir's](https://github.com/luminyra/weir/tree/main/web), whose look it shares: the shell, tables, forms, dialogs and overview parts are [@luminyra/console](https://github.com/luminyra/theme/tree/main/console), and are changed there. Quay's README describes those parts, the look and the palette. What is mast's own:
 
 - the app and environment are in the address (`/#/<app>/<env>/flags`), so a link opens on the same place, and the switcher in the sidebar changes them;
 - `src/lib/doc.ts` reads and compares [vane](https://github.com/luminyra/vane) documents, and carries a draft over a release that came out after it was started: what the release changed stays, unless the draft changed the same setting, which the draft page points out;

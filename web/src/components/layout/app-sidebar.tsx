@@ -4,7 +4,6 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem,
 import { useSidebar } from "@luminyra/console/ui/sidebar";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { cn } from "cn";
 import { Check, ChevronsUpDown } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -39,7 +38,7 @@ function ScopeSwitcher() {
   return (
     <div className="mb-3 flex flex-col gap-2 px-4 group-data-[collapsible=icon]:px-0">
       <DropdownMenu>
-        <DropdownMenuTrigger aria-label={t("nav.switchApp", { app, env })} className={cn(switcherTrigger, "bg-white/12 text-sidebar-foreground hover:bg-white/18")}>
+        <DropdownMenuTrigger aria-label={t("nav.switchApp", { app, env })} className={switcherTrigger}>
           <AppMark app={app} size="sm" />
           <span className="min-w-0 flex-1 truncate font-medium group-data-[collapsible=icon]:hidden">{app}</span>
           <ChevronsUpDown className="size-4 shrink-0 text-sidebar-muted group-data-[collapsible=icon]:hidden" />
@@ -73,7 +72,7 @@ function ScopeSwitcher() {
           value={env}
           label={t("nav.environment")}
           onChange={(e) => go(app, e)}
-          className="w-full bg-white/12 group-data-[collapsible=icon]:hidden [&>button]:min-w-0 [&>button]:flex-1 [&>button]:truncate [&>button]:px-1.5 [&>button]:text-[13px] [&>button]:focus-visible:ring-sidebar-ring [&>button:not([data-pressed])]:text-sidebar-foreground"
+          className="w-full group-data-[collapsible=icon]:hidden [&>button]:min-w-0 [&>button]:flex-1 [&>button]:truncate [&>button]:px-1.5 [&>button]:text-[13px] [&>button]:focus-visible:ring-sidebar-ring [&>button:not([data-pressed])]:text-sidebar-foreground"
         />
       )}
     </div>

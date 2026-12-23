@@ -6,13 +6,14 @@ All notable changes to mast are documented in this file.
 
 ### Changed
 
-- The console's shell, tables, forms, dialogs and tickets come from `@luminyra/console`, the package Luminyra's consoles share, in place of its own copies. Pages, fields and permissions are the same.
+- The console has a new look, shared with ward's: white cards on a cool page, in place of tickets on paper. The overview shows, in place of a large drawing, what waits for somebody, such as an instance that refused the release or a killed flag, and the latest releases. The sign-in at ward keeps the language and the scheme picked here, and brings back what is picked there.
+- The console's shell, tables, forms and dialogs come from `@luminyra/console`, the package Luminyra's consoles share, in place of its own copies. Pages, fields and permissions are the same.
 
 ### Fixed
 
 - A list that could not be read says why in place of its rows, and no longer also says that it is empty.
 - In the user menu, the arrow keys reach the theme colors.
-- A detail page has its heading while it loads.
+- A detail page has its heading while it loads, and when it cannot be read.
 - A quick second click on the button of a dialog or a form no longer sends it twice.
 
 ## [0.2.0] - 2026-12-23

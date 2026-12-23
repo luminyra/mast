@@ -99,28 +99,35 @@
     "description": "这个 mast 还没有接入任何应用。请在配置的 [[apps]] 中添加应用并重启。"
   },
   "overview": {
-    "hello": "{{name}}，你好。这是当前环境的状态。",
     "active": "线上版本",
     "nothingLive": "还没有发布过版本，应用使用代码中的默认值。",
-    "flags_one": "{{count}} 个开关",
-    "flags_other": "{{count}} 个开关",
     "unpublished": "未发布的修改",
-    "waiting": "草稿中有修改等待发布。",
-    "clean": "草稿与线上版本一致。",
+    "draftChanges_one": "草稿有 {{count}} 处未发布的改动",
+    "draftChanges_other": "草稿有 {{count}} 处未发布的改动",
+    "waiting": "等待审阅和发布。",
     "onActive": "已更新的实例",
-    "noInstances": "还没有后端同步过。",
-    "allCurrent": "所有实例都在运行线上版本。",
-    "notCurrent_one": "{{count}} 个实例尚未更新。",
-    "notCurrent_other": "{{count}} 个实例尚未更新。",
     "recent": "最近发布",
     "allReleases": "全部发布记录",
     "noComment": "无备注",
-    "killed": "已紧急关停",
-    "killedHint": "对于这些开关，应用使用代码中的默认值。",
+    "killedHint": "已紧急关停，应用使用代码中的默认值。",
     "running": "进行中的实验",
     "allExperiments": "全部实验",
     "noneRunning": "没有正在进行的实验。",
-    "allInstances": "全部实例"
+    "allInstances": "全部实例",
+    "todo": "待处理",
+    "todoNone": "没有需要处理的事项。",
+    "openFlag": "查看开关",
+    "instancesHint": "后端用 Go SDK 同步开关，发布后几秒内就会更新。",
+    "late": {
+      "failing_other": "{{count}} 个实例拒绝了线上版本",
+      "behind_other": "{{count}} 个实例还没有更新",
+      "failing_one": "{{count}} 个实例拒绝了线上版本",
+      "behind_one": "{{count}} 个实例还没有更新"
+    },
+    "lateHint": {
+      "failing": "它们仍在使用之前的版本，原因见实例页面。",
+      "behind": "它们仍在使用之前的版本。"
+    }
   },
   "flags": {
     "description": "查看每个开关当前的取值，以及草稿将带来的改动。",

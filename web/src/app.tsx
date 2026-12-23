@@ -1,7 +1,7 @@
 import { Booting, Leaving } from "@luminyra/console/booting";
 import { ErrorAlert } from "@luminyra/console/error-alert";
 import { needsRefresh } from "@luminyra/console/lib/oidc";
-import { passButton, PassPage } from "@luminyra/console/pass-page";
+import { entryButton, EntryPage } from "@luminyra/console/entry-page";
 import { Button } from "@luminyra/console/ui/button";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
@@ -136,11 +136,11 @@ export function App() {
 function NoRole({ onSignOut }: { onSignOut: () => void }) {
   const { t } = useTranslation();
   return (
-    <PassPage title={t("noRole.title")} hint={t("noRole.description")}>
-      <Button className={passButton} onClick={onSignOut}>
+    <EntryPage title={t("noRole.title")} hint={t("noRole.description")}>
+      <Button className={entryButton} onClick={onSignOut}>
         <LogOut data-icon="inline-start" />
         {t("noRole.signOut")}
       </Button>
-    </PassPage>
+    </EntryPage>
   );
 }

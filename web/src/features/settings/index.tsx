@@ -34,7 +34,7 @@ export function SettingsPage() {
       <Settings>
         <Appearance />
         <Row title={t("settings.connect")} description={t("settings.connectHint")}>
-          <div className="flex flex-col gap-6">
+          <div className="flex flex-col gap-5">
             <Facts
               align="end"
               items={[
@@ -47,7 +47,7 @@ export function SettingsPage() {
             <Code title={t("settings.ingest")} text={`POST ${edge(config.server, scope.app)}/events`} />
           </div>
         </Row>
-        {s.isPending && <Skeleton className="my-8 h-60 w-full rounded-2xl" />}
+        {s.isPending && <Skeleton className="my-8 h-60 w-full rounded-xl" />}
         {d && (
           <>
             <Row title={t("settings.stream")} description={t("settings.streamHint")}>
@@ -160,7 +160,7 @@ function Appearance() {
   ];
   return (
     <Row title={t("nav.appearance")} description={t("accent.description")}>
-      <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-5">
         <div className="flex flex-col gap-2">
           <span className="text-sm font-medium">{t("accent.scheme")}</span>
           <Segmented items={schemes} value={theme} label={t("accent.scheme")} onChange={(v) => setTheme(v)} />

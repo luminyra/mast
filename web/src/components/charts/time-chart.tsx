@@ -1,9 +1,8 @@
 import { EmptyState } from "@luminyra/console/empty-state";
-import { ease } from "@luminyra/console/motion";
+import { FadeIn } from "@luminyra/console/motion";
 import { type ChartConfig, ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent } from "@luminyra/console/ui/chart";
 import { Skeleton } from "@luminyra/console/ui/skeleton";
 import { ChartNoAxesColumn } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Line, LineChart, XAxis, YAxis } from "recharts";
@@ -64,7 +63,6 @@ export function TimeChart({
   legend?: boolean;
 }) {
   const { t } = useTranslation();
-  const still = useReducedMotion() ?? false;
   const id = useId().replace(/:/g, "");
   if (loading && data.length === 0) return <Skeleton className="w-full" style={{ height }} />;
   if (series.length === 0 || data.every((r) => series.every((s) => !Number(r[s.key])))) {
@@ -97,7 +95,7 @@ export function TimeChart({
       : []),
   ];
   return (
-    <motion.div initial={still ? false : { opacity: 0, clipPath: "inset(0 100% 0 0)" }} animate={{ opacity: 1, clipPath: "inset(0 0% 0 0)" }} transition={{ duration: 0.6, ease }}>
+    <FadeIn>
       <ChartContainer config={config} className="aspect-auto w-full" style={{ height }}>
         {kind === "bar" ? (
           <BarChart data={data} margin={margin} barCategoryGap="18%" syncId={syncId} accessibilityLayer>
@@ -152,7 +150,7 @@ export function TimeChart({
           </AreaChart>
         )}
       </ChartContainer>
-    </motion.div>
+    </FadeIn>
   );
 }
 

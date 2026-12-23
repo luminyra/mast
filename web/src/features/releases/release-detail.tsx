@@ -12,7 +12,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@luminyra/console/ui/t
 import { When } from "@luminyra/console/when";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
-import { cn } from "cn";
 import { History } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
@@ -23,7 +22,7 @@ import { Actor } from "@/components/actor";
 import { ChangeBadge } from "@/components/badges";
 import { CodeBlock, DiffView } from "@/components/diff-view";
 import { TextField } from "@/components/fields";
-import { IdTicket, IdTicketSkeleton } from "@/components/id-ticket";
+import { DetailError, DetailHeader, DetailHeaderSkeleton } from "@/components/detail-header";
 import { Note } from "@/components/note";
 import { useSession } from "@/context/session";
 import { api, ApiError, envPath, type Release } from "@/lib/api";
@@ -49,8 +48,8 @@ export function ReleaseDetail() {
   const release = useQuery({ ...releaseQuery(scope, number), enabled: number > 0 });
   const other = useQuery({ ...releaseQuery(scope, base), enabled: base > 0 });
   if (number === 0 || (release.error instanceof ApiError && release.error.status === 404)) return <NotFound />;
-  if (release.isPending) return <IdTicketSkeleton />;
-  if (release.isError) return <ErrorAlert error={release.error} />;
+  if (release.isPending) return <DetailHeaderSkeleton name={t("releases.title", { version: number })} />;
+  if (release.isError) return <DetailError name={t("releases.title", { version: number })} error={release.error} />;
   const r = release.data;
   const doc = parseDoc(r.documentJson);
   const from = base > 0 ? parseDoc(other.data?.documentJson) : empty;
@@ -58,9 +57,9 @@ export function ReleaseDetail() {
   const old = active > number;
   return (
     <>
-      <IdTicket
+      <DetailHeader
         name={t("releases.title", { version: number })}
-        mark={<span className={cn("font-bold font-stretch-semi-condensed tabular-nums", number < 1000 ? "text-[2.5rem]" : "text-2xl")}>v{number}</span>}
+        icon={History}
         label={t("releases.about")}
         description={r.comment || undefined}
         status={number === active && <Badge variant="success">{t("releases.active")}</Badge>}
@@ -96,10 +95,10 @@ export function ReleaseDetail() {
               />
             )}
           </div>
-          <TabsContent value="changes" className="flex flex-col gap-6">
+          <TabsContent value="changes" className="flex flex-col gap-5">
             <ErrorAlert error={other.error} />
             {base > 0 && other.isPending ? (
-              <Skeleton className="h-60 w-full rounded-2xl" />
+              <Skeleton className="h-60 w-full rounded-xl" />
             ) : changed.length === 0 ? (
               <Section title={t("draft.changes")}>
                 <p className="text-sm text-muted-foreground">{t("diff.none")}</p>

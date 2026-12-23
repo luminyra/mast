@@ -58,7 +58,7 @@ export function Events() {
       header: t("events.subject"),
       cell: ({ row: { original: e } }) => (
         <span className="inline-flex flex-wrap items-center gap-2">
-          <button type="button" className="rounded-sm text-left font-mono text-[13px] break-all text-link outline-ring focus-visible:outline-2" onClick={() => filter({ name, subject: e.subjectId || e.anonymousId })}>
+          <button type="button" className="rounded-sm text-left font-mono text-[13px] break-all text-link outline-ring focus-visible:outline-2 max-sm:max-w-56 max-sm:truncate" title={e.subjectId || e.anonymousId} onClick={() => filter({ name, subject: e.subjectId || e.anonymousId })}>
             {e.subjectId || e.anonymousId}
           </button>
           {!e.subjectId && <Badge variant="outline">{t("events.anonymous")}</Badge>}
@@ -72,7 +72,7 @@ export function Events() {
   return (
     <>
       <PageHeader title={t("nav.pages.events")} description={t("events.description")} />
-      <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-5">
         <Series name={name || top} />
         <Section flush title={t("events.recent")}>
           <DataTable

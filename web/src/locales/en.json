@@ -99,28 +99,35 @@
     "description": "This mast serves no app. Add one under [[apps]] in its configuration and restart it."
   },
   "overview": {
-    "hello": "Hello, {{name}}. Here is where this environment stands.",
     "active": "Live release",
     "nothingLive": "Nothing is published yet. Apps use the defaults in their code.",
-    "flags_one": "{{count}} flag",
-    "flags_other": "{{count}} flags",
     "unpublished": "Unpublished changes",
-    "waiting": "Changes wait in the draft.",
-    "clean": "The draft matches what is live.",
+    "draftChanges_one": "The draft has {{count}} unpublished change",
+    "draftChanges_other": "The draft has {{count}} unpublished changes",
+    "waiting": "Waiting to be reviewed and published.",
     "onActive": "On the live release",
-    "noInstances": "No backend has synced yet.",
-    "allCurrent": "Every instance runs what is live.",
-    "notCurrent_one": "{{count}} instance does not run it.",
-    "notCurrent_other": "{{count}} instances do not run it.",
     "recent": "Recent releases",
     "allReleases": "All releases",
     "noComment": "No comment",
-    "killed": "Kill switches on",
-    "killedHint": "Apps use the defaults in their code for these flags.",
+    "killedHint": "Its kill switch is on: apps use the default in their code.",
     "running": "Experiments under way",
     "allExperiments": "All experiments",
     "noneRunning": "No experiment is running.",
-    "allInstances": "All instances"
+    "allInstances": "All instances",
+    "todo": "To do",
+    "todoNone": "Nothing needs doing.",
+    "openFlag": "Open the flag",
+    "instancesHint": "Backends sync flags with the Go SDK, and take a release within seconds.",
+    "late": {
+      "failing_one": "{{count}} instance refused the live release",
+      "failing_other": "{{count}} instances refused the live release",
+      "behind_one": "{{count}} instance is behind",
+      "behind_other": "{{count}} instances are behind"
+    },
+    "lateHint": {
+      "failing": "They still run an earlier one. The instances page says why.",
+      "behind": "They still run an earlier release."
+    }
   },
   "flags": {
     "description": "What each flag serves now, and what the draft would change.",

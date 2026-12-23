@@ -1,5 +1,4 @@
 import { ConfirmDialog } from "@luminyra/console/confirm-dialog";
-import { ErrorAlert } from "@luminyra/console/error-alert";
 import { NotFound } from "@luminyra/console/not-found";
 import { Row, Section, Settings } from "@luminyra/console/section";
 import { Badge } from "@luminyra/console/ui/badge";
@@ -13,7 +12,7 @@ import { useTranslation } from "react-i18next";
 
 import { ChangeBadge } from "@/components/badges";
 import { DiffView } from "@/components/diff-view";
-import { IdTicket, IdTicketSkeleton } from "@/components/id-ticket";
+import { DetailError, DetailHeader, DetailHeaderSkeleton } from "@/components/detail-header";
 import { JSONEditor } from "@/components/json-editor";
 import { Note } from "@/components/note";
 import { PageHeader } from "@/components/page-header";
@@ -29,12 +28,13 @@ import { useScope } from "@/lib/scope";
 // FlagPage is one flag: its settings and rules as the draft has them,
 // the same as JSON, and how they differ from what is live.
 export function FlagPage() {
+  const { t } = useTranslation();
   const scope = useScope();
   const { key = "" } = useParams({ strict: false });
   const { can } = useSession();
   const w = useQuery(workspaceQuery(scope));
-  if (w.isPending) return <IdTicketSkeleton />;
-  if (w.isError) return <ErrorAlert error={w.error} />;
+  if (w.isPending) return <DetailHeaderSkeleton />;
+  if (w.isError) return <DetailError name={key === newName ? t("flags.new") : key} error={w.error} />;
   if (key === newName) return can("editor") ? <NewFlag w={w.data} /> : <NotFound />;
   if (!Object.hasOwn(w.data.doc.flags, key) && !Object.hasOwn(w.data.live.flags, key)) return <NotFound />;
   return <OneFlag key={key} name={key} w={w.data} />;
@@ -97,7 +97,7 @@ function OneFlag({ name, w }: { name: string; w: Workspace }) {
   const shown = held ?? flag;
   return (
     <>
-      <IdTicket
+      <DetailHeader
         mono
         icon={FlagIcon}
         name={name}
@@ -168,7 +168,7 @@ function OneFlag({ name, w }: { name: string; w: Workspace }) {
           </TabsTrigger>
         </TabsList>
         {flag && shown && (
-          <TabsContent value="settings" keepMounted className="data-hidden:hidden">
+          <TabsContent value="settings" keepMounted className="flex flex-col gap-5 data-hidden:hidden">
             <FlagForm
               key={flagText(shown)}
               doc={w.doc}

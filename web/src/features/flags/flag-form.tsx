@@ -80,7 +80,7 @@ export function FlagForm({ doc, name, flag, create, onSave, onDirty }: { doc: Do
         </Row>
       </Settings>
       {can("editor") && (create || dirty) && (
-        <div className="sticky bottom-4 z-10 mb-8 flex flex-col gap-3 rounded-2xl border bg-popover p-3 pl-5 shadow-lg">
+        <div className="sticky bottom-4 z-10 mb-8 flex flex-col gap-3 rounded-xl border bg-popover p-3 pl-5 shadow-lg">
           <ErrorAlert error={save.error} />
           <div className="flex flex-wrap items-center gap-2">
             <span className="mr-auto text-sm text-muted-foreground">{submitCount > 0 && !isValid ? <span className="text-destructive">{t("flags.invalid")}</span> : t("flags.saveHint")}</span>
@@ -184,11 +184,11 @@ function Rules({ form }: { form: Form }) {
     list.append(blankRule(n, other));
   };
   return (
-    <section aria-label={t("flags.rules")} className="flex flex-col gap-5 py-8">
+    <section aria-label={t("flags.rules")} className="flex flex-col gap-4 px-4 py-5 sm:px-5 sm:py-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="max-w-2xl">
           <h2 className="text-section">{t("flags.rules")}</h2>
-          <p className="mt-1 text-sm text-pretty text-muted-foreground">{t("flags.rulesHint")}</p>
+          <p className="mt-0.5 text-sm text-pretty text-muted-foreground">{t("flags.rulesHint")}</p>
         </div>
         {can("editor") && (
           <Button type="button" variant="outline" size="sm" onClick={add}>
@@ -198,7 +198,7 @@ function Rules({ form }: { form: Form }) {
         )}
       </div>
       {list.fields.length === 0 ? (
-        <p className="rounded-2xl border border-dashed px-6 py-8 text-center text-sm text-muted-foreground">{t("flags.noRules")}</p>
+        <p className="rounded-xl border border-dashed px-6 py-8 text-center text-sm text-muted-foreground">{t("flags.noRules")}</p>
       ) : (
         <ol className="flex flex-col gap-4">
           {list.fields.map((f, i) => (
@@ -220,7 +220,7 @@ function RuleCard({ control, at, count, names, onMove, onRemove }: { control: C;
   const rule = useWatch({ control, name: `rules.${at}` });
   const attributes = [...listConditions.map((c) => ({ value: c as string, label: t(`flags.conditions.${c}`) })), { value: "attribute", label: t("flags.conditions.attribute") }];
   return (
-    <li className="rounded-2xl border bg-card">
+    <li className="rounded-xl border bg-card">
       <div className="flex items-start gap-2 border-b px-4 py-3">
         <span className="mt-1.5 grid size-7 shrink-0 place-items-center rounded-full bg-brand-wash text-xs font-semibold text-brand-ink tabular-nums">{at + 1}</span>
         <TextField control={control} name={`rules.${at}.id`} ariaLabel={t("common.name")} mono className="max-w-64" />

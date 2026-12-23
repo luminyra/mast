@@ -122,12 +122,12 @@ export function NewExperiment({ flag: asked }: { flag?: string }) {
           <p className="text-sm text-muted-foreground">{t("experiments.weightsNote")}</p>
         </fieldset>
       )}
-      <fieldset className="flex flex-col gap-4 rounded-2xl border p-5">
+      <fieldset className="flex flex-col gap-4 rounded-xl border p-5">
         <legend className="px-1.5 text-sm font-medium">{t("experiments.primary")}</legend>
         <MetricFields control={control as unknown as Control<MetricForm>} name="primary" />
       </fieldset>
       {guardrails.fields.map((f, i) => (
-        <fieldset key={f.id} className="flex flex-col gap-4 rounded-2xl border p-5">
+        <fieldset key={f.id} className="flex flex-col gap-4 rounded-xl border p-5">
           <legend className="px-1.5 text-sm font-medium">{t("experiments.guardrail", { n: i + 1 })}</legend>
           <MetricFields control={control as unknown as Control<MetricForm>} name={`guardrails.${i}`} />
           <Button type="button" variant="quietDanger" size="sm" className="-ml-2 w-fit" onClick={() => guardrails.remove(i)}>

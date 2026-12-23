@@ -73,9 +73,9 @@ export function DraftPage() {
         }
       />
       <ErrorAlert error={w.error} className="mb-4" />
-      {w.isPending && <Skeleton className="h-80 w-full rounded-2xl" />}
+      {w.isPending && <Skeleton className="h-80 w-full rounded-xl" />}
       {data && (
-        <div className="flex flex-col gap-6">
+        <div className="flex flex-col gap-5">
           {data.stale && data.conflicts.length === 0 && changed.length > 0 && <Note>{t("draft.stale", { base: data.base, active: data.active.version })}</Note>}
           {data.conflicts.length > 0 && (
             <Note tone="warning">
@@ -88,7 +88,7 @@ export function DraftPage() {
               <TabsTrigger value="changes">{t("draft.changes")}</TabsTrigger>
               <TabsTrigger value="json">{t("draft.document")}</TabsTrigger>
             </TabsList>
-            <TabsContent value="changes" className="flex flex-col gap-6">
+            <TabsContent value="changes" className="flex flex-col gap-5">
               {changed.length === 0 ? (
                 <Section title={t("draft.changes")}>
                   <EmptyState icon={FileDiff}>{t("draft.empty")}</EmptyState>

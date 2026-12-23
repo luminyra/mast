@@ -174,7 +174,7 @@ function Editor({ schema: s, trigger }: { schema?: Schema; trigger: ReactElement
         <legend className="mb-3 text-sm font-medium">{t("schemas.fields")}</legend>
         {list.fields.length === 0 && <p className="text-sm text-muted-foreground">{t("schemas.noFields")}</p>}
         {list.fields.map((f, i) => (
-          <div key={f.id} className="grid grid-cols-[minmax(0,1fr)_7.5rem_2.5rem] items-start gap-x-2 gap-y-3 rounded-2xl border p-4">
+          <div key={f.id} className="grid grid-cols-[minmax(0,1fr)_7.5rem_2.5rem] items-start gap-x-2 gap-y-3 rounded-xl border p-4">
             <TextField control={form.control} name={`fields.${i}.name`} ariaLabel={t("common.name")} mono placeholder={t("common.name")} />
             <SelectField control={form.control} name={`fields.${i}.type`} ariaLabel={t("flags.type")} items={Object.entries(types).map(([value, label]) => ({ value, label }))} />
             {editor && (

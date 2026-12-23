@@ -83,7 +83,7 @@ export function Evaluate() {
     <>
       <PageHeader title={t("nav.pages.evaluate")} description={t("evaluate.description")} />
       <ErrorAlert error={w.error} className="mb-4" />
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
         <Section title={t("evaluate.caller")} description={t("evaluate.callerHint")}>
           <form noValidate onSubmit={form.handleSubmit((v) => run.mutate(v))}>
             <FieldGroup className="gap-5">

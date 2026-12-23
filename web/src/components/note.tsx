@@ -7,7 +7,7 @@ import { cn } from "cn";
 export function Note({ children, tone = "info", action, className }: { children: ReactNode; tone?: "info" | "warning"; action?: ReactNode; className?: string }) {
   const Icon = tone === "warning" ? TriangleAlert : Info;
   return (
-    <div role={tone === "warning" ? "alert" : "note"} className={cn("flex flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl px-5 py-4 text-sm", tone === "warning" ? "bg-waiting-wash" : "bg-brand-wash", className)}>
+    <div role={tone === "warning" ? "alert" : "note"} className={cn("flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl px-5 py-4 text-sm", tone === "warning" ? "bg-waiting-wash" : "bg-brand-wash", className)}>
       <Icon className={cn("size-4.5 shrink-0 self-start mt-0.5", tone === "warning" ? "text-warning" : "text-brand-ink")} aria-hidden="true" />
       <div className="min-w-0 flex-1 basis-56 text-pretty">{children}</div>
       {action}
