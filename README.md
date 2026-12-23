@@ -1,3 +1,5 @@
+<img align="right" src="https://images.luminyra.dev/luminyra/github/mast/logo-v5.webp" alt="A ship’s mast flying red and teal signal flags." width="96" height="96">
+
 # mast
 
 mast is the feature flag, A/B experimentation, and event hub service of the Luminyra platform. It pairs with [vane](https://github.com/luminyra/vane) so your apps share one control plane for gradual rollouts, instant kill switches, client snapshots, governed product/exposure events, and frequentist A/B experiment statistics — all in one Go binary backed by PostgreSQL.
@@ -11,6 +13,8 @@ mast is the feature flag, A/B experimentation, and event hub service of the Lumi
 - **Pure-Go A/B experiment statistics.** First-exposure deduplication, configurable attribution windows, two-proportion Z-test (conversion rates), Welch's t-test (continuous values like revenue/latency/cost), 95% confidence intervals, and Sample Ratio Mismatch (SRM) chi-square alerts (`p < 0.001`).
 - **Cold archive & outbound hub.** Hourly and daily rollups in PostgreSQL, the hours brought up to date every minute and the days every 15, late events included; raw events older than `archive.hot_max_age` moved to gzipped JSONL under `events/<app>/dt=<YYYY-MM-DD>/` via [silo](https://github.com/luminyra/silo), those of experiments still under way excepted, as are the days that the rollups have yet to reach, and none while the rollups are more than two days behind; release, kill, experiment, and cleaned event notifications via NATS and [hail](https://github.com/luminyra/hail) Standard Webhooks; tamper-evident audit trail via [wake](https://github.com/luminyra/wake), schema changes included.
 - **Bounded lists.** A backend is listed until `retention.instances` (2 minutes) after its last report, and a rejected event is kept for `retention.rejected_events` (7 days). Releases, events and rejected events are read a page at a time: `page_token` takes the `next_page_token` of the page before.
+
+<p align="center"><img src="https://images.luminyra.dev/luminyra/github/mast/cover.webp" alt="Two signal flags fly from the brass yardarm of a wooden mast." width="640"></p>
 
 ## What is hidden in events
 
@@ -61,6 +65,14 @@ make dev                           # starts PostgreSQL, NATS and mast (:8080 HTT
 mast reads the file that `-config` or `MAST_CONFIG` names, `deploy/mast.toml` when neither is there, and then the `MAST_` variables, which override it; `mast -h` lists them. `${VAR}` in the file is replaced with the variable `VAR`, and `$${` stands for a literal `${`. Apps, operators and platform streams can only be set in the file. An argument that is not a flag or a subcommand, such as `mast chekc -config prod.toml`, is an error with exit code 2.
 
 Each replica needs a `node_id` of its own, 0 to 1023 (`MAST_NODE_ID`), since the IDs it makes depend on it. A second replica with the same one does not start and says who has it; after a crash the `node_id` is free again within 30 seconds, for which mast waits as it starts. Where an orchestrator starts a new replica before it stops the old one, have it stop the old one first or give them different IDs.
+
+## What happens when you roll back?
+
+Suppose the shop publishes an off rule for `pay`, turns it on, then uses the emergency kill switch. A rollback to the original rules leaves the switch in place. Until an operator restores the flag, clients use their own fallback because the snapshot omits the key. After restoration the snapshot includes the key with the value `false`.
+
+<a href="https://images.luminyra.dev/luminyra/github/mast/demo.webp"><img src="https://images.luminyra.dev/luminyra/github/mast/demo.webp" alt="In shop production, v3 kills pay. Rolling back to the v1 rules in v4 leaves pay out of the snapshot. Explicitly restoring it in v5 returns pay with value false." width="960"></a>
+
+The [rollback test](internal/application/flags/kill_test.go) checks the release, server evaluation and client snapshot.
 
 ## Go SDK example
 
