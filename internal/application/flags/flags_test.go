@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/luminyra/errs"
@@ -311,4 +312,40 @@ func TestReleasesAreToldOf(t *testing.T) {
 	}; !reflect.DeepEqual(pub.events, want) {
 		t.Errorf("published %+v\nwant %+v", pub.events, want)
 	}
+}
+
+// The server gives a call that has no deadline one of 10 seconds, less than
+// backends wait by default. A poll that brings nothing new must still be
+// answered, not time out.
+func TestPollReleaseAnswersWithinItsDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		svc := appflags.New(memory.NewFlags(), nil, nil, nil)
+		for limit, want := range map[time.Duration]time.Duration{
+			10 * time.Second:       9500 * time.Millisecond,
+			time.Minute:            25 * time.Second, // as long as asked
+			200 * time.Millisecond: 0,
+		} {
+			ctx, cancel := context.WithTimeout(t.Context(), limit)
+			start := time.Now()
+			_, changed, err := svc.PollRelease(ctx, "shop", "prod", 0, 25*time.Second)
+			if took := time.Since(start); changed || err != nil || took != want {
+				t.Errorf("with %s: %v, %v after %s, want no change after %s", limit, changed, err, took, want)
+			}
+			cancel()
+		}
+	})
+}
+
+func TestEndPollsAnswersThoseThatWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		svc := appflags.New(memory.NewFlags(), nil, nil, nil)
+		start := time.Now()
+		time.AfterFunc(time.Second, func() { _ = svc.EndPolls(t.Context()) })
+		for _, want := range []time.Duration{time.Second, time.Second} { // one that waits, one after
+			_, changed, err := svc.PollRelease(t.Context(), "shop", "prod", 0, 25*time.Second)
+			if took := time.Since(start); changed || err != nil || took != want {
+				t.Errorf("%v, %v after %s, want no change after %s", changed, err, took, want)
+			}
+		}
+	})
 }

@@ -96,9 +96,17 @@ func (s *Syncer) LoadCache() error {
 	return nil
 }
 
+// pollGrace is how much longer than its wait a poll may take.
+const pollGrace = 5 * time.Second
+
 // SyncOnce performs a single poll iteration and applies any newer release.
 func (s *Syncer) SyncOnce(ctx context.Context) (bool, error) {
-	resp, err := s.client.Flags.PollRelease(ctx, &mastv1.PollReleaseRequest{
+	// The poll says how long it may take. mast ends a call that does not
+	// after 10 seconds, and one over a connection that died unnoticed would
+	// never end.
+	pollCtx, cancel := context.WithTimeout(ctx, time.Duration(s.cfg.PollSeconds)*time.Second+pollGrace)
+	defer cancel()
+	resp, err := s.client.Flags.PollRelease(pollCtx, &mastv1.PollReleaseRequest{
 		AppId:        s.cfg.AppID,
 		Env:          s.cfg.Env,
 		SinceVersion: s.version.Load(),

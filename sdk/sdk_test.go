@@ -134,7 +134,14 @@ type quietFlags struct {
 	reports []*mastv1.ReportInstanceRequest
 }
 
+// PollRelease waits as mast does, which ends a call without a deadline of
+// its own after 10 seconds.
 func (*quietFlags) PollRelease(ctx context.Context, r *mastv1.PollReleaseRequest, _ ...grpc.CallOption) (*mastv1.PollReleaseResponse, error) {
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+	}
 	select {
 	case <-ctx.Done():
 		return nil, ctx.Err()
@@ -160,8 +167,9 @@ func TestSyncerReportsWithEveryPoll(t *testing.T) {
 			t.Fatal(err)
 		}
 		quiet := &quietFlags{}
-		ctx, cancel := context.WithTimeout(t.Context(), 105*time.Second)
+		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
+		time.AfterFunc(105*time.Second, cancel) // not a deadline, which the polls would take over
 		syncer := mast.NewSyncer(&mast.Client{Flags: quiet}, flags, mast.SyncConfig{AppID: "demo", InstanceID: "a", CachePath: cache})
 		if err := syncer.Run(ctx); err != nil {
 			t.Fatal(err)

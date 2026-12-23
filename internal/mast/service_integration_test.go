@@ -15,6 +15,10 @@ import (
 	"time"
 
 	"github.com/luminyra/cask/casktest"
+	mastv1 "github.com/luminyra/mast/api/gen/go/mast/v1"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
 )
 
 // replica is a mast that runs in the test.
@@ -84,5 +88,42 @@ func TestNodeIDIsOneReplicas(t *testing.T) {
 	}
 	if _, err := start(t, url, 8, apps); err != nil {
 		t.Errorf("a replica with node_id 8 = %v", err)
+	}
+}
+
+// Backends poll for releases all the time, and a poll waits for one. It must
+// not hold up a mast that stops.
+func TestStopsWhileABackendPolls(t *testing.T) {
+	t.Parallel()
+	r, err := start(t, casktest.URL(t, "MAST_TEST_DATABASE_URL"), 9, "[[apps]]\nid = \"shop\"\nkeys = [\"mk_test\"]\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := grpc.NewClient(r.addrs["grpc"].String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	ctx, cancel := context.WithTimeout(metadata.AppendToOutgoingContext(t.Context(), "authorization", "Bearer mk_test"), 50*time.Second)
+	defer cancel()
+	flags := mastv1.NewFlagServiceClient(conn)
+	poll := func(seconds int32) (*mastv1.PollReleaseResponse, error) {
+		return flags.PollRelease(ctx, &mastv1.PollReleaseRequest{AppId: "shop", Env: "prod", WaitSeconds: seconds})
+	}
+	if _, err := poll(1); err != nil { // connected and served
+		t.Fatal(err)
+	}
+	polled := make(chan error, 1)
+	go func() { _, err := poll(40); polled <- err }()
+	time.Sleep(500 * time.Millisecond)
+	begin := time.Now()
+	r.stop()
+	if err := <-polled; err != nil {
+		t.Errorf("the poll ended with %v", err)
+	}
+	err = <-r.done
+	r.done <- err // for the cleanup
+	if took := time.Since(begin); err != nil || took > 5*time.Second {
+		t.Errorf("mast ended with %v after %s", err, took)
 	}
 }
