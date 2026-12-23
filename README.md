@@ -18,7 +18,8 @@ mast hides credentials and personal data in the `properties` of an event with [v
 
 | Found in | Stored as |
 | --- | --- |
-| A property whose name says it is secret, whatever its type: it ends in `token`, `otp`, `signature`, `credentials` and the like, starts or ends with `ssn`, or contains `password`, `passwd`, `secret`, `api_key`, `authorization`, `cookie`, `private_key`, `credit_card`, `card_number` or `cvv` | `[REDACTED]` |
+| A property whose name says it is secret, whatever its type: it ends in `otp`, `signature`, `credentials` and the like, has the word `token` or `ssn` anywhere (`access_token_raw`, `sessionTokenV2`, `ssn_hash`), or contains `password`, `passwd`, `secret`, `api_key`, `authorization`, `cookie`, `private_key`, `credit_card`, `card_number` or `cvv` | `[REDACTED]` |
+| Text that is not a number, in a property whose name has `tokens`, or `token` in a count (`max_tokens`, `token_count`, `cost_per_token`), since `access_tokens` may hold the tokens themselves. Numbers in it are kept, and `token_type` is not treated as secret | `[REDACTED]` |
 | Keys with the prefixes of common providers (`sk-`, `ghp_`, `AKIA` and more) and mast's `mk_` and `bk_`, JSON Web Tokens, `Bearer` and `Basic` credentials, PEM private keys, passwords in URLs, and `password=…` or `access_token=…` in text | `[REDACTED:api_key]` and so on, the text around it kept |
 | Email addresses | `a***@example.com` |
 | Phone numbers: international ones with `+`, and those of mainland China | `+86*******8000` |

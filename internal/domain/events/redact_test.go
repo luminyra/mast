@@ -55,9 +55,21 @@ func TestRedactNames(t *testing.T) {
 		"credit_card", "card_number", "cvv", "ssn", // as before veil
 		"password_hash", "credit_card_last4", "ssn_last4", "user_ssn", "client-secret-2", "apiKeyValue", "cookies",
 		"access_token", "refreshToken", "X-Api-Key", "otp", "signature", "credentials",
+		// "token" as a word anywhere, however the words are joined.
+		"token_value", "access_token_raw", "session_token_v2", "token2", "token_1", "token-value", "token.value", "token value",
+		"tokenValue", "accessTokenRaw", "sessionTokenV2", "TOKEN_VALUE", "APITokenRaw", "accessTOKENValue", "HTTPTokenID", "XToken",
+		"tokenvalue", "accesstoken", "accesstokenraw", "sessiontokenv2", "tokenstring", "toKen_value",
+		"token_id", "token_hash", "token_digest", "token_expires_at", "token_url", "token_hint", "id_token_hint", "next_page_token",
+		"tokenized_card", "tokenizationData", "token_type_token", "token_count_token", "refresh_token_and_max_tokens", "token_count_secret",
+		// So does "ssn".
+		"ssn_hash", "customer_ssn_raw", "customerSsnRaw", "userSSNHash", "SSN", "ssn2", "ssnlast4", "ssnumber", "userssn", "userssnhash", "userssnid", "customerssnurl", "ssn-value",
 	}
 	kept := []string{
 		"max_tokens", "token_count", "tokens_used", "tokenizer", "classname", "plan", "amount", "author", "card_type", "session_length",
+		"token_type", "token_limit", "prompt_tokens", "tokenCount", "maxTokens", "MAX_TOKENS", "maxtokens", "tokencount", "tokensize", "tokens",
+		"promptTokenCount", "access_token_type", "token_type_hint", "total_tokens_v2", "max_token", "cost_per_token", "input_cost_per_audio_token",
+		"output_token_details", "tokens_per_second", "token_budget", "token_price", "tokenUsage",
+		"class_name", "className", "cssname", "rssname", "passnumber", "businessname", "businessnumber", "process_node", "fitnessnotes", "go_to_kennel",
 	}
 	for _, name := range hidden {
 		for _, v := range []any{"x", 42.0, true, map[string]any{"a": 1.0}} {
@@ -71,6 +83,19 @@ func TestRedactNames(t *testing.T) {
 		if got := redacted("e", map[string]any{name: 42.0}); got[name] != 42.0 {
 			t.Errorf("%s: 42 is stored as %v", name, got[name])
 		}
+	}
+	// A name that counts tokens may be that of the tokens themselves: text is
+	// hidden unless it is a number.
+	usage := map[string]any{"prompt": 12.0, "completion": "30", "model": "x9f3", "access_token": 7.0}
+	if got, want := redacted("e", map[string]any{
+		"access_tokens": []any{"x9f3", 3.0, true, nil}, "pushTokens": "x9f3", "max_tokens": "4096", "usage_tokens": usage,
+		"tokens": "98237498237498237", "token_type": "Bearer", "token_count": "x9f3",
+	}), map[string]any{
+		"access_tokens": []any{RedactedValue, 3.0, true, nil}, "pushTokens": RedactedValue, "max_tokens": "4096",
+		"usage_tokens": map[string]any{"prompt": 12.0, "completion": "30", "model": RedactedValue, "access_token": RedactedValue},
+		"tokens":       RedactedValue, "token_type": "Bearer", "token_count": RedactedValue,
+	}; !reflect.DeepEqual(got, want) {
+		t.Errorf("tokens\n got %v\nwant %v", got, want)
 	}
 	// Names hold personal data too. They stay apart.
 	got := redacted("e", map[string]any{"ada@example.com": 1.0, "amy@example.com": 2.0, "n\x00": 3.0})

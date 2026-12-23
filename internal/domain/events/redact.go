@@ -12,15 +12,6 @@ import (
 // RedactedValue replaces a property that is hidden for its name.
 const RedactedValue = veil.Redacted
 
-// secretWords hide the value of a property wherever they are in its name,
-// which is compared in lower case and without separators.
-var secretWords = []string{
-	"password", "passwd", "secret", "apikey", "authorization", "cookie",
-	"privatekey", "creditcard", "cardnumber", "cvv",
-}
-
-var separators = strings.NewReplacer("_", "", "-", "", ".", "", " ", "")
-
 // ownKeys finds the keys of mast, mk_ and bk_, and shorter ones of the other
 // prefixes than veil does.
 var ownKeys = regexp.MustCompile(`\b(?:sk|mk|bk|pk|whsec)_[A-Za-z0-9_-]{12,}`)
@@ -28,7 +19,6 @@ var ownKeys = regexp.MustCompile(`\b(?:sk|mk|bk|pk|whsec)_[A-Za-z0-9_-]{12,}`)
 // redactor hides what identifies a person or gives access to something. It is
 // immutable.
 type redactor struct {
-	names *veil.Redactor // only for its names of secrets
 	// text masks what veil finds. code is for identifiers and versions,
 	// whose digits only look like a phone number, a bank card or an address.
 	text, code *veil.Scanner
@@ -64,11 +54,7 @@ func newRedactor() redactor {
 	if err != nil {
 		panic(err)
 	}
-	names, err := veil.NewRedactor(veil.Rules{Keys: []string{"ssn"}})
-	if err != nil {
-		panic(err)
-	}
-	return redactor{names: names, text: text, code: code}
+	return redactor{text: text, code: code}
 }
 
 // Redact hides the credentials and personal data in the properties of e, in a
@@ -97,11 +83,14 @@ func (r redactor) object(props map[string]any) map[string]any {
 	for k, v := range props {
 		k = StripNUL(k)
 		name := r.name(k, out)
-		if r.hides(k) {
+		switch meaningOf(k) {
+		case secret:
 			out[name] = RedactedValue
-			continue
+		case count:
+			out[name] = r.count(v)
+		default:
+			out[name] = r.value(v, k)
 		}
-		out[name] = r.value(v, k)
 	}
 	return out
 }
@@ -122,20 +111,39 @@ func (r redactor) name(k string, out map[string]any) string {
 	}
 }
 
-func (r redactor) hides(key string) bool {
-	if r.names.HidesKey(key) {
-		return true
-	}
-	key = separators.Replace(strings.ToLower(key))
-	if strings.HasPrefix(key, "ssn") {
-		return true
-	}
-	for _, word := range secretWords {
-		if strings.Contains(key, word) {
-			return true
+// maxCount is longer than any count of tokens written as text.
+const maxCount = 15
+
+// count returns the copy of v, whose name says that it counts tokens. Text in
+// it that is no number may be a token, as in access_tokens.
+func (r redactor) count(v any) any {
+	switch v := v.(type) {
+	case string:
+		if _, err := strconv.ParseFloat(v, 64); err != nil || len(v) > maxCount {
+			return RedactedValue
 		}
+		return v
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for k, item := range v {
+			k = StripNUL(k)
+			name := r.name(k, out)
+			if meaningOf(k) == secret {
+				out[name] = RedactedValue
+			} else {
+				out[name] = r.count(item)
+			}
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = r.count(item)
+		}
+		return out
+	default:
+		return v
 	}
-	return false
 }
 
 // value returns the redacted copy of v, a property named key or an item of it.
