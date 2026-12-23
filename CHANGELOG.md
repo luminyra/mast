@@ -4,6 +4,10 @@ All notable changes to mast are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-23
+
+Released as `v0.3.0`. The schema is unchanged. Only the console changes; deploy it again.
+
 ### Changed
 
 - The console has a new look, shared with ward's: white cards on a cool page, in place of tickets on paper. The overview shows, in place of a large drawing, what waits for somebody, such as an instance that refused the release or a killed flag, and the latest releases. The sign-in at ward keeps the language and the scheme picked here, and brings back what is picked there.
