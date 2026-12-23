@@ -4,9 +4,6 @@
 package mast
 
 import (
-	"errors"
-	"flag"
-	"fmt"
 	"io"
 	"net/netip"
 	"os"
@@ -215,55 +212,35 @@ func (c Config) AcceptsWebhook(app string, t event.Type) bool {
 	return false
 }
 
-// ParseConfigPath extracts -config from args.
-func ParseConfigPath(args []string, out io.Writer) (string, error) {
-	fs := flag.NewFlagSet("mast", flag.ContinueOnError)
-	fs.SetOutput(out)
-	path := fs.String("config", "deploy/mast.toml", "path to TOML configuration file")
-	if err := fs.Parse(args); err != nil {
-		return "", err
-	}
-	return *path, nil
-}
+// defaultConfig is the file that mast reads when neither -config nor
+// MAST_CONFIG is there. Empty, they name none.
+const defaultConfig = "deploy/mast.toml"
 
-// Load reads and validates Config once (used by `mast check`).
-func Load(args []string, lookup func(string) (string, bool), out io.Writer) (Config, error) {
-	live, err := WatchConfig(args, lookup, out)
-	if err != nil {
-		return Config{}, err
-	}
-	return *live.Get(), nil
-}
-
-// WatchConfig loads Config from defaults, the TOML file and the MAST_ variables
-// that lookup finds, the environment when nil, and watches for changes.
-func WatchConfig(args []string, lookup func(string) (string, bool), out io.Writer) (*conf.Live[Config], error) {
+// Program returns how mast loads its configuration: from the file that
+// -config or MAST_CONFIG names, then the MAST_ variables that lookup finds,
+// the environment when nil.
+func Program(lookup func(string) (string, bool), out io.Writer) conf.Program {
 	if lookup == nil {
 		lookup = os.LookupEnv
 	}
-	path, err := ParseConfigPath(args, out)
-	if err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return nil, err
+	return conf.Program{Name: "mast", Decode: toml.Unmarshal, Keys: "toml", Env: true, Output: out, Lookup: func(key string) (string, bool) {
+		value, ok := lookup(key)
+		if !ok && key == "MAST_CONFIG" {
+			return defaultConfig, true
 		}
-		return nil, srv.UsageError(err)
-	}
-	var sources []conf.Source
-	if path != "" {
-		sources = append(sources, conf.File(path, toml.Unmarshal))
-	}
-	sources = append(sources, conf.Lookup("MAST", lookup))
-	var triggers []conf.Trigger
-	if path != "" {
-		triggers = append(triggers, conf.Poll(path, 2*time.Second))
-	}
-	triggers = append(triggers, conf.Signal(syscall.SIGHUP))
-	live, err := conf.Watch[Config](conf.Reload{
-		Sources:  sources,
-		Triggers: triggers,
-	})
-	if err != nil {
-		return nil, srv.UsageError(fmt.Errorf("config: %w", err))
-	}
-	return live, nil
+		return value, ok
+	}}
+}
+
+// Load reads and validates Config once, for mast check.
+func Load(args []string, lookup func(string) (string, bool), out io.Writer) (Config, error) {
+	cfg, err := Program(lookup, out).Load[Config](args)
+	return cfg, srv.UsageError(err)
+}
+
+// WatchConfig loads Config as Load does and watches it, so that a change is
+// reported as waiting for a restart.
+func WatchConfig(args []string, lookup func(string) (string, bool), out io.Writer) (*conf.Live[Config], error) {
+	live, err := Program(lookup, out).Watch[Config](args, conf.Signal(syscall.SIGHUP))
+	return live, srv.UsageError(err)
 }

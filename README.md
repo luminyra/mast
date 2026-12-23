@@ -56,6 +56,8 @@ go run ./cmd/mast check -config deploy/mast.toml
 make dev                           # starts PostgreSQL, NATS and mast (:8080 HTTP/edge, :9090 gRPC, :9100 internal)
 ```
 
+mast reads the file that `-config` or `MAST_CONFIG` names, `deploy/mast.toml` when neither is there, and then the `MAST_` variables, which override it; `mast -h` lists them. `${VAR}` in the file is replaced with the variable `VAR`, and `$${` stands for a literal `${`. Apps, operators and platform streams can only be set in the file. An argument that is not a flag or a subcommand, such as `mast chekc -config prod.toml`, is an error with exit code 2.
+
 Each replica needs a `node_id` of its own, 0 to 1023 (`MAST_NODE_ID`), since the IDs it makes depend on it. A second replica with the same one does not start and says who has it; after a crash the `node_id` is free again within 30 seconds, for which mast waits as it starts. Where an orchestrator starts a new replica before it stops the old one, have it stop the old one first or give them different IDs.
 
 ## Go SDK example

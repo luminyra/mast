@@ -5,13 +5,15 @@
 //	mast check -config deploy/mast.toml  validate configuration and exit
 //	mast key [-operator]                 generate an mk_ app key or mo_ operator key
 //	mast version                         print the version
+//
+// MAST_CONFIG names the configuration file too, deploy/mast.toml is the
+// default, and MAST_ variables override it. Run mast -h for all of them.
 package main
 
 import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -44,9 +46,6 @@ func run(ctx context.Context, args []string, stdout io.Writer, lookup func(strin
 
 func check(args []string, stdout io.Writer, lookup func(string) (string, bool)) error {
 	cfg, err := mast.Load(args, lookup, stdout)
-	if errors.Is(err, flag.ErrHelp) {
-		return err
-	}
 	if err != nil {
 		return err
 	}
@@ -59,7 +58,10 @@ func genKey(args []string, stdout io.Writer) error {
 	fs.SetOutput(stdout)
 	operator := fs.Bool("operator", false, "generate an operator key (mo_) instead of an app key (mk_)")
 	if err := fs.Parse(args); err != nil {
-		return err
+		return srv.UsageError(err)
+	}
+	if fs.NArg() > 0 {
+		return srv.UsageError(fmt.Errorf("unexpected argument %q", fs.Arg(0)))
 	}
 	var raw [24]byte
 	if _, err := rand.Read(raw[:]); err != nil {
