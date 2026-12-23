@@ -35,7 +35,7 @@ type SourceConfig struct {
 
 // ingester takes events into an app's metrics, as *appevents.Service does.
 type ingester interface {
-	IngestBatch(ctx context.Context, appID string, batch []evdomain.Event, clientSentAt time.Time) (appevents.IngestResult, error)
+	IngestPlatform(ctx context.Context, appID string, batch []evdomain.Event, clientSentAt time.Time) (appevents.IngestResult, error)
 }
 
 // NewConsumer returns the consumer of one platform stream, once across mast's
@@ -76,7 +76,7 @@ func handler(cfg SourceConfig, events ingester, apps []string, logger *slog.Logg
 			return nil
 		}
 		ev.Env = cmp.Or(cfg.Env, "prod")
-		_, err = events.IngestBatch(ctx, ev.AppID, []evdomain.Event{ev}, time.Time{})
+		_, err = events.IngestPlatform(ctx, ev.AppID, []evdomain.Event{ev}, time.Time{})
 		return err
 	}
 }
