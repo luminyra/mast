@@ -4,6 +4,10 @@ All notable changes to mast are documented in this file.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-23
+
+Released as `v0.2.0`. The schema is unchanged. Only the console changes; deploy it again.
+
 ### Changed
 
 - The web console has the ticket look of ward's console, from `ticket.css` of `@luminyra/theme`: the way around it on a blue field, the page on a white sheet torn along the perforation, and tickets for the overview, flags, releases and experiments. The sign-in page is the same ticket, with mast's signal flags on its stub, and the logo is the one of mast's README. Pages, fields and permissions are the same.
