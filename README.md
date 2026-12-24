@@ -74,7 +74,7 @@ Keys are in the configuration file and change with a restart. To revoke one, tak
 
 | Key | Under `[[apps]]` | What its holder can do |
 | --- | --- | --- |
-| Read-only, `mr_` | `read_keys.<env>` | Sync and evaluate published flags, report events and instances, and link an anonymous ID to a user, in that app and environment. Everything else fails with `MAST_READ_ONLY_KEY`, and another environment with `MAST_KEY_ENVIRONMENT`. |
+| Read-only, `mr_` | `read_keys.<env>` | Sync and evaluate published flags, report events and instances, and link an anonymous ID to a user, in that app and environment. Any other call fails with `MAST_READ_ONLY_KEY`, another environment with `MAST_KEY_ENVIRONMENT`, and another app with `MAST_FORBIDDEN`. |
 | App, `mk_` | `keys` | The same, and all that a publisher does: publish, kill, roll back, and change drafts, schemas and experiments, in every environment of the app. |
 | Operator, `mo_` | `[operators]`, not `[[apps]]` | Everything, in every app. |
 
@@ -88,11 +88,17 @@ read_keys.staging = ["mr_…"]
 
 Give apps a read-only key: the Go SDK needs no more. `mast key -read-only` makes one, and so does New key on the console's settings page, in the browser and without sending it to mast. That page also lists the keys of an app, by what they may do and their last four characters.
 
-A link between an anonymous ID and a user holds in every environment of the app, so a read-only key of one environment sets it for all.
+A read-only key has `mr_` and at least 32 letters, digits, `-` and `_`.
+
+What an app reports is not kept apart by environment in three ways, so a read-only key of one can affect the others:
+
+- A link between an anonymous ID and a user holds in every environment of the app.
+- An `event_id` counts once in the app. After staging reports `order-1`, the `order-1` of prod is dropped as sent twice. The Go SDK makes random IDs; if you choose your own, put the environment in them.
+- `limits.ingest_per_window` is for the app as a whole. When staging has used it up, prod is refused too until the next window.
 
 ## Platform events and those of apps
 
-An event of ward, till or lark has the ID `<service>:<its ID there>` and the source `platform:<service>`. Apps cannot report either: over gRPC, HTTP and the edge endpoints alike, an event whose `event_id` starts with `ward:`, `till:` or `lark:`, or whose `source` starts with `platform:`, is rejected with the reason, and the rest of its batch is taken. So no app can stand in the way of a payment by taking its ID first.
+An event of ward, till or lark has the ID `<service>:<its ID there>` and the source `platform:<service>`. Apps cannot report either: over gRPC, HTTP and the edge endpoints alike, an event whose `event_id` starts with `ward:`, `till:` or `lark:`, or whose `source` starts with `platform:`, is rejected with the reason, and the rest of its batch is taken. Case, space around the value and invisible characters make no difference. So no app can stand in the way of a payment by taking its ID first.
 
 Names are free: an app without till's stream may report `till.payment.succeeded` itself. Metric series and experiments count events by name, whoever sent them, so do not report under such a name what the platform reports too. The console marks platform events, and those that an app reported under a platform's name.
 

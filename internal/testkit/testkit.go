@@ -18,6 +18,7 @@ import (
 	"github.com/luminyra/mast/internal/port/rpc"
 	"github.com/luminyra/mast/internal/testkit/memory"
 	transrpc "github.com/luminyra/trans/rpc"
+	"github.com/luminyra/trans/rpc/mw"
 	"github.com/luminyra/wake"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -63,29 +64,18 @@ func Start() (*Harness, error) {
 	xSvc := appexp.New(xStore, eStore, aud, nil, memory.IDs("exp"))
 
 	auth := rpc.NewAuth([]string{appID}, map[string][]string{appID: {appKey}}, map[string]map[string][]string{appID: {"staging": {readKey}}}, map[string]string{"ops": opKey}, nil)
-	_ = slog.Default()
 
 	var lc net.ListenConfig
 	lis, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, err
 	}
-	gs := grpc.NewServer(grpc.UnaryInterceptor(func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
-		md, _ := metadata.FromIncomingContext(ctx)
-		authHeader := ""
-		if vals := md.Get("authorization"); len(vals) > 0 {
-			authHeader = vals[0]
-		}
-		ctx, err := auth.Authenticate(ctx, authHeader)
-		if err != nil {
-			return nil, transrpc.Public(err)
-		}
+	unary, _ := mw.ServerChain(rpc.Middleware(auth, slog.New(slog.DiscardHandler))...)
+	public := func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		resp, err := handler(ctx, req)
-		if err != nil {
-			return nil, transrpc.Public(rpc.ToPublic(err))
-		}
-		return resp, nil
-	}))
+		return resp, transrpc.Public(err)
+	}
+	gs := grpc.NewServer(grpc.ChainUnaryInterceptor(append([]grpc.UnaryServerInterceptor{public}, unary...)...))
 	mastv1.RegisterFlagServiceServer(gs, &rpc.Flags{Service: fSvc, Auth: auth})
 	mastv1.RegisterEventServiceServer(gs, &rpc.Events{Service: eSvc, Auth: auth})
 	mastv1.RegisterExperimentServiceServer(gs, &rpc.Experiments{Service: xSvc, Auth: auth})
