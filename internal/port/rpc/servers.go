@@ -1,6 +1,7 @@
 package rpc
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"time"
@@ -147,8 +148,14 @@ func (s *Flags) ListReleases(ctx context.Context, r *mastv1.ListReleasesRequest)
 }
 
 func (s *Flags) Evaluate(ctx context.Context, r *mastv1.EvaluateRequest) (*mastv1.EvaluateResponse, error) {
-	if _, err := s.Auth.RequireApp(ctx, r.GetAppId(), "viewer"); err != nil {
+	if err := s.Auth.RequireSync(ctx, r.GetAppId(), "viewer", r.GetEnv()); err != nil {
 		return nil, err
+	}
+	if r.GetUseDraft() {
+		// A draft is not published yet: no read-only key sees it.
+		if _, err := s.Auth.RequireApp(ctx, r.GetAppId(), "viewer"); err != nil {
+			return nil, err
+		}
 	}
 	res, err := s.Service.Evaluate(ctx, r.GetAppId(), r.GetEnv(), r.GetFlagKey(), callerFromPB(r.GetCaller()), r.GetUseDraft())
 	if err != nil {
@@ -166,7 +173,7 @@ func (s *Flags) Evaluate(ctx context.Context, r *mastv1.EvaluateRequest) (*mastv
 }
 
 func (s *Flags) Snapshot(ctx context.Context, r *mastv1.SnapshotRequest) (*mastv1.SnapshotResponse, error) {
-	if _, err := s.Auth.RequireApp(ctx, r.GetAppId(), ""); err != nil {
+	if err := s.Auth.RequireSync(ctx, r.GetAppId(), "", r.GetEnv()); err != nil {
 		return nil, err
 	}
 	res, err := s.Service.Snapshot(ctx, r.GetAppId(), r.GetEnv(), callerFromPB(r.GetCaller()))
@@ -189,7 +196,7 @@ func (s *Flags) Snapshot(ctx context.Context, r *mastv1.SnapshotRequest) (*mastv
 }
 
 func (s *Flags) PollRelease(ctx context.Context, r *mastv1.PollReleaseRequest) (*mastv1.PollReleaseResponse, error) {
-	if _, err := s.Auth.RequireApp(ctx, r.GetAppId(), ""); err != nil {
+	if err := s.Auth.RequireSync(ctx, r.GetAppId(), "", r.GetEnv()); err != nil {
 		return nil, err
 	}
 	rel, changed, err := s.Service.PollRelease(ctx, r.GetAppId(), r.GetEnv(), r.GetSinceVersion(), time.Duration(r.GetWaitSeconds())*time.Second)
@@ -204,7 +211,7 @@ func (s *Flags) PollRelease(ctx context.Context, r *mastv1.PollReleaseRequest) (
 }
 
 func (s *Flags) ReportInstance(ctx context.Context, r *mastv1.ReportInstanceRequest) (*mastv1.InstanceStatus, error) {
-	if _, err := s.Auth.RequireApp(ctx, r.GetAppId(), ""); err != nil {
+	if err := s.Auth.RequireSync(ctx, r.GetAppId(), "", r.GetEnv()); err != nil {
 		return nil, err
 	}
 	st, err := s.Service.ReportInstance(ctx, flagdomain.InstanceStatus{
@@ -336,7 +343,11 @@ func (s *Events) DeleteSchema(ctx context.Context, r *mastv1.DeleteSchemaRequest
 }
 
 func (s *Events) IngestEvents(ctx context.Context, r *mastv1.IngestEventsRequest) (*mastv1.IngestEventsResponse, error) {
-	if _, err := s.Auth.RequireApp(ctx, r.GetAppId(), ""); err != nil {
+	envs := make([]string, 0, len(r.GetEvents()))
+	for _, in := range r.GetEvents() {
+		envs = append(envs, cmp.Or(in.GetEnv(), evdomain.DefaultEnv))
+	}
+	if err := s.Auth.RequireSync(ctx, r.GetAppId(), "", envs...); err != nil {
 		return nil, err
 	}
 	batch := make([]evdomain.Event, 0, len(r.GetEvents()))
@@ -386,7 +397,8 @@ func (s *Events) IngestEvents(ctx context.Context, r *mastv1.IngestEventsRequest
 }
 
 func (s *Events) AliasIdentity(ctx context.Context, r *mastv1.AliasIdentityRequest) (*mastv1.AliasIdentityResponse, error) {
-	if _, err := s.Auth.RequireApp(ctx, r.GetAppId(), ""); err != nil {
+	// The link holds in every environment of the app, as its users do.
+	if err := s.Auth.RequireSync(ctx, r.GetAppId(), ""); err != nil {
 		return nil, err
 	}
 	if err := s.Service.AliasIdentity(ctx, r.GetAppId(), r.GetAnonymousId(), r.GetSubjectId()); err != nil {

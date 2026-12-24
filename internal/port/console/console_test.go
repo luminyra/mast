@@ -33,7 +33,7 @@ func get(t *testing.T, h http.Handler, path, token string, into any) int {
 func TestHandler(t *testing.T) {
 	envs := func(context.Context, string) ([]string, error) { return []string{"canary", "prod", "Bad!"}, nil }
 	h := &console.Handler{
-		Auth:     rpc.NewAuth([]string{"shop", "blog"}, map[string][]string{"shop": {"mk_shop"}}, map[string]string{"ops": "mo_ops"}, nil),
+		Auth:     rpc.NewAuth([]string{"shop", "blog"}, map[string][]string{"shop": {"mk_shop"}}, map[string]map[string][]string{"shop": {"prod": {"mr_shop"}}}, map[string]string{"ops": "mo_ops"}, nil),
 		Login:    &console.Login{Issuer: "https://auth.example.com", ClientID: "console"},
 		Settings: func(string) console.Settings { return console.Settings{} },
 		Envs:     func(ctx context.Context, app string) ([]string, error) { return envs(ctx, app) },
@@ -59,6 +59,11 @@ func TestHandler(t *testing.T) {
 	}
 	if code := get(t, srv, "/v1/apps/blog/settings", "mk_shop", nil); code != http.StatusForbidden {
 		t.Errorf("another app's settings = %d, want 403", code)
+	}
+	for _, path := range []string{"/v1/me", "/v1/apps/shop/settings"} {
+		if code := get(t, srv, path, "mr_shop", nil); code != http.StatusForbidden {
+			t.Errorf("%s with a read-only key = %d, want 403", path, code)
+		}
 	}
 	envs = func(context.Context, string) ([]string, error) { return nil, errors.New("database is down") }
 	if code := get(t, srv, "/v1/apps/shop/settings", "mk_shop", nil); code != http.StatusInternalServerError {

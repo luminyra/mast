@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
-	"strings"
+	"slices"
 	"testing"
 	"time"
 
@@ -144,7 +144,8 @@ func TestDecodeRefuses(t *testing.T) {
 			t.Errorf("%s = %v", name, err)
 		}
 	}
-	if s := strings.Join(Sources(), " "); s != "lark till ward" {
-		t.Errorf("Sources = %s", s)
+	// Those that are not in Platforms an app could forge.
+	if s := Sources(); !slices.Equal(s, evdomain.Platforms) {
+		t.Errorf("Sources = %s, want %s", s, evdomain.Platforms)
 	}
 }

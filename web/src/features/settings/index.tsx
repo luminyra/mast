@@ -14,6 +14,7 @@ import { useTranslation } from "react-i18next";
 
 import { PageHeader } from "@/components/page-header";
 import { useSession } from "@/context/session";
+import { Keys } from "@/features/settings/keys";
 import { goDuration } from "@/lib/format";
 import { settingsQuery } from "@/lib/queries";
 import { useScope } from "@/lib/scope";
@@ -50,6 +51,7 @@ export function SettingsPage() {
         {s.isPending && <Skeleton className="my-8 h-60 w-full rounded-xl" />}
         {d && (
           <>
+            {d.keys && <Keys keys={d.keys} envs={d.envs} />}
             <Row title={t("settings.stream")} description={t("settings.streamHint")}>
               <Facts
                 align="end"

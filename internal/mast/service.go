@@ -184,7 +184,7 @@ func registerService(c *ioc.Container) {
 func newServer(c *ioc.Container, lifecycle *srv.App) (*rest.Server, error) {
 	cfg, logger := c.Need[Config](), c.Need[*slog.Logger]()
 	verifier := c.Need[*wardsdk.Verifier]()
-	auth := rpc.NewAuth(cfg.AppIDs(), cfg.AppKeys(), cfg.Operators, verifier)
+	auth := rpc.NewAuth(cfg.AppIDs(), cfg.AppKeys(), cfg.ReadKeys(), cfg.Operators, verifier)
 	auth.ConsoleApp = cfg.Auth.ConsoleApp
 	id := c.Need[membership]().identity
 	middleware := rpc.Middleware(auth, logger)

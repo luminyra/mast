@@ -6,6 +6,9 @@ All notable changes to mast are documented in this file.
 
 ### Added
 
+- Read-only keys, `mr_`: one syncs and evaluates the flags of one app and environment and reports events and instances, and cannot publish, kill, roll back or change anything else. List them as `read_keys.<env>` under `[[apps]]`; `mast key -read-only` makes one. The SDK works with them as it is. `mk_` keys do what they did. Take `read_keys` out of the configuration before going back to an older mast, which refuses it.
+- The console's settings page lists an app's keys, each marked as read-only or able to publish, and makes new ones, read-only unless picked otherwise. A key is made in the browser and works once it is in mast's configuration.
+- The console marks events of the platform, and those that an app reported under a platform service's name.
 - The web console draws how flags answer, from a flag through its rules and audiences to the value returned, with the share each rollout lets in. Pressing a rule changes its share, into the draft. A draft and a release are drawn as before and after, above their text. On a phone, and for who prefers it, the same is a table.
 - The console draws which release each service and instance runs, and says of one that refused a release why, with the way to the flag.
 - An experiment's page shows its primary event day by day and whether the split is as it was set; the list of experiments shows how each stands.
@@ -14,6 +17,7 @@ All notable changes to mast are documented in this file.
 
 ### Changed
 
+- Events that apps report, over gRPC, HTTP or the edge endpoints, are rejected when their `event_id` starts with `ward:`, `till:` or `lark:`, or their `source` with `platform:`. An app could pass its own events off as the platform's, or take the ID of a payment, whose event mast then dropped as sent twice. Names such as `till.payment.succeeded` stay free to use.
 - The console says what went wrong in its own language, with mast's original message under it, and names what to do.
 - The edges of fields and buttons in the web console are lighter and alike, and darken when pointed at or when the system asks for more contrast; a field, its label and the button beside it line up. When a flag's rollout starts and ends is picked from a calendar in the console's language, with a time beside it, not in the browser's own field.
 - The language, the theme color and the scheme are three buttons in the console's top bar. The user menu no longer has them, and on a phone it shows the picture alone.

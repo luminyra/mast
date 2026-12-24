@@ -91,12 +91,12 @@ const results: Record<string, object> = {
   exp_night: { srm: { chiSquare: 0.2, pValue: 0.65, mismatch: false, totalExposures: "26110" }, primary: { metric: experiments[4].primaryMetric, variants: [stats("off", 13020, 9120, 0, 0, 0, 31.2), stats("on", 13090, 9480, 6.1, 2.3, 31.2, 37.3)] }, guardrails: [], computedAt: at(30) },
 };
 
-const kinds: [string, string, number][] = [["book.opened", "web", 0], ["order.paid", "checkout", 88], ["shelf.added", "ios", 0], ["book.opened", "ios", 0], ["$mast.exposure", "sdk", 0], ["reading.ended", "ios", 27], ["book.opened", "web", 0], ["order.refunded", "till", 46]];
+const kinds: [string, string, number][] = [["book.opened", "web", 0], ["order.paid", "checkout", 88], ["shelf.added", "ios", 0], ["book.opened", "ios", 0], ["$mast.exposure", "sdk", 0], ["reading.ended", "ios", 27], ["book.opened", "web", 0], ["till.refund.succeeded", "platform:till", 46], ["till.payment.succeeded", "checkout", 88]];
 const events = Array.from({ length: 100 }, (_, i) => {
-  const [name, source, value] = kinds[(i * 5 + (i % 3)) % kinds.length];
-  return { eventId: `evt_${(7_919_993 + i * 104_729).toString(36)}`, env: "prod", name, subjectId: i % 7 === 3 ? "" : uid((i * 13) % 24), anonymousId: i % 7 === 3 ? `anon-${(i * 7919).toString(36)}` : "", orgId: "", source, value: value ? value + (i % 9) * 3 : 0, hasValue: value > 0, propertiesJson: JSON.stringify(name.startsWith("order") ? { currency: "CNY", items: 1 + (i % 4) } : { book: `b-${1000 + i * 17}` }), occurredAt: at(0, i * 0.07), receivedAt: at(0, i * 0.07) };
+  const [name, source, value] = kinds[(i * 7 + (i % 4)) % kinds.length];
+  return { eventId: `${source === "platform:till" ? "till:" : ""}evt_${(7_919_993 + i * 104_729).toString(36)}`, env: "prod", name, subjectId: i % 7 === 3 ? "" : uid((i * 13) % 24), anonymousId: i % 7 === 3 ? `anon-${(i * 7919).toString(36)}` : "", orgId: "", source, value: value ? value + (i % 9) * 3 : 0, hasValue: value > 0, propertiesJson: JSON.stringify(name.startsWith("order") ? { currency: "CNY", items: 1 + (i % 4) } : { book: `b-${1000 + i * 17}` }), occurredAt: at(0, i * 0.07), receivedAt: at(0, i * 0.07) };
 });
-const volume: Record<string, number> = { "book.opened": 420, "order.paid": 38, "shelf.added": 96, "$mast.exposure": 610, "reading.ended": 210, "order.refunded": 3 };
+const volume: Record<string, number> = { "book.opened": 420, "order.paid": 38, "shelf.added": 96, "$mast.exposure": 610, "reading.ended": 210, "till.refund.succeeded": 3, "till.payment.succeeded": 9 };
 const series = (name: string, granularity: string, from: string) => {
   const step = granularity === "hour" ? hour : day;
   const scale = (volume[name] ?? 0) * (granularity === "hour" ? 1 : 24);
@@ -138,6 +138,7 @@ const audit = [
 
 const settings = {
   envs: ["dev", "staging", "prod"],
+  keys: [{ kind: "publish", end: "Qx7d" }, { kind: "read", env: "prod", end: "m2Vf" }, { kind: "read", env: "staging", end: "0-aK" }],
   stream: { enabled: true, name: "MAST", subjectPrefix: "mast" },
   webhook: { host: "api.bookshop.example.com", events: ["flag.killed", "flag.release.published"], usable: true },
   platforms: [{ name: "till", stream: "TILL", subjectPrefix: "till", env: "prod" }],

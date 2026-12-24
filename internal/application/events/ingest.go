@@ -25,7 +25,8 @@ type IngestResult struct {
 
 // IngestBatch validates, redacts, deduplicates, persists, and optionally forwards
 // a batch of events for appID. Invalid items are recorded in ingest_errors rather
-// than failing valid siblings in the same batch.
+// than failing valid siblings in the same batch, and so are those that claim to
+// be of the platform.
 func (s *Service) IngestBatch(ctx context.Context, appID string, batch []domain.Event, clientSentAt time.Time) (IngestResult, error) {
 	if s.limiter != nil && appID != "" && len(batch) > 0 && len(batch) <= MaxBatchSize {
 		ok, err := s.limiter.Allow(ctx, "ingest:"+appID, len(batch))
@@ -36,13 +37,17 @@ func (s *Service) IngestBatch(ctx context.Context, appID string, batch []domain.
 			return IngestResult{}, fault.RateLimited("event ingest rate limit exceeded")
 		}
 	}
-	return s.IngestPlatform(ctx, appID, batch, clientSentAt)
+	return s.ingest(ctx, appID, batch, clientSentAt, domain.Event.ValidateReported)
 }
 
 // IngestPlatform is IngestBatch for the events of the platform's own
 // services. They do not count towards the app's limit, which an app that
 // reports much would use up, and its payments would come late or never.
 func (s *Service) IngestPlatform(ctx context.Context, appID string, batch []domain.Event, clientSentAt time.Time) (IngestResult, error) {
+	return s.ingest(ctx, appID, batch, clientSentAt, domain.Event.Validate)
+}
+
+func (s *Service) ingest(ctx context.Context, appID string, batch []domain.Event, clientSentAt time.Time, validate func(domain.Event) error) (IngestResult, error) {
 	if appID == "" {
 		return IngestResult{}, fault.Invalid("app_id is required", nil)
 	}
@@ -80,7 +85,7 @@ func (s *Service) IngestPlatform(ctx context.Context, appID string, batch []doma
 	for i, ev := range batch {
 		ev.AppID = appID
 		if ev.Env == "" {
-			ev.Env = "prod"
+			ev.Env = domain.DefaultEnv
 		}
 		if ev.EventID == "" {
 			id, err := s.ids.Next()
@@ -96,7 +101,7 @@ func (s *Service) IngestPlatform(ctx context.Context, appID string, batch []doma
 			ev.SubjectID = subjects[ev.AnonymousID]
 		}
 
-		if err := ev.Validate(); err != nil {
+		if err := validate(ev); err != nil {
 			bad = append(bad, s.makeIngestError(appID, ev, err.Error(), now))
 			errMsgs = append(errMsgs, fmt.Sprintf("events[%d]: %v", i, err))
 			continue

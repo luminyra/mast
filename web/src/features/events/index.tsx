@@ -23,6 +23,7 @@ import { Named } from "@/components/icons";
 import { PageHeader } from "@/components/page-header";
 import { useEventNames } from "@/features/experiments/new-experiment";
 import type { StoredEvent } from "@/lib/api";
+import { origin } from "@/lib/events";
 import { bucketLabel, count, time } from "@/lib/format";
 import { eventPagesQuery, eventsQuery, granularityOf, type Range, ranges, seriesQuery } from "@/lib/queries";
 import { useScope } from "@/lib/scope";
@@ -55,6 +56,7 @@ export function Events() {
           <button type="button" className="rounded-sm text-left font-mono text-[13px] font-medium break-all text-link outline-ring focus-visible:outline-2" onClick={() => setOpen(e)}>
             {e.name}
           </button>
+          <Origin event={e} />
         </Named>
       ),
     }),
@@ -125,6 +127,7 @@ export function Events() {
               ["ID", <span className="font-mono text-xs break-all">{open.eventId}</span>],
               !!open.subjectId && [t("events.subject"), <span className="font-mono text-[13px] break-all">{open.subjectId}</span>],
               !!open.anonymousId && [t("events.anonymousId"), <span className="font-mono text-[13px] break-all">{open.anonymousId}</span>],
+              !!open.source && [t("events.source"), <span className="flex flex-wrap items-center justify-end gap-2"><Origin event={open} /><span className="font-mono text-[13px] break-all">{open.source}</span></span>],
               !!open.orgId && [t("evaluate.org"), <span className="font-mono text-[13px] break-all">{open.orgId}</span>],
               open.hasValue && [t("events.value"), open.value.toLocaleString()],
               [t("events.occurred"), time(open.occurredAt)],
@@ -135,6 +138,14 @@ export function Events() {
       </JSONDialog>
     </>
   );
+}
+
+// Origin tells a platform service's own event from one that an app reported
+// under such a name. Other events are the app's, which needs no word.
+function Origin({ event }: { event: StoredEvent }) {
+  const { t } = useTranslation();
+  const from = origin(event);
+  return from && <Badge variant={from === "platform" ? "secondary" : "outline"}>{t(`events.from.${from}`)}</Badge>;
 }
 
 function Subject({ value, onChange }: { value: string; onChange: (v: string) => void }) {

@@ -24,6 +24,8 @@ func TestRedactText(t *testing.T) {
 		"ghp_abcdefghijklmnopqrstuvwxyz0123456789": "[REDACTED:api_key]",
 		"AKIAIOSFODNN7EXAMPLE":                     "[REDACTED:api_key]",
 		"mk_abcdefghijkl":                          "[REDACTED:api_key]",
+		"mr_AbCdEfGhIjKlMnOpQrStUvWxYz012345":      "[REDACTED:api_key]",
+		"mr_jonathan_alexander_smith":              "mr_jonathan_alexander_smith",
 		"bk_abcdefghijkl":                          "[REDACTED:api_key]",
 		"sk_abcdefghijkl":                          "[REDACTED:api_key]",
 		"pk_abcdefghijkl":                          "[REDACTED:api_key]",

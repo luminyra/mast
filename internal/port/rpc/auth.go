@@ -23,6 +23,8 @@ const ErrorDomain trans.Domain = "mast.luminyra.dev"
 var (
 	errUnauthenticated = ErrorDomain.Error(trans.Unauthenticated, "MAST_UNAUTHENTICATED", "Valid credentials are required.")
 	errForbidden       = ErrorDomain.Error(trans.PermissionDenied, "MAST_FORBIDDEN", "You do not have permission for this app or action.")
+	errReadOnly        = ErrorDomain.Error(trans.PermissionDenied, "MAST_READ_ONLY_KEY", "This key is read-only: it syncs and evaluates published flags and reports events and instances, and does nothing else.")
+	errOtherEnv        = ErrorDomain.Error(trans.PermissionDenied, "MAST_KEY_ENVIRONMENT", "This read-only key belongs to another environment.")
 	errNoRole          = ErrorDomain.Error(trans.PermissionDenied, "MAST_NO_ROLE", "Your ward account has none of the roles viewer, editor and publisher in this app.")
 )
 
@@ -39,10 +41,11 @@ type principalKey struct{}
 
 // Principal represents an authenticated caller: operator key, per-app key, or ward user.
 type Principal struct {
-	Kind     string // "operator", "app_key", "user"
+	Kind     string // "operator", "app_key", "read_key", "user"
 	ID       string
 	Name     string // what to call a ward user: their username or email
 	AppID    string
+	Env      string // the only one of a read_key
 	Roles    []string
 	Operator bool
 }
@@ -67,8 +70,9 @@ type Caller struct {
 	Apps []string
 }
 
-// Auth authenticates operator keys (mo_), app backend keys (mk_), ward JWTs,
-// and quay-signed Identity-* headers.
+// Auth authenticates operator keys (mo_), app backend keys (mk_), read-only
+// keys of one environment (mr_), ward JWTs, and quay-signed Identity-*
+// headers.
 type Auth struct {
 	Apps     []string
 	Verifier *ward.Verifier
@@ -76,22 +80,34 @@ type Auth struct {
 	// users hold in it count in every app mast serves.
 	ConsoleApp string
 
-	appHashes map[[sha256.Size]byte]string
-	opHashes  map[[sha256.Size]byte]string
+	appHashes  map[[sha256.Size]byte]string
+	readHashes map[[sha256.Size]byte]Principal
+	opHashes   map[[sha256.Size]byte]string
 }
 
 // NewAuth constructs an Auth instance with constant-time key verification.
-func NewAuth(apps []string, appKeys map[string][]string, operatorKeys map[string]string, verifier *ward.Verifier) *Auth {
+// readKeys are by app and environment.
+func NewAuth(apps []string, appKeys map[string][]string, readKeys map[string]map[string][]string, operatorKeys map[string]string, verifier *ward.Verifier) *Auth {
 	a := &Auth{
-		Apps:      apps,
-		Verifier:  verifier,
-		appHashes: map[[sha256.Size]byte]string{},
-		opHashes:  map[[sha256.Size]byte]string{},
+		Apps:       apps,
+		Verifier:   verifier,
+		appHashes:  map[[sha256.Size]byte]string{},
+		readHashes: map[[sha256.Size]byte]Principal{},
+		opHashes:   map[[sha256.Size]byte]string{},
 	}
 	for app, list := range appKeys {
 		for _, k := range list {
 			if k != "" {
 				a.appHashes[sha256.Sum256([]byte(k))] = app
+			}
+		}
+	}
+	for app, envs := range readKeys {
+		for env, list := range envs {
+			for _, k := range list {
+				if k != "" {
+					a.readHashes[sha256.Sum256([]byte(k))] = Principal{Kind: "read_key", ID: "read_key:" + app + "/" + env, AppID: app, Env: env}
+				}
 			}
 		}
 	}
@@ -126,6 +142,12 @@ func (a *Auth) Authenticate(ctx context.Context, authorization string) (context.
 		}
 		return ctx, errUnauthenticated
 	}
+	if hasBearer && strings.HasPrefix(token, "mr_") {
+		if p, ok := matchHash(a.readHashes, token); ok {
+			return context.WithValue(ctx, principalKey{}, p), nil
+		}
+		return ctx, errUnauthenticated
+	}
 
 	if a.Verifier == nil {
 		return ctx, errUnauthenticated
@@ -146,6 +168,7 @@ func (a *Auth) Authorize(_ context.Context, _ ...string) error { return nil }
 
 // RequireApp verifies the caller is allowed to operate on appID and returns the audit Actor.
 // writeRole optionally names a console role ("editor", "publisher") required for ward users.
+// It refuses read-only keys, whatever the role: RequireSync is for what they may do.
 func (a *Auth) RequireApp(ctx context.Context, appID string, writeRole string) (appflags.Actor, error) {
 	if len(a.Apps) > 0 && !slices.Contains(a.Apps, appID) {
 		return appflags.Actor{}, errForbidden
@@ -163,6 +186,12 @@ func (a *Auth) RequireApp(ctx context.Context, appID string, writeRole string) (
 		}
 		return appflags.Actor{Kind: "service", ID: p.ID}, nil
 	}
+	if p.Kind == "read_key" {
+		if p.AppID != appID {
+			return appflags.Actor{}, errForbidden
+		}
+		return appflags.Actor{}, errReadOnly
+	}
 	// Ward user.
 	console := a.ConsoleApp != "" && p.AppID == a.ConsoleApp
 	if p.AppID != "" && p.AppID != appID && !console && !slices.Contains(p.Roles, "operator") {
@@ -179,8 +208,25 @@ func (a *Auth) RequireApp(ctx context.Context, appID string, writeRole string) (
 	return appflags.Actor{Kind: "user", ID: p.ID}, nil
 }
 
+// RequireSync is RequireApp for the calls with which a backend syncs and
+// evaluates flags and reports. A read-only key may make them too, in its own
+// app and in envs, all of which must be its environment.
+func (a *Auth) RequireSync(ctx context.Context, appID, role string, envs ...string) error {
+	p, _ := ctx.Value(principalKey{}).(Principal)
+	if p.Kind != "read_key" || p.AppID != appID {
+		_, err := a.RequireApp(ctx, appID, role)
+		return err
+	}
+	for _, env := range envs {
+		if env != p.Env {
+			return errOtherEnv
+		}
+	}
+	return nil
+}
+
 // Caller returns who sent the request of ctx and what they may do. A ward
-// user without a console role is refused.
+// user without a console role is refused, and so is a read-only key.
 func (a *Auth) Caller(ctx context.Context) (Caller, error) {
 	p, ok := ctx.Value(principalKey{}).(Principal)
 	if !ok {
@@ -191,6 +237,8 @@ func (a *Auth) Caller(ctx context.Context) (Caller, error) {
 		return Caller{ID: p.ID, Name: p.ID, Role: "publisher", Via: "key", Apps: slices.Clone(a.Apps)}, nil
 	case "app_key":
 		return Caller{ID: p.ID, Name: p.ID, Role: "publisher", Via: "key", Apps: []string{p.AppID}}, nil
+	case "read_key":
+		return Caller{}, errReadOnly
 	}
 	c := Caller{ID: p.ID, Name: p.Name, Via: "ward", Apps: []string{p.AppID}}
 	if p.AppID == a.ConsoleApp || slices.Contains(p.Roles, "operator") {
@@ -223,14 +271,15 @@ func hasConsoleRole(roles []string, needed string) bool {
 	return false
 }
 
-func matchHash(table map[[sha256.Size]byte]string, secret string) (string, bool) {
+func matchHash[V any](table map[[sha256.Size]byte]V, secret string) (V, bool) {
 	sum := sha256.Sum256([]byte(secret))
 	for h, val := range table {
 		if subtle.ConstantTimeCompare(h[:], sum[:]) == 1 {
 			return val, true
 		}
 	}
-	return "", false
+	var none V
+	return none, false
 }
 
 // Middleware returns the standard trans gRPC/HTTP middleware stack for mast.

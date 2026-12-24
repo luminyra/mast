@@ -13,6 +13,17 @@ import (
 // ExposureEventName is the reserved event name for vane flag exposures.
 const ExposureEventName = "$mast.exposure"
 
+// DefaultEnv is the environment of an event that names none.
+const DefaultEnv = "prod"
+
+// Platforms are the services of the platform whose events mast takes. Such an
+// event has the ID <service>:<its ID there> and the source
+// platform:<service>, which no app can report.
+var Platforms = []string{"lark", "till", "ward"}
+
+// PlatformSource starts the source of the platform's events.
+const PlatformSource = "platform:"
+
 // MaxClockFutureSkew clamps client timestamps that are unreasonably far ahead.
 const MaxClockFutureSkew = 5 * time.Minute
 
@@ -62,6 +73,20 @@ func (e Event) Validate() error {
 		}
 	}
 	return nil
+}
+
+// ValidateReported is Validate for an event that an app reports. One with the
+// ID of a platform event would have mast drop that as sent twice.
+func (e Event) ValidateReported() error {
+	for _, service := range Platforms {
+		if strings.HasPrefix(e.EventID, service+":") {
+			return fault.Invalid(fmt.Sprintf("event_id must not start with %q, which is reserved for events of the platform", service+":"), nil)
+		}
+	}
+	if strings.HasPrefix(e.Source, PlatformSource) {
+		return fault.Invalid(fmt.Sprintf("source must not start with %q, which is reserved for events of the platform", PlatformSource), nil)
+	}
+	return e.Validate()
 }
 
 // NormalizeTimestamp applies clock-skew adjustment when clientSentAt is set

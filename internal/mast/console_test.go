@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/luminyra/mast/internal/port/console"
 )
 
 func TestConsoleSettingsHoldNoSecret(t *testing.T) {
@@ -28,6 +30,19 @@ func TestConsoleSettingsHoldNoSecret(t *testing.T) {
 	}
 	if c.consoleSettings("blog").Webhook != nil {
 		t.Error("blog has shop's webhook")
+	}
+}
+
+// The console tells the keys apart by what they may do and their end.
+func TestConsoleSettingsListKeys(t *testing.T) {
+	c := defaults()
+	c.Apps = []App{{ID: "blog", Keys: []string{"mk_blog"}}, {
+		ID: "shop", Keys: []string{"mk_AbCdEfGhIjKlMnOpQrStUvWxYz012345", "mk_change_me"},
+		ReadKeys: map[string][]string{"prod": {"mr_AbCdEfGhIjKlMnOpQrStUvWxYz01wxyz"}, "dev": {"mr_1"}},
+	}}
+	want := []console.Key{{Kind: "publish", End: "2345"}, {Kind: "publish"}, {Kind: "read", Env: "dev"}, {Kind: "read", Env: "prod", End: "wxyz"}}
+	if got := c.consoleSettings("shop").Keys; !slices.Equal(got, want) {
+		t.Errorf("keys = %+v, want %+v", got, want)
 	}
 }
 

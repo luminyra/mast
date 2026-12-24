@@ -173,6 +173,42 @@ func TestPlatformEventsPassTheAppsLimit(t *testing.T) {
 	}
 }
 
+// An app cannot pass its events off as the platform's, nor take the ID of a
+// payment before till's own event comes, which would then count as sent twice.
+func TestAppsCannotForgePlatformEvents(t *testing.T) {
+	store := memory.NewEvents()
+	svc := appevents.New(store, nil, nil, nil, memory.IDs("ev"), nil)
+	paid := domain.Event{EventID: "till:evt_1", Name: "till.payment.succeeded", SubjectID: "u", Source: "platform:till"}
+	event := func(id, source string) domain.Event {
+		return domain.Event{EventID: id, Name: "till.payment.succeeded", SubjectID: "u", Source: source}
+	}
+	res, err := svc.IngestBatch(t.Context(), "app", []domain.Event{
+		event("till:evt_1", "sdk"),
+		event("ward:evt_1", ""),
+		event("lark:evt_1", "edge"),
+		event("e1", "platform:till"),
+		event("e2", "platform:"),
+		// Names are free, and so is all that only looks alike.
+		event("e3", "till"),
+		event("tiller:1", "platform"),
+		event("order:till:1", "my-platform:1"),
+	}, time.Time{})
+	if err != nil || res.Accepted != 3 || res.Rejected != 5 {
+		t.Fatalf("IngestBatch = %+v, %v, want 3 taken and 5 refused", res, err)
+	}
+	for i, want := range []string{`event_id must not start with "till:"`, `"ward:"`, `"lark:"`, `source must not start with "platform:"`, `"platform:"`} {
+		if !strings.Contains(res.Errors[i], want) || !strings.HasPrefix(res.Errors[i], fmt.Sprintf("events[%d]: ", i)) {
+			t.Errorf("error %d = %q, want it to say %s", i, res.Errors[i], want)
+		}
+	}
+	if refused, _, err := svc.ListIngestErrors(t.Context(), "app", "", 10); err != nil || len(refused) != 5 {
+		t.Errorf("ListIngestErrors = %d, %v, want all 5", len(refused), err)
+	}
+	if res, err := svc.IngestPlatform(t.Context(), "app", []domain.Event{paid}, time.Time{}); err != nil || res.Accepted != 1 {
+		t.Errorf("till's own event = %+v, %v, want it taken", res, err)
+	}
+}
+
 // Events that were written to the archive but not deleted go to the same
 // object the next time.
 func TestArchiveAgainAfterFailure(t *testing.T) {

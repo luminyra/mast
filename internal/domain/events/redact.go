@@ -12,9 +12,10 @@ import (
 // RedactedValue replaces a property that is hidden for its name.
 const RedactedValue = veil.Redacted
 
-// ownKeys finds the keys of mast, mk_ and bk_, and shorter ones of the other
-// prefixes than veil does.
-var ownKeys = regexp.MustCompile(`\b(?:sk|mk|bk|pk|whsec)_[A-Za-z0-9_-]{12,}`)
+// ownKeys finds the keys of mast, mk_, mr_ and bk_, and shorter ones of the
+// other prefixes than veil does. mr_ also starts names, such as mr_john_smith,
+// so only what is as long as a key is one.
+var ownKeys = regexp.MustCompile(`\b(?:(?:sk|mk|bk|pk|whsec)_[A-Za-z0-9_-]{12,}|mr_[A-Za-z0-9_-]{32,})`)
 
 // redactor hides what identifies a person or gives access to something. It is
 // immutable.
@@ -30,7 +31,7 @@ func newRedactor() redactor {
 	keys := veil.Regexp(veil.KindAPIKey, ownKeys)
 	find := keys.Find
 	keys.Find = func(text string, add func(start, end int)) {
-		if strings.Contains(text, "k_") || strings.Contains(text, "whsec_") {
+		if strings.Contains(text, "k_") || strings.Contains(text, "mr_") || strings.Contains(text, "whsec_") {
 			find(text, add)
 		}
 	}

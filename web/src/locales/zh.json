@@ -486,7 +486,11 @@
     "nothingInRange": "这段时间内没有发生。",
     "mix": "最近上报",
     "mixNote_one": "最近 {{count}} 条事件，按名称统计。",
-    "mixNote_other": "最近 {{count}} 条事件，按名称统计。"
+    "mixNote_other": "最近 {{count}} 条事件，按名称统计。",
+    "from": {
+      "platform": "平台事件",
+      "app": "应用上报"
+    }
   },
   "schemas": {
     "description": "规定事件属性的格式，不符合的事件会被拒绝。没有规定格式的事件会直接接收。",
@@ -557,7 +561,7 @@
   "settings": {
     "description": "mast 为这个应用所做的设置。除外观外，均来自 mast 的配置文件。",
     "connect": "接入应用",
-    "connectHint": "后端使用 Go SDK 和应用密钥同步开关；网页和移动客户端直接向 mast 读取快照、上报事件。",
+    "connectHint": "后端使用 Go SDK 和只读密钥同步开关；网页和移动客户端直接向 mast 读取快照、上报事件。",
     "app": "应用 ID",
     "go": "Go 后端",
     "snapshot": "客户端快照",
@@ -631,7 +635,9 @@
     "propertyString": "属性 {{name}} 必须是文本",
     "propertyValue": "属性 {{name}} 不能取值 {{value}}",
     "nul": "ID 中有不允许的字符",
-    "badPage": "列表已经更新，请刷新页面。"
+    "badPage": "列表已经更新，请刷新页面。",
+    "platformID": "以 {{name}} 开头的事件 ID 只能由平台服务使用",
+    "platformSource": "以 {{name}} 开头的来源只能由平台服务使用"
   },
   "ways": {
     "title": "开关如何取值",
@@ -763,5 +769,26 @@
     "trend": "主要指标的事件趋势",
     "trendNote": "最近 30 天每天的 {{event}} 数量，包含所有用户，不区分变体。",
     "openEvents": "查看事件"
+  },
+  "keys": {
+    "title": "应用密钥",
+    "description": "后端用它连接 mast。密钥写在 mast 的配置文件里；要吊销，从中删掉并重启 mast。",
+    "none": "这个应用还没有配置密钥。",
+    "everyEnv": "所有环境",
+    "kinds": {
+      "read": "只读",
+      "publish": "可发布"
+    },
+    "new": "新建密钥",
+    "newHint": "密钥在此浏览器中生成，不会发给 mast。写入 mast 的配置并重启后才生效。",
+    "kind": "权限",
+    "readHint": "只能在一个环境中同步开关、求值，以及上报事件和实例信息。应用只需要这种密钥。",
+    "publishHint": "持有此密钥的人可以在所有环境中发布、关停和回滚 {{app}} 的开关。只在工具确实需要时才创建。",
+    "make": "生成密钥",
+    "madeRead": "{{env}} 环境的只读密钥",
+    "madePublish": "可发布的密钥",
+    "madeHint": "把它交给应用，作为 mast 客户端的密钥。",
+    "paste": "然后把这一行加到 mast 配置中 {{app}} 的 [[apps]] 下方。如果已有 {{field}}，把密钥加进它的列表。",
+    "restart": "重启 mast 后密钥生效。要吊销，从配置中删掉它，再重启 mast。"
   }
 }

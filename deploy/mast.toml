@@ -24,8 +24,12 @@ ops = "mo_change_me"
 
 [[apps]]
 id = "demo"
-# Generated with: mast key
+# May publish, kill and roll back flags in every environment: for tools that
+# have to. Generated with: mast key
 keys = ["mk_change_me"]
+# For apps: sync and evaluate flags and report events and instances, in the
+# environment named here alone. Generated with: mast key -read-only
+read_keys.prod = ["mr_change_me"]
 
 [auth]
 # Optional ward OIDC / JWT verification for console and edge clients.

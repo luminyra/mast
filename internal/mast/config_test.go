@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -44,6 +45,14 @@ func TestConfigRefuses(t *testing.T) {
 		"apps[0].id":                func(c *Config) { c.Apps[0].ID = "my shop" },
 		"apps[0].keys[0]":           func(c *Config) { c.Apps[0].Keys = []string{"sk_1"} },
 		"apps[1].keys[0]":           func(c *Config) { c.Apps[1].Keys = []string{"mk_1"} },
+		"apps[0].read_keys.prod[0]": func(c *Config) { c.Apps[0].ReadKeys = map[string][]string{"prod": {"mk_3"}} },
+		"apps[0].read_keys.staging[1]": func(c *Config) {
+			c.Apps[0].ReadKeys = map[string][]string{"prod": {"mr_1"}, "staging": {"mr_2", "mr_1"}}
+		},
+		"apps[1].read_keys.prod[0]": func(c *Config) {
+			c.Apps[0].ReadKeys, c.Apps[1].ReadKeys = map[string][]string{"prod": {"mr_1"}}, map[string][]string{"prod": {"mr_1"}}
+		},
+		"apps[0].read_keys.Prod":    func(c *Config) { c.Apps[0].ReadKeys = map[string][]string{"Prod": {"mr_1"}} },
 		"apps[0].webhook.url":       func(c *Config) { c.Apps[0].Webhook.URL = "" },
 		"apps[0].webhook.secret":    func(c *Config) { c.Apps[0].Webhook.Secret = "hunter2" },
 		"apps[0].webhook.events[0]": func(c *Config) { c.Apps[0].Webhook.Events = []string{"release.*"} },
@@ -106,6 +115,31 @@ func TestReferenceConfigIsValid(t *testing.T) {
 	none := func(string) (string, bool) { return "", false }
 	if _, err := Load([]string{"-config", "../../deploy/mast.toml"}, none, io.Discard); err != nil {
 		t.Error(err)
+	}
+}
+
+// The console writes the line of a read-only key as here, to paste under
+// [[apps]]. A file without one, of an older mast, is read as before.
+func TestLoadReadsReadKeys(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "mast.toml")
+	const file = `[database]
+url = "postgres://localhost/mast"
+[[apps]]
+id = "shop"
+keys = ["mk_1"]
+read_keys.prod = ["mr_1", "mr_2"]
+read_keys.dev = ["mr_3"]
+[[apps]]
+id = "blog"
+keys = ["mk_2"]
+`
+	if err := os.WriteFile(path, []byte(file), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load([]string{"-config", path}, func(string) (string, bool) { return "", false }, io.Discard)
+	want := map[string]map[string][]string{"shop": {"prod": {"mr_1", "mr_2"}, "dev": {"mr_3"}}, "blog": nil}
+	if err != nil || !reflect.DeepEqual(c.ReadKeys(), want) {
+		t.Errorf("ReadKeys = %v, %v", c.ReadKeys(), err)
 	}
 }
 
