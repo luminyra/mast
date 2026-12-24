@@ -102,7 +102,7 @@ func post(t *testing.T, r *replica, path, key, body string) (int, string) {
 // and changes nothing.
 func TestReadOnlyKeyOverHTTP(t *testing.T) {
 	t.Parallel()
-	r, err := start(t, casktest.URL(t, "MAST_TEST_DATABASE_URL"), 11, "[[apps]]\nid = \"shop\"\nkeys = [\"mk_test\"]\nread_keys.prod = [\"mr_test\"]\n")
+	r, err := start(t, casktest.URL(t, "MAST_TEST_DATABASE_URL"), 11, "[[apps]]\nid = \"shop\"\nkeys = [\"mk_test\"]\nread_keys.prod = [\""+readKey1+"\"]\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,14 +112,14 @@ func TestReadOnlyKeyOverHTTP(t *testing.T) {
 		status          int
 		want            string
 	}{
-		{"mr_test", "/envs/prod/releases", release, 403, "MAST_READ_ONLY_KEY"},
+		{readKey1, "/envs/prod/releases", release, 403, "MAST_READ_ONLY_KEY"},
 		{"mk_test", "/envs/prod/releases", release, 200, `"version":"1"`},
-		{"mr_test", "/envs/prod/flags/pay:kill", `{"killed":true}`, 403, "MAST_READ_ONLY_KEY"},
-		{"mr_test", "/envs/prod/releases:rollback", `{"targetVersion":1}`, 403, "MAST_READ_ONLY_KEY"},
-		{"mr_test", "/envs/prod:evaluate", `{"flagKey":"pay","caller":{"subject":"u"}}`, 200, `"valueJson":"true"`},
-		{"mr_test", "/envs/dev:evaluate", `{"flagKey":"pay","caller":{"subject":"u"}}`, 403, "MAST_KEY_ENVIRONMENT"},
-		{"mr_test", "/envs/prod/instances:report", `{"instanceId":"i1","appliedVersion":1}`, 200, `"i1"`},
-		{"mr_test", "/events:ingest", `{"events":[{"name":"viewed","subjectId":"u"}]}`, 200, `"accepted":1`},
+		{readKey1, "/envs/prod/flags/pay:kill", `{"killed":true}`, 403, "MAST_READ_ONLY_KEY"},
+		{readKey1, "/envs/prod/releases:rollback", `{"targetVersion":1}`, 403, "MAST_READ_ONLY_KEY"},
+		{readKey1, "/envs/prod:evaluate", `{"flagKey":"pay","caller":{"subject":"u"}}`, 200, `"valueJson":"true"`},
+		{readKey1, "/envs/dev:evaluate", `{"flagKey":"pay","caller":{"subject":"u"}}`, 403, "MAST_KEY_ENVIRONMENT"},
+		{readKey1, "/envs/prod/instances:report", `{"instanceId":"i1","appliedVersion":1}`, 200, `"i1"`},
+		{readKey1, "/events:ingest", `{"events":[{"name":"viewed","subjectId":"u"}]}`, 200, `"accepted":1`},
 		{"mr_wrong", "/envs/prod:evaluate", `{"flagKey":"pay"}`, 401, "MAST_UNAUTHENTICATED"},
 		{"mk_test", "/envs/prod/flags/pay:kill", `{"killed":true}`, 200, `"version":"2"`},
 	} {

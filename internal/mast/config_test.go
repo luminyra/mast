@@ -15,6 +15,13 @@ import (
 	"github.com/luminyra/veto"
 )
 
+// Read-only keys, as long as they have to be.
+const (
+	readKey1 = "mr_AbCdEfGhIjKlMnOpQrStUvWxYz-_0001"
+	readKey2 = "mr_AbCdEfGhIjKlMnOpQrStUvWxYz-_0002"
+	readKey3 = "mr_AbCdEfGhIjKlMnOpQrStUvWxYz-_0003"
+)
+
 const testSecret = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
 
 // defaults returns the configuration of the default tags alone, which Load
@@ -47,12 +54,12 @@ func TestConfigRefuses(t *testing.T) {
 		"apps[1].keys[0]":           func(c *Config) { c.Apps[1].Keys = []string{"mk_1"} },
 		"apps[0].read_keys.prod[0]": func(c *Config) { c.Apps[0].ReadKeys = map[string][]string{"prod": {"mk_3"}} },
 		"apps[0].read_keys.staging[1]": func(c *Config) {
-			c.Apps[0].ReadKeys = map[string][]string{"prod": {"mr_1"}, "staging": {"mr_2", "mr_1"}}
+			c.Apps[0].ReadKeys = map[string][]string{"prod": {readKey1}, "staging": {readKey2, readKey1}}
 		},
 		"apps[1].read_keys.prod[0]": func(c *Config) {
-			c.Apps[0].ReadKeys, c.Apps[1].ReadKeys = map[string][]string{"prod": {"mr_1"}}, map[string][]string{"prod": {"mr_1"}}
+			c.Apps[0].ReadKeys, c.Apps[1].ReadKeys = map[string][]string{"prod": {readKey1}}, map[string][]string{"prod": {readKey1}}
 		},
-		"apps[0].read_keys.Prod":    func(c *Config) { c.Apps[0].ReadKeys = map[string][]string{"Prod": {"mr_1"}} },
+		"apps[0].read_keys":         func(c *Config) { c.Apps[0].ReadKeys = map[string][]string{"Prod": {readKey1}} },
 		"apps[0].webhook.url":       func(c *Config) { c.Apps[0].Webhook.URL = "" },
 		"apps[0].webhook.secret":    func(c *Config) { c.Apps[0].Webhook.Secret = "hunter2" },
 		"apps[0].webhook.events[0]": func(c *Config) { c.Apps[0].Webhook.Events = []string{"release.*"} },
@@ -111,6 +118,45 @@ func TestConfigRefuses(t *testing.T) {
 	}
 }
 
+// A read-only key is as long as mast key makes them and holds nothing that a
+// request could not send. Those of mk_ keys stay free.
+func TestReadOnlyKeysAreStrong(t *testing.T) {
+	for _, key := range []string{"", "mr_", "mr_short", readKey1[:34], readKey1 + " ", " " + readKey1, readKey1 + "\n", readKey1[:20] + "\t" + readKey1[20:], readKey1 + "\u200b"} {
+		c := validConfig()
+		c.Apps[0].ReadKeys = map[string][]string{"prod": {key}}
+		if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "apps[0].read_keys.prod[0]") || len(key) > 3 && strings.Contains(err.Error(), key) {
+			t.Errorf("key %q = %v, want it refused and not repeated", key, err)
+		}
+	}
+	c := validConfig()
+	c.Apps[0].Keys = []string{"mk_", "mk_short", "mk_with space "}
+	c.Apps[0].ReadKeys = map[string][]string{"prod": {readKey1}}
+	if err := c.Validate(); err != nil {
+		t.Errorf("a good mr_ key and short mk_ keys = %v", err)
+	}
+}
+
+// Who swaps the two sides of the line has a key for an environment. What
+// mast says of it goes to the log.
+func TestMisplacedKeyIsNotPrinted(t *testing.T) {
+	for _, line := range []string{
+		`read_keys.` + readKey1 + ` = ["prod"]`,
+		`read_keys.` + readKey1 + ` = ["` + readKey2 + `", "mk_1"]`,
+		`read_keys.` + readKey1 + ` = "prod"`,
+		`read_keys = ["` + readKey1 + `"]`,
+		`read_keys.prod = "` + readKey1 + `"`,
+	} {
+		path := filepath.Join(t.TempDir(), "mast.toml")
+		if err := os.WriteFile(path, []byte("[database]\nurl = \"postgres://localhost/mast\"\n[[apps]]\nid = \"shop\"\nkeys = [\"mk_1\"]\n"+line+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := Load([]string{"-config", path}, func(string) (string, bool) { return "", false }, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), "read_keys") || strings.Contains(err.Error(), "AbCdEfGh") {
+			t.Errorf("%s = %v, want it refused without the key", line, err)
+		}
+	}
+}
+
 func TestReferenceConfigIsValid(t *testing.T) {
 	none := func(string) (string, bool) { return "", false }
 	if _, err := Load([]string{"-config", "../../deploy/mast.toml"}, none, io.Discard); err != nil {
@@ -127,8 +173,8 @@ url = "postgres://localhost/mast"
 [[apps]]
 id = "shop"
 keys = ["mk_1"]
-read_keys.prod = ["mr_1", "mr_2"]
-read_keys.dev = ["mr_3"]
+read_keys.prod = ["` + readKey1 + `", "` + readKey2 + `"]
+read_keys.dev = ["` + readKey3 + `"]
 [[apps]]
 id = "blog"
 keys = ["mk_2"]
@@ -137,7 +183,7 @@ keys = ["mk_2"]
 		t.Fatal(err)
 	}
 	c, err := Load([]string{"-config", path}, func(string) (string, bool) { return "", false }, io.Discard)
-	want := map[string]map[string][]string{"shop": {"prod": {"mr_1", "mr_2"}, "dev": {"mr_3"}}, "blog": nil}
+	want := map[string]map[string][]string{"shop": {"prod": {readKey1, readKey2}, "dev": {readKey3}}, "blog": nil}
 	if err != nil || !reflect.DeepEqual(c.ReadKeys(), want) {
 		t.Errorf("ReadKeys = %v, %v", c.ReadKeys(), err)
 	}

@@ -13,7 +13,7 @@ import { useTranslation } from "react-i18next";
 import { ChoiceField, SelectField } from "@/components/fields";
 import { Note } from "@/components/note";
 import type { AppKey } from "@/lib/api";
-import { type KeyKind, keyLine, keyName, newKey } from "@/lib/keys";
+import { type KeyKind, keyEnvs, keyLine, keyName, newKey } from "@/lib/keys";
 import { useScope } from "@/lib/scope";
 
 // Keys lists the app's keys and what each may do. They are in mast's
@@ -52,7 +52,8 @@ function NewKey({ envs }: { envs: string[] }) {
   const { app, env } = useScope();
   const [open, setOpen] = useState(false);
   const [made, setMade] = useState<(Values & { key: string }) | null>(null);
-  const blank: Values = { kind: "read", env };
+  const choices = keyEnvs(env, envs);
+  const blank: Values = { kind: "read", env: choices[0] ?? "" };
   const form = useForm<Values>({ defaultValues: blank });
   const kind = useWatch({ control: form.control, name: "kind" });
   const line = made ? keyLine(made.kind, made.env, made.key) : "";
@@ -85,7 +86,7 @@ function NewKey({ envs }: { envs: string[] }) {
           items={(["read", "publish"] as const).map((value) => ({ value, label: t(`keys.kinds.${value}`) }))}
         />
         {kind === "read" ? (
-          <SelectField control={form.control} name="env" label={t("nav.environment")} items={[...new Set([env, ...envs])].map((value) => ({ value, label: value }))} />
+          <SelectField control={form.control} name="env" label={t("nav.environment")} items={choices.map((value) => ({ value, label: value }))} />
         ) : (
           <Note tone="warning">{t("keys.publishHint", { app })}</Note>
         )}

@@ -29,7 +29,7 @@ id = "demo"
 keys = ["mk_change_me"]
 # For apps: sync and evaluate flags and report events and instances, in the
 # environment named here alone. Generated with: mast key -read-only
-read_keys.prod = ["mr_change_me"]
+read_keys.prod = ["mr_change_me_to_what_mast_key_read_only_prints"]
 
 [auth]
 # Optional ward OIDC / JWT verification for console and edge clients.

@@ -5,6 +5,7 @@ import (
 	"math"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/luminyra/mast/internal/domain/fault"
 	"github.com/luminyra/veto"
@@ -76,17 +77,30 @@ func (e Event) Validate() error {
 }
 
 // ValidateReported is Validate for an event that an app reports. One with the
-// ID of a platform event would have mast drop that as sent twice.
+// ID of a platform event would have mast drop that as sent twice, and one that
+// only looks like it would mislead whoever reads the events.
 func (e Event) ValidateReported() error {
+	id, source := visible(e.EventID), visible(e.Source)
 	for _, service := range Platforms {
-		if strings.HasPrefix(e.EventID, service+":") {
+		if strings.HasPrefix(id, service+":") {
 			return fault.Invalid(fmt.Sprintf("event_id must not start with %q, which is reserved for events of the platform", service+":"), nil)
 		}
 	}
-	if strings.HasPrefix(e.Source, PlatformSource) {
+	if strings.HasPrefix(source, PlatformSource) {
 		return fault.Invalid(fmt.Sprintf("source must not start with %q, which is reserved for events of the platform", PlatformSource), nil)
 	}
 	return e.Validate()
+}
+
+// visible is s in lowercase without what cannot be seen: the space around it,
+// and control and zero-width characters anywhere.
+func visible(s string) string {
+	return strings.ToLower(strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.In(r, unicode.Cc, unicode.Cf, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector) {
+			return -1
+		}
+		return r
+	}, s)))
 }
 
 // NormalizeTimestamp applies clock-skew adjustment when clientSentAt is set

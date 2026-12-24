@@ -23,6 +23,10 @@ import (
 
 var appPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 
+// readKeyPattern takes what mast key -read-only makes. Keys this long are also
+// found and hidden in the events of apps.
+var readKeyPattern = regexp.MustCompile(`^mr_[A-Za-z0-9_-]{32,}$`)
+
 func at(list string, i int) string { return list + "[" + strconv.Itoa(i) + "]" }
 
 func address(p *veto.Collector, field, addr string) {
@@ -106,7 +110,9 @@ func (c Config) validateKeys(p *veto.Collector) {
 		}
 		unique(field+".keys", a.Keys)
 		for _, env := range slices.Sorted(maps.Keys(a.ReadKeys)) {
-			unique(field+".read_keys."+env, a.ReadKeys[env])
+			if flagdomain.ValidateEnv(env) == nil { // the app is refused otherwise
+				unique(field+".read_keys."+env, a.ReadKeys[env])
+			}
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(c.Operators)) {
@@ -132,11 +138,13 @@ func (a App) validate() error {
 	}
 	for _, env := range slices.Sorted(maps.Keys(a.ReadKeys)) {
 		if flagdomain.ValidateEnv(env) != nil {
-			p.Addf("read_keys."+env, "must be an environment: lowercase letters, digits, - and _")
+			// The name is not told: it may be a key in the wrong place.
+			p.Addf("read_keys", "must be by environment, read_keys.<env>, each of 1 to 64 lowercase letters, digits, - and _")
+			continue
 		}
 		for i, k := range a.ReadKeys[env] {
-			if !strings.HasPrefix(k, "mr_") {
-				p.Addf(at("read_keys."+env, i), "must be a read-only key, mr_; mast key -read-only makes one")
+			if !readKeyPattern.MatchString(k) {
+				p.Addf(at("read_keys."+env, i), "must be a read-only key, mr_ and at least 32 letters, digits, - and _; mast key -read-only makes one")
 			}
 		}
 	}

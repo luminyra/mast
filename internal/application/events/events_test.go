@@ -188,21 +188,29 @@ func TestAppsCannotForgePlatformEvents(t *testing.T) {
 		event("lark:evt_1", "edge"),
 		event("e1", "platform:till"),
 		event("e2", "platform:"),
+		event(" Till:evt_1", "sdk"),
+		event("\u200bt\u2060ill:evt_1", "sdk"),
+		event("WARD:evt_1", "sdk"),
+		event("e4", "\t\ufeffPlatform:till"),
+		event("e5", "plat\u00adform\ufe0f:till"),
 		// Names are free, and so is all that only looks alike.
 		event("e3", "till"),
 		event("tiller:1", "platform"),
 		event("order:till:1", "my-platform:1"),
+		event("Till-1", "Platform team"),
+		event("until:1", " web "),
+		event("家庭👩‍💻:1", "平台"),
 	}, time.Time{})
-	if err != nil || res.Accepted != 3 || res.Rejected != 5 {
-		t.Fatalf("IngestBatch = %+v, %v, want 3 taken and 5 refused", res, err)
+	if err != nil || res.Accepted != 6 || res.Rejected != 10 {
+		t.Fatalf("IngestBatch = %+v, %v, want 6 taken and 10 refused", res, err)
 	}
-	for i, want := range []string{`event_id must not start with "till:"`, `"ward:"`, `"lark:"`, `source must not start with "platform:"`, `"platform:"`} {
+	for i, want := range []string{`event_id must not start with "till:"`, `"ward:"`, `"lark:"`, `source must not start with "platform:"`, `"platform:"`, `"till:"`, `"till:"`, `"ward:"`, `"platform:"`, `"platform:"`} {
 		if !strings.Contains(res.Errors[i], want) || !strings.HasPrefix(res.Errors[i], fmt.Sprintf("events[%d]: ", i)) {
 			t.Errorf("error %d = %q, want it to say %s", i, res.Errors[i], want)
 		}
 	}
-	if refused, _, err := svc.ListIngestErrors(t.Context(), "app", "", 10); err != nil || len(refused) != 5 {
-		t.Errorf("ListIngestErrors = %d, %v, want all 5", len(refused), err)
+	if refused, _, err := svc.ListIngestErrors(t.Context(), "app", "", 10); err != nil || len(refused) != 10 {
+		t.Errorf("ListIngestErrors = %d, %v, want all 10", len(refused), err)
 	}
 	if res, err := svc.IngestPlatform(t.Context(), "app", []domain.Event{paid}, time.Time{}); err != nil || res.Accepted != 1 {
 		t.Errorf("till's own event = %+v, %v, want it taken", res, err)

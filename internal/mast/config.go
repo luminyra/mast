@@ -4,9 +4,11 @@
 package mast
 
 import (
+	"errors"
 	"io"
 	"net/netip"
 	"os"
+	"regexp"
 	"slices"
 	"syscall"
 	"time"
@@ -235,13 +237,26 @@ func Program(lookup func(string) (string, bool), out io.Writer) conf.Program {
 	if lookup == nil {
 		lookup = os.LookupEnv
 	}
-	return conf.Program{Name: "mast", Decode: toml.Unmarshal, Keys: "toml", Env: true, Output: out, Lookup: func(key string) (string, bool) {
+	return conf.Program{Name: "mast", Decode: decode, Keys: "toml", Env: true, Output: out, Lookup: func(key string) (string, bool) {
 		value, ok := lookup(key)
 		if !ok && key == "MAST_CONFIG" {
 			return defaultConfig, true
 		}
 		return value, ok
 	}}
+}
+
+// misplacedKey finds the keys of mast in an error.
+var misplacedKey = regexp.MustCompile(`\b(m[kor]_)[A-Za-z0-9_-]{12,}`)
+
+// decode is toml.Unmarshal, whose errors name the setting they are about: with
+// a key where a name belongs, that is the key.
+func decode(data []byte, v any) error {
+	err := toml.Unmarshal(data, v)
+	if err != nil && misplacedKey.MatchString(err.Error()) {
+		return errors.New(misplacedKey.ReplaceAllString(err.Error(), "$1…"))
+	}
+	return err
 }
 
 // Load reads and validates Config once, for mast check.

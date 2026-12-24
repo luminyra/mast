@@ -7,14 +7,17 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
+	"errors"
 	"log/slog"
 	"slices"
 	"strings"
 
+	mastv1 "github.com/luminyra/mast/api/gen/go/mast/v1"
 	appflags "github.com/luminyra/mast/internal/application/flags"
 	"github.com/luminyra/trans"
 	"github.com/luminyra/trans/rpc/mw"
 	ward "github.com/luminyra/ward/sdk"
+	"google.golang.org/grpc"
 )
 
 // ErrorDomain qualifies mast's API error reasons.
@@ -36,6 +39,17 @@ var ToPublic = ErrorDomain.MapCodes(map[string]trans.Code{
 	"MAST_RATE_LIMITED":     trans.ResourceExhausted,
 	"MAST_UNAVAILABLE":      trans.Unavailable,
 })
+
+// readKeyMethods are the RPCs open to a read-only key. Each checks the app and
+// the environment with RequireSync.
+var readKeyMethods = []string{
+	mastv1.FlagService_PollRelease_FullMethodName,
+	mastv1.FlagService_Snapshot_FullMethodName,
+	mastv1.FlagService_Evaluate_FullMethodName,
+	mastv1.FlagService_ReportInstance_FullMethodName,
+	mastv1.EventService_IngestEvents_FullMethodName,
+	mastv1.EventService_AliasIdentity_FullMethodName,
+}
 
 type principalKey struct{}
 
@@ -163,8 +177,16 @@ func (a *Auth) Authenticate(ctx context.Context, authorization string) (context.
 	return ctx, errUnauthenticated
 }
 
-// Authorize fits trans mw.Authorize; fine-grained app & role checks happen per RPC.
-func (a *Auth) Authorize(_ context.Context, _ ...string) error { return nil }
+// Authorize fits trans mw.Authorize. It refuses a read-only key every RPC but
+// readKeyMethods, new ones included; app and role checks happen per RPC.
+func (a *Auth) Authorize(ctx context.Context, _ ...string) error {
+	if p, _ := ctx.Value(principalKey{}).(Principal); p.Kind == "read_key" {
+		if method, _ := grpc.Method(ctx); !slices.Contains(readKeyMethods, method) {
+			return errReadOnly
+		}
+	}
+	return nil
+}
 
 // RequireApp verifies the caller is allowed to operate on appID and returns the audit Actor.
 // writeRole optionally names a console role ("editor", "publisher") required for ward users.
@@ -287,6 +309,13 @@ func Middleware(auth *Auth, logger *slog.Logger) []mw.Server {
 	return []mw.Server{
 		mw.Authenticate(auth.Authenticate),
 		mw.Log(logger, mw.LogConfig{}),
+		// mw.Authorize hides the error of its check behind a general one.
+		mw.MapErrors(func(err error) error {
+			if errors.Is(err, errReadOnly) {
+				return errReadOnly
+			}
+			return err
+		}),
 		mw.Authorize(auth.Authorize),
 		mw.MapErrors(ToPublic),
 	}
