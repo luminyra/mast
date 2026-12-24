@@ -486,7 +486,11 @@
     "nothingInRange": "It did not happen in this range.",
     "mix": "Lately",
     "mixNote_one": "The last {{count}} event, by name.",
-    "mixNote_other": "The last {{count}} events, by name."
+    "mixNote_other": "The last {{count}} events, by name.",
+    "from": {
+      "platform": "Platform",
+      "app": "Reported by the app"
+    }
   },
   "schemas": {
     "description": "What the properties of an event must look like. Events that do not fit are rejected; events without a schema are taken as they come.",
@@ -557,7 +561,7 @@
   "settings": {
     "description": "How mast is set up for this app. Apart from the appearance, this comes from mast's configuration file.",
     "connect": "Connect an app",
-    "connectHint": "Backends sync flags with the Go SDK and an app key. Web and mobile clients read a snapshot and send events straight to mast.",
+    "connectHint": "Backends sync flags with the Go SDK and a read-only key. Web and mobile clients read a snapshot and send events straight to mast.",
     "app": "App ID",
     "go": "Go backend",
     "snapshot": "Client snapshot",
@@ -631,7 +635,9 @@
     "propertyString": "The property {{name}} must be text",
     "propertyValue": "The property {{name}} may not be {{value}}",
     "nul": "An ID holds a character that is not allowed",
-    "badPage": "The list has moved on. Reload the page."
+    "badPage": "The list has moved on. Reload the page.",
+    "platformID": "IDs that start with {{name}} belong to the platform's own events",
+    "platformSource": "Sources that start with {{name}} belong to the platform's own events"
   },
   "ways": {
     "title": "How flags answer",
@@ -763,5 +769,26 @@
     "trend": "The primary metric's event",
     "trendNote": "{{event}} per day over 30 days, from everyone, not by variant.",
     "openEvents": "Open events"
+  },
+  "keys": {
+    "title": "App keys",
+    "description": "What backends sign in with. Keys are in mast's configuration file; to revoke one, take it out there and restart mast.",
+    "none": "No key is configured for this app.",
+    "everyEnv": "Every environment",
+    "kinds": {
+      "read": "Read-only",
+      "publish": "Can publish"
+    },
+    "new": "New key",
+    "newHint": "The key is made in this browser and not sent to mast. It works once it is in mast's configuration and mast has restarted.",
+    "kind": "What it may do",
+    "readHint": "Syncs and evaluates flags, and reports events and instances, in one environment. This is all an app needs.",
+    "publishHint": "Whoever has this key can publish, kill and roll back the flags of {{app}} in every environment. Make one only for a tool that has to.",
+    "make": "Make key",
+    "madeRead": "Read-only key for {{env}}",
+    "madePublish": "Key that can publish",
+    "madeHint": "Give it to the app as the key of its mast client.",
+    "paste": "Then add this line to mast's configuration, right under the [[apps]] entry of {{app}}. If it has a {{field}} line already, add the key to that list.",
+    "restart": "The key works once mast has restarted. To revoke it, take it out of the file and restart mast again."
   }
 }

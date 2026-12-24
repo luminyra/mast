@@ -3,7 +3,7 @@
 //
 //	mast -config deploy/mast.toml        serve
 //	mast check -config deploy/mast.toml  validate configuration and exit
-//	mast key [-operator]                 generate an mk_ app key or mo_ operator key
+//	mast key [-read-only|-operator]      generate an mk_ app key, or an mr_ read-only or mo_ operator key
 //	mast version                         print the version
 //
 // MAST_CONFIG names the configuration file too, deploy/mast.toml is the
@@ -14,6 +14,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -57,19 +58,26 @@ func genKey(args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("key", flag.ContinueOnError)
 	fs.SetOutput(stdout)
 	operator := fs.Bool("operator", false, "generate an operator key (mo_) instead of an app key (mk_)")
+	readOnly := fs.Bool("read-only", false, "generate a read-only key (mr_), which syncs, evaluates and reports but publishes nothing")
 	if err := fs.Parse(args); err != nil {
 		return srv.UsageError(err)
 	}
 	if fs.NArg() > 0 {
 		return srv.UsageError(fmt.Errorf("unexpected argument %q", fs.Arg(0)))
 	}
+	if *operator && *readOnly {
+		return srv.UsageError(errors.New("-operator and -read-only exclude each other"))
+	}
 	var raw [24]byte
 	if _, err := rand.Read(raw[:]); err != nil {
 		return err
 	}
 	prefix := "mk_"
-	if *operator {
+	switch {
+	case *operator:
 		prefix = "mo_"
+	case *readOnly:
+		prefix = "mr_"
 	}
 	_, err := fmt.Fprintln(stdout, prefix+base64.RawURLEncoding.EncodeToString(raw[:]))
 	return err

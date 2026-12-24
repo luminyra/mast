@@ -24,7 +24,7 @@ mast hides credentials and personal data in the `properties` of an event with [v
 | --- | --- |
 | A property whose name says it is secret, whatever its type: it ends in `otp`, `signature`, `credentials` and the like, has the word `token`, `ssn`, `pin`, `iban`, `jwt` or `passport` anywhere (`access_token_raw`, `ssn_hash`, `cardPin`, `passport_no`), or contains `password`, `passwd`, `pwd`, `passphrase`, `passcode`, `secret`, `api_key`, `authorization`, `cookie`, `private_key`, `otp_code`, `credit_card`, `card_number`, `cvv`, `cvc`, `security_code` or `social_security` | `[REDACTED]` |
 | Text that is not a number, in a property whose name has `tokens`, or `token` in a count (`max_tokens`, `token_count`, `cost_per_token`), since `access_tokens` may hold the tokens themselves. Numbers in it are kept, and `token_type` is not treated as secret | `[REDACTED]` |
-| Keys with the prefixes of common providers (`sk-`, `ghp_`, `AKIA` and more) and mast's `mk_` and `bk_`, JSON Web Tokens, `Bearer` and `Basic` credentials, PEM private keys, passwords in URLs, and `password=…` or `access_token=…` in text | `[REDACTED:api_key]` and so on, the text around it kept |
+| Keys with the prefixes of common providers (`sk-`, `ghp_`, `AKIA` and more) and mast's `mk_`, `mr_` and `bk_`, JSON Web Tokens, `Bearer` and `Basic` credentials, PEM private keys, passwords in URLs, and `password=…` or `access_token=…` in text | `[REDACTED:api_key]` and so on, the text around it kept |
 | Email addresses | `a***@example.com` |
 | Phone numbers: international ones with `+`, and those of mainland China | `+86*******8000` |
 | Bank card numbers | `**** **** **** 1111` |
@@ -57,7 +57,7 @@ Events that are already stored or archived stay as they are.
 ## Quick start
 
 ```sh
-./deploy/dev.sh                    # generates deploy/mast.local.toml with fresh mo_ and mk_ keys
+./deploy/dev.sh                    # generates deploy/mast.local.toml with fresh mo_, mk_ and mr_ keys
 go run ./cmd/mast check -config deploy/mast.toml
 make dev                           # starts PostgreSQL, NATS and mast (:8080 HTTP/edge, :9090 gRPC, :9100 internal)
 ```
@@ -67,6 +67,34 @@ mast reads the file that `-config` or `MAST_CONFIG` names, `deploy/mast.toml` wh
 Each replica needs a `node_id` of its own, 0 to 1023 (`MAST_NODE_ID`), since the IDs it makes depend on it. A second replica with the same one does not start and says who has it; after a crash the `node_id` is free again within 30 seconds, for which mast waits as it starts. Where an orchestrator starts a new replica before it stops the old one, have it stop the old one first or give them different IDs.
 
 mast takes whatever arrives on a platform stream for an event of that service, for any app and without a limit. Use NATS accounts or permissions so that only ward, till and lark can publish on `ward.events.>`, `till.events.>` and `lark.events.>`, or on the subjects that their `subject_prefix` names.
+
+## Keys
+
+Keys are in the configuration file and change with a restart. To revoke one, take it out of the file and restart mast.
+
+| Key | Under `[[apps]]` | What its holder can do |
+| --- | --- | --- |
+| Read-only, `mr_` | `read_keys.<env>` | Sync and evaluate published flags, report events and instances, and link an anonymous ID to a user, in that app and environment. Everything else fails with `MAST_READ_ONLY_KEY`, and another environment with `MAST_KEY_ENVIRONMENT`. |
+| App, `mk_` | `keys` | The same, and all that a publisher does: publish, kill, roll back, and change drafts, schemas and experiments, in every environment of the app. |
+| Operator, `mo_` | `[operators]`, not `[[apps]]` | Everything, in every app. |
+
+```toml
+[[apps]]
+id = "shop"
+keys = ["mk_…"]             # optional
+read_keys.prod = ["mr_…"]   # several while you replace one
+read_keys.staging = ["mr_…"]
+```
+
+Give apps a read-only key: the Go SDK needs no more. `mast key -read-only` makes one, and so does New key on the console's settings page, in the browser and without sending it to mast. That page also lists the keys of an app, by what they may do and their last four characters.
+
+A link between an anonymous ID and a user holds in every environment of the app, so a read-only key of one environment sets it for all.
+
+## Platform events and those of apps
+
+An event of ward, till or lark has the ID `<service>:<its ID there>` and the source `platform:<service>`. Apps cannot report either: over gRPC, HTTP and the edge endpoints alike, an event whose `event_id` starts with `ward:`, `till:` or `lark:`, or whose `source` starts with `platform:`, is rejected with the reason, and the rest of its batch is taken. So no app can stand in the way of a payment by taking its ID first.
+
+Names are free: an app without till's stream may report `till.payment.succeeded` itself. Metric series and experiments count events by name, whoever sent them, so do not report under such a name what the platform reports too. The console marks platform events, and those that an app reported under a platform's name.
 
 ## What happens when you roll back?
 

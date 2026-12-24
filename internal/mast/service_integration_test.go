@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -74,6 +75,58 @@ addr = "127.0.0.1:0"
 		}
 	})
 	return r, nil
+}
+
+// post sends body to path of r's HTTP API with key.
+func post(t *testing.T, r *replica, path, key, body string) (int, string) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+r.addrs["http"].String()+path, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+key)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp.StatusCode, string(b)
+}
+
+// A read-only key from the configuration serves an app in its environment
+// and changes nothing.
+func TestReadOnlyKeyOverHTTP(t *testing.T) {
+	t.Parallel()
+	r, err := start(t, casktest.URL(t, "MAST_TEST_DATABASE_URL"), 11, "[[apps]]\nid = \"shop\"\nkeys = [\"mk_test\"]\nread_keys.prod = [\"mr_test\"]\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const release = `{"documentJson":"{\"flags\":{\"pay\":{\"default\":\"on\"}}}"}`
+	for _, tt := range []struct {
+		key, path, body string
+		status          int
+		want            string
+	}{
+		{"mr_test", "/envs/prod/releases", release, 403, "MAST_READ_ONLY_KEY"},
+		{"mk_test", "/envs/prod/releases", release, 200, `"version":"1"`},
+		{"mr_test", "/envs/prod/flags/pay:kill", `{"killed":true}`, 403, "MAST_READ_ONLY_KEY"},
+		{"mr_test", "/envs/prod/releases:rollback", `{"targetVersion":1}`, 403, "MAST_READ_ONLY_KEY"},
+		{"mr_test", "/envs/prod:evaluate", `{"flagKey":"pay","caller":{"subject":"u"}}`, 200, `"valueJson":"true"`},
+		{"mr_test", "/envs/dev:evaluate", `{"flagKey":"pay","caller":{"subject":"u"}}`, 403, "MAST_KEY_ENVIRONMENT"},
+		{"mr_test", "/envs/prod/instances:report", `{"instanceId":"i1","appliedVersion":1}`, 200, `"i1"`},
+		{"mr_test", "/events:ingest", `{"events":[{"name":"viewed","subjectId":"u"}]}`, 200, `"accepted":1`},
+		{"mr_wrong", "/envs/prod:evaluate", `{"flagKey":"pay"}`, 401, "MAST_UNAUTHENTICATED"},
+		{"mk_test", "/envs/prod/flags/pay:kill", `{"killed":true}`, 200, `"version":"2"`},
+	} {
+		if status, answer := post(t, r, "/v1/apps/shop"+tt.path, tt.key, tt.body); status != tt.status || !strings.Contains(answer, tt.want) {
+			t.Errorf("POST %s with %s = %d %s, want %d and %s", tt.path, tt.key, status, answer, tt.status, tt.want)
+		}
+	}
 }
 
 // Two replicas with the same node_id would make the same IDs, so the second

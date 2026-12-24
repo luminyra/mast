@@ -13,8 +13,10 @@ import (
 type ClientConfig struct {
 	// Address is mast's gRPC address: host:port, or disc:///mast with a discoverer.
 	Address string `toml:"address" json:"address" env:"ADDRESS" required:"true" usage:"mast's gRPC address, host:port or disc:///mast"`
-	// Key is the app's mk_ key, sent with every call.
-	Key string `toml:"key" json:"key" env:"KEY" secret:"true" required:"true" usage:"the app's mk_ key"`
+	// Key is the app's key, sent with every call: a read-only one, mr_, of
+	// the environment that Syncer and Reporter are set to, or one that may
+	// also publish, mk_.
+	Key string `toml:"key" json:"key" env:"KEY" secret:"true" required:"true" usage:"the app's mr_ or mk_ key"`
 	// Insecure connects without TLS, inside a private network only: the key
 	// and the events are sent in the clear.
 	Insecure bool `toml:"insecure" json:"insecure" env:"INSECURE" usage:"connect without TLS, inside a private network only"`

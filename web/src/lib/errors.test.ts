@@ -13,6 +13,8 @@ test("mast's sentences are known, with the names in them", () => {
     ['cannot pause experiment in state "draft"', "experimentState", {}],
     ['properties.plan value "gold" not in allowed enum', "propertyValue", { name: "plan", value: "gold" }],
     ['properties.x is not allowed by strict schema "order.paid"', "propertyExtra", { name: "x" }],
+    ['event_id must not start with "till:", which is reserved for events of the platform', "platformID", { name: "till:" }],
+    ['source must not start with "platform:", which is reserved for events of the platform', "platformSource", { name: "platform:" }],
     ["vane: invalid document: flags.search.semantic.rules[0]: unknown operator", "badDocument", { at: "flags.search.semantic.rules[0]" }],
     ["invalid vane document: unexpected end of JSON input", "badDocument", { at: "" }],
   ];

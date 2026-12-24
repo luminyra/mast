@@ -25,6 +25,8 @@ const sentences: [RegExp, string, ...string[]][] = [
   [/^invalid vane document: (.+)$/s, "badDocument", "at"],
   [/^vane: invalid document: (.+)$/s, "badDocument", "at"],
   [/^either subject_id or anonymous_id is required$/, "noSubject"],
+  [/^event_id must not start with "(.+)", which is reserved /, "platformID", "name"],
+  [/^source must not start with "(.+)", which is reserved /, "platformSource", "name"],
   [/^app_id is required$/, "noApp"],
   [/^env must be /, "badEnv"],
   [/^value must be a finite number$/, "badNumber"],

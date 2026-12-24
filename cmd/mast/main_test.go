@@ -103,6 +103,8 @@ func TestCommandLines(t *testing.T) {
 		{"MAST_DATABASE_URL=postgres://127.0.0.1:1/mast MAST_INTERNAL_DISABLED=true", "", 1, "127.0.0.1:1"},
 		{"", "key", 0, "mk_"},
 		{"", "key -operator", 0, "mo_"},
+		{"", "key -read-only", 0, "mr_"},
+		{"", "key -read-only -operator", 2, "exclude"},
 		{"", "key -nope", 2, "-nope"},
 		{"", "version", 0, "\n"},
 	} {

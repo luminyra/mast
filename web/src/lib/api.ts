@@ -154,8 +154,19 @@ export interface LoginInfo {
   ward: { issuer: string; clientId: string } | null;
 }
 
+// AppKey is what mast tells of a key in its configuration.
+export interface AppKey {
+  kind: "read" | "publish";
+  // env is the only one of a read-only key.
+  env?: string;
+  // end is the key's last 4 characters, unless it is short.
+  end?: string;
+}
+
 export interface Settings {
   envs: string[];
+  // A mast before read-only keys does not list them.
+  keys?: AppKey[];
   stream: { enabled: boolean; name: string; subjectPrefix: string };
   webhook?: { host: string; events: string[] | null; usable: boolean };
   platforms: { name: string; stream: string; subjectPrefix: string; env: string }[] | null;

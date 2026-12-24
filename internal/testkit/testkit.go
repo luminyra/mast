@@ -17,6 +17,7 @@ import (
 	"github.com/luminyra/mast/internal/port/edge"
 	"github.com/luminyra/mast/internal/port/rpc"
 	"github.com/luminyra/mast/internal/testkit/memory"
+	transrpc "github.com/luminyra/trans/rpc"
 	"github.com/luminyra/wake"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -29,6 +30,7 @@ type Harness struct {
 	EdgeURL  string
 	OpKey    string
 	AppKey   string
+	ReadKey  string // of staging
 	Flags    *appflags.Service
 	Events   *appevents.Service
 	Exps     *appexp.Service
@@ -43,6 +45,8 @@ func Start() (*Harness, error) {
 		appID  = "demo"
 		opKey  = "mo_test_operator_key"
 		appKey = "mk_test_demo_key"
+		// Of staging, as prod is what a request without one means.
+		readKey = "mr_test_demo_key"
 	)
 	wakeRec, err := wake.New(wake.NewMemory(), wake.Options{Chain: true})
 	if err != nil {
@@ -58,7 +62,7 @@ func Start() (*Harness, error) {
 	eSvc := appevents.New(eStore, nil, nil, nil, memory.IDs("ev"), aud)
 	xSvc := appexp.New(xStore, eStore, aud, nil, memory.IDs("exp"))
 
-	auth := rpc.NewAuth([]string{appID}, map[string][]string{appID: {appKey}}, map[string]string{"ops": opKey}, nil)
+	auth := rpc.NewAuth([]string{appID}, map[string][]string{appID: {appKey}}, map[string]map[string][]string{appID: {"staging": {readKey}}}, map[string]string{"ops": opKey}, nil)
 	_ = slog.Default()
 
 	var lc net.ListenConfig
@@ -74,9 +78,13 @@ func Start() (*Harness, error) {
 		}
 		ctx, err := auth.Authenticate(ctx, authHeader)
 		if err != nil {
-			return nil, err
+			return nil, transrpc.Public(err)
 		}
-		return handler(ctx, req)
+		resp, err := handler(ctx, req)
+		if err != nil {
+			return nil, transrpc.Public(rpc.ToPublic(err))
+		}
+		return resp, nil
 	}))
 	mastv1.RegisterFlagServiceServer(gs, &rpc.Flags{Service: fSvc, Auth: auth})
 	mastv1.RegisterEventServiceServer(gs, &rpc.Events{Service: eSvc, Auth: auth})
@@ -94,6 +102,7 @@ func Start() (*Harness, error) {
 		EdgeURL:  es.URL,
 		OpKey:    opKey,
 		AppKey:   appKey,
+		ReadKey:  readKey,
 		Flags:    fSvc,
 		Events:   eSvc,
 		Exps:     xSvc,

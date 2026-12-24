@@ -96,11 +96,17 @@ func (c Config) validateKeys(p *veto.Collector) {
 			p.Addf(field+".id", "is listed twice")
 		}
 		seen[a.ID] = true
-		for j, k := range a.Keys {
-			if keys[k] {
-				p.Addf(at(field+".keys", j), "is used twice")
+		unique := func(field string, list []string) {
+			for j, k := range list {
+				if keys[k] {
+					p.Addf(at(field, j), "is used twice")
+				}
+				keys[k] = true
 			}
-			keys[k] = true
+		}
+		unique(field+".keys", a.Keys)
+		for _, env := range slices.Sorted(maps.Keys(a.ReadKeys)) {
+			unique(field+".read_keys."+env, a.ReadKeys[env])
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(c.Operators)) {
@@ -122,6 +128,16 @@ func (a App) validate() error {
 	for i, k := range a.Keys {
 		if !strings.HasPrefix(k, "mk_") {
 			p.Addf(at("keys", i), "must be an app key, mk_; mast key makes one")
+		}
+	}
+	for _, env := range slices.Sorted(maps.Keys(a.ReadKeys)) {
+		if flagdomain.ValidateEnv(env) != nil {
+			p.Addf("read_keys."+env, "must be an environment: lowercase letters, digits, - and _")
+		}
+		for i, k := range a.ReadKeys[env] {
+			if !strings.HasPrefix(k, "mr_") {
+				p.Addf(at("read_keys."+env, i), "must be a read-only key, mr_; mast key -read-only makes one")
+			}
 		}
 	}
 	if a.Webhook != nil {

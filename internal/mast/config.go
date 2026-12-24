@@ -53,9 +53,12 @@ type Config struct {
 
 // App configures one ward application served by mast.
 type App struct {
-	ID      string   `toml:"id"`
-	Keys    []string `toml:"keys" secret:"true"`
-	Webhook *Webhook `toml:"webhook"`
+	ID string `toml:"id"`
+	// Keys may do all that a publisher does, in every environment.
+	Keys []string `toml:"keys" secret:"true"`
+	// ReadKeys sync, evaluate and report in the environment they are under.
+	ReadKeys map[string][]string `toml:"read_keys" secret:"true"`
+	Webhook  *Webhook            `toml:"webhook"`
 }
 
 // Webhook configures an app's outbound Standard Webhooks endpoint.
@@ -181,6 +184,15 @@ func (c Config) AppKeys() map[string][]string {
 	out := make(map[string][]string, len(c.Apps))
 	for _, a := range c.Apps {
 		out[a.ID] = a.Keys
+	}
+	return out
+}
+
+// ReadKeys maps app ID and environment to the configured mr_ read-only keys.
+func (c Config) ReadKeys() map[string]map[string][]string {
+	out := make(map[string]map[string][]string, len(c.Apps))
+	for _, a := range c.Apps {
+		out[a.ID] = a.ReadKeys
 	}
 	return out
 }

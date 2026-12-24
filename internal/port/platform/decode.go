@@ -59,7 +59,7 @@ func Decode(source string, msg dove.Message) (evdomain.Event, error) {
 	}
 	ev.EventID = source + ":" + msg.ID
 	ev.Name = source + "." + head.Type
-	ev.Source = "platform:" + source
+	ev.Source = evdomain.PlatformSource + source
 	return ev, nil
 }
 

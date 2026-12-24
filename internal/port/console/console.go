@@ -39,12 +39,21 @@ type Me struct {
 // configuration. Durations are written as Go writes them, such as "1m0s".
 type Settings struct {
 	Envs      []string   `json:"envs"`
+	Keys      []Key      `json:"keys"`
 	Stream    Stream     `json:"stream"`
 	Webhook   *Webhook   `json:"webhook,omitempty"`
 	Platforms []Platform `json:"platforms"`
 	Archive   Archive    `json:"archive"`
 	Rollup    Rollup     `json:"rollup"`
 	Limits    Limits     `json:"limits"`
+}
+
+// Key is an app key of the configuration, by which its holder may be asked
+// to replace it, but not the key itself.
+type Key struct {
+	Kind string `json:"kind"`          // "read" or "publish"
+	Env  string `json:"env,omitempty"` // the only one of a read-only key
+	End  string `json:"end,omitempty"` // its last 4 characters, unless it is short
 }
 
 // Stream is where mast publishes its own events.

@@ -16,7 +16,7 @@ func as(p Principal) context.Context {
 }
 
 func TestConsoleRolesReachEveryApp(t *testing.T) {
-	a := NewAuth([]string{"shop", "blog"}, nil, nil, nil)
+	a := NewAuth([]string{"shop", "blog"}, nil, nil, nil, nil)
 	a.ConsoleApp = "console"
 	user := func(app string, roles ...string) context.Context {
 		return as(userPrincipal(ward.Identity{UserID: "u-1", AppID: app, Roles: roles}))
@@ -45,7 +45,7 @@ func TestConsoleRolesReachEveryApp(t *testing.T) {
 }
 
 func TestCaller(t *testing.T) {
-	a := NewAuth([]string{"shop", "blog"}, nil, nil, nil)
+	a := NewAuth([]string{"shop", "blog"}, nil, nil, nil, nil)
 	a.ConsoleApp = "console"
 	c, err := a.Caller(as(userPrincipal(ward.Identity{UserID: "u-1", Username: "ada", Email: "ada@example.test", AppID: "console", Roles: []string{"viewer", "editor"}})))
 	if err != nil || c.Name != "ada" || c.Role != "editor" || c.Via != "ward" || !slices.Equal(c.Apps, []string{"shop", "blog"}) {
@@ -80,7 +80,7 @@ func TestGatewayIdentity(t *testing.T) {
 	if err := signer.Write(headers, pass.Identity{Issuer: "https://auth.example.com", Subject: "u-1", App: "shop", Roles: []string{"editor"}}); err != nil {
 		t.Fatal(err)
 	}
-	a := NewAuth([]string{"shop"}, map[string][]string{"shop": {"mk_1"}}, nil, verifier)
+	a := NewAuth([]string{"shop"}, map[string][]string{"shop": {"mk_1"}}, nil, nil, verifier)
 	call := func(authorization string, change func(metadata.MD)) (Caller, error) {
 		md := metadata.New(headers)
 		change(md)
