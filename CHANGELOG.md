@@ -23,6 +23,7 @@ All notable changes to mast are documented in this file.
 - The edges of fields and buttons in the web console are lighter and alike, and darken when pointed at or when the system asks for more contrast; a field, its label and the button beside it line up. When a flag's rollout starts and ends is picked from a calendar in the console's language, with a time beside it, not in the browser's own field.
 - The language, the theme color and the scheme are three buttons in the console's top bar. The user menu no longer has them, and on a phone it shows the picture alone.
 - The web console is orange until another color is picked, so that one sees which console it is. The crumbs stand in the top bar.
+- A schema is deleted from the menu of its row in the web console, as things are in the other consoles.
 
 ### Fixed
 
