@@ -24,6 +24,8 @@ func RegisterAdminServiceTrans(gw *rest.Gateway, impl AdminServiceServer) error 
 			rest.Unary("POST /v1/admin/apps", client.CreateApp, rest.Body("*")),
 			rest.Unary("POST /v1/admin/apps/{app_id}:enable", client.EnableApp, rest.Body("*")),
 			rest.Unary("POST /v1/admin/apps/{app_id}:disable", client.DisableApp, rest.Body("*")),
+			rest.Unary("POST /v1/admin/apps/{app_id}:setEventsOnly", client.SetEventsOnly, rest.Body("*")),
+			rest.Unary("GET /v1/admin/deletedApps", client.ListDeletedApps),
 			rest.Unary("DELETE /v1/admin/apps/{app_id}", client.DeleteApp),
 			rest.Unary("POST /v1/admin/apps/{app_id}:setWardKey", client.SetWardKey, rest.Body("*")),
 			rest.Unary("GET /v1/admin/apps/{app_id}/keys", client.ListAppKeys),

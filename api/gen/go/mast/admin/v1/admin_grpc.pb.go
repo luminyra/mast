@@ -24,6 +24,8 @@ const (
 	AdminService_CreateApp_FullMethodName           = "/mast.admin.v1.AdminService/CreateApp"
 	AdminService_EnableApp_FullMethodName           = "/mast.admin.v1.AdminService/EnableApp"
 	AdminService_DisableApp_FullMethodName          = "/mast.admin.v1.AdminService/DisableApp"
+	AdminService_SetEventsOnly_FullMethodName       = "/mast.admin.v1.AdminService/SetEventsOnly"
+	AdminService_ListDeletedApps_FullMethodName     = "/mast.admin.v1.AdminService/ListDeletedApps"
 	AdminService_DeleteApp_FullMethodName           = "/mast.admin.v1.AdminService/DeleteApp"
 	AdminService_SetWardKey_FullMethodName          = "/mast.admin.v1.AdminService/SetWardKey"
 	AdminService_ListAppKeys_FullMethodName         = "/mast.admin.v1.AdminService/ListAppKeys"
@@ -59,8 +61,18 @@ type AdminServiceClient interface {
 	// MAST_APP_DISABLED, its events are not taken and its webhook gets none. What
 	// is stored stays, and can still be read and changed in the console. Users
 	// whom ward deletes are still deleted. Backends go on with the flags that
-	// they have: to turn a feature off, kill its flag.
+	// they have, and of what changes hear only which flags are killed. Browsers
+	// and apps do not even hear that: kill what must be off before.
 	DisableApp(ctx context.Context, in *DisableAppRequest, opts ...grpc.CallOption) (*App, error)
+	// SetEventsOnly limits an app to the events that the platform tells of it, or
+	// takes that back. Such an app has no keys and no webhook, which must be gone
+	// first; its flags, experiments and schemas cannot be changed, and its users
+	// get and report nothing. It is for apps that people operate services with,
+	// such as those of consoles.
+	SetEventsOnly(ctx context.Context, in *SetEventsOnlyRequest, opts ...grpc.CallOption) (*App, error)
+	// ListDeletedApps lists the apps that were deleted, the last first. Whoever
+	// may call it may also read their audit logs with ListAudit.
+	ListDeletedApps(ctx context.Context, in *ListDeletedAppsRequest, opts ...grpc.CallOption) (*ListDeletedAppsResponse, error)
 	// DeleteApp deletes an app that nothing is stored of, with its keys and its
 	// webhook. Any other can be turned off.
 	DeleteApp(ctx context.Context, in *DeleteAppRequest, opts ...grpc.CallOption) (*DeleteAppResponse, error)
@@ -139,6 +151,26 @@ func (c *adminServiceClient) DisableApp(ctx context.Context, in *DisableAppReque
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(App)
 	err := c.cc.Invoke(ctx, AdminService_DisableApp_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) SetEventsOnly(ctx context.Context, in *SetEventsOnlyRequest, opts ...grpc.CallOption) (*App, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(App)
+	err := c.cc.Invoke(ctx, AdminService_SetEventsOnly_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) ListDeletedApps(ctx context.Context, in *ListDeletedAppsRequest, opts ...grpc.CallOption) (*ListDeletedAppsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListDeletedAppsResponse)
+	err := c.cc.Invoke(ctx, AdminService_ListDeletedApps_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -250,8 +282,18 @@ type AdminServiceServer interface {
 	// MAST_APP_DISABLED, its events are not taken and its webhook gets none. What
 	// is stored stays, and can still be read and changed in the console. Users
 	// whom ward deletes are still deleted. Backends go on with the flags that
-	// they have: to turn a feature off, kill its flag.
+	// they have, and of what changes hear only which flags are killed. Browsers
+	// and apps do not even hear that: kill what must be off before.
 	DisableApp(context.Context, *DisableAppRequest) (*App, error)
+	// SetEventsOnly limits an app to the events that the platform tells of it, or
+	// takes that back. Such an app has no keys and no webhook, which must be gone
+	// first; its flags, experiments and schemas cannot be changed, and its users
+	// get and report nothing. It is for apps that people operate services with,
+	// such as those of consoles.
+	SetEventsOnly(context.Context, *SetEventsOnlyRequest) (*App, error)
+	// ListDeletedApps lists the apps that were deleted, the last first. Whoever
+	// may call it may also read their audit logs with ListAudit.
+	ListDeletedApps(context.Context, *ListDeletedAppsRequest) (*ListDeletedAppsResponse, error)
 	// DeleteApp deletes an app that nothing is stored of, with its keys and its
 	// webhook. Any other can be turned off.
 	DeleteApp(context.Context, *DeleteAppRequest) (*DeleteAppResponse, error)
@@ -300,6 +342,12 @@ func (UnimplementedAdminServiceServer) EnableApp(context.Context, *EnableAppRequ
 }
 func (UnimplementedAdminServiceServer) DisableApp(context.Context, *DisableAppRequest) (*App, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method DisableApp not implemented")
+}
+func (UnimplementedAdminServiceServer) SetEventsOnly(context.Context, *SetEventsOnlyRequest) (*App, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method SetEventsOnly not implemented")
+}
+func (UnimplementedAdminServiceServer) ListDeletedApps(context.Context, *ListDeletedAppsRequest) (*ListDeletedAppsResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListDeletedApps not implemented")
 }
 func (UnimplementedAdminServiceServer) DeleteApp(context.Context, *DeleteAppRequest) (*DeleteAppResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method DeleteApp not implemented")
@@ -432,6 +480,42 @@ func _AdminService_DisableApp_Handler(srv interface{}, ctx context.Context, dec 
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(AdminServiceServer).DisableApp(ctx, req.(*DisableAppRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_SetEventsOnly_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetEventsOnlyRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).SetEventsOnly(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_SetEventsOnly_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).SetEventsOnly(ctx, req.(*SetEventsOnlyRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_ListDeletedApps_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListDeletedAppsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).ListDeletedApps(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_ListDeletedApps_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).ListDeletedApps(ctx, req.(*ListDeletedAppsRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -606,6 +690,14 @@ var AdminService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DisableApp",
 			Handler:    _AdminService_DisableApp_Handler,
+		},
+		{
+			MethodName: "SetEventsOnly",
+			Handler:    _AdminService_SetEventsOnly_Handler,
+		},
+		{
+			MethodName: "ListDeletedApps",
+			Handler:    _AdminService_ListDeletedApps_Handler,
 		},
 		{
 			MethodName: "DeleteApp",
