@@ -135,9 +135,7 @@ func Start() (_ *Harness, err error) {
 	if err := h.Live.Refresh(context.Background()); err != nil {
 		return nil, err
 	}
-	users := &rpc.Users{Apps: h.Live, ConsoleApp: ConsoleApp, New: func(apps []string) (*ward.Verifier, error) {
-		return ward.NewVerifier(ward.VerifierConfig{Issuer: h.ward.URL, Apps: apps})
-	}}
+	users := rpc.Users(h.Live, ConsoleApp, ward.VerifierConfig{Issuer: h.ward.URL})
 	auth := rpc.NewAuth(h.Live, map[string]string{"ops": opKey}, users)
 	auth.ConsoleApp = ConsoleApp
 	// The names that mast takes unless it is configured otherwise.

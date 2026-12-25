@@ -38,7 +38,7 @@ func (s *Service) CreateApp(ctx context.Context, by appflags.Actor, id string, e
 		return err
 	}
 	if s.Ward != nil {
-		switch has, err := s.Ward.HasApp(ctx, id); {
+		switch has, err := s.Ward.Has(ctx, id); {
 		case err != nil:
 			return errNoWard
 		case !has:

@@ -6,11 +6,11 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
-	"sync"
 
 	appflags "github.com/luminyra/mast/internal/application/flags"
 	"github.com/luminyra/mast/internal/application/settings"
@@ -18,6 +18,7 @@ import (
 	"github.com/luminyra/trans"
 	"github.com/luminyra/trans/rpc/mw"
 	ward "github.com/luminyra/ward/sdk"
+	"github.com/luminyra/ward/sdk/apps"
 	"google.golang.org/grpc"
 )
 
@@ -121,68 +122,23 @@ type Apps interface {
 }
 
 // Verifier checks ward's access tokens and what a gateway signed, as
-// *ward.Verifier.
+// *apps.Verifier.
 type Verifier interface {
 	Authenticate(ctx context.Context, authorization string) (context.Context, error)
 	AuthenticateRequest(r *http.Request) (context.Context, error)
 }
 
-// Users is a Verifier for the users of the apps that mast serves, which
-// change. It makes one anew when an app has come; who is of one that has gone,
-// or is turned off, Check refuses.
-type Users struct {
-	Apps Apps
-	// ConsoleApp is the ward app of the web console, if any.
-	ConsoleApp string
-	// New returns a verifier of the tokens of apps.
-	New func(apps []string) (*ward.Verifier, error)
-
-	mu   sync.Mutex
-	apps []string
-	now  *ward.Verifier
-}
-
-// verifier returns that of the apps of now, nil while there is none.
-func (u *Users) verifier() (*ward.Verifier, error) {
-	apps := u.Apps.IDs()
-	if u.ConsoleApp != "" && !slices.Contains(apps, u.ConsoleApp) {
-		apps = append(slices.Clone(apps), u.ConsoleApp)
-	}
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	if !slices.ContainsFunc(apps, func(app string) bool { return !slices.Contains(u.apps, app) }) {
-		return u.now, nil
-	}
-	now, err := u.New(apps)
-	if err != nil {
-		return nil, err
-	}
-	u.now, u.apps = now, slices.Clone(apps)
-	return now, nil
-}
-
-// Authenticate implements Verifier.
-func (u *Users) Authenticate(ctx context.Context, authorization string) (context.Context, error) {
-	v, err := u.verifier()
-	if err != nil {
-		return ctx, err
-	}
-	if v == nil {
-		return ctx, errUnauthenticated
-	}
-	return v.Authenticate(ctx, authorization)
-}
-
-// AuthenticateRequest implements Verifier.
-func (u *Users) AuthenticateRequest(r *http.Request) (context.Context, error) {
-	v, err := u.verifier()
-	if err != nil {
-		return r.Context(), err
-	}
-	if v == nil {
-		return r.Context(), errUnauthenticated
-	}
-	return v.AuthenticateRequest(r)
+// Users checks who the users of the apps that mast serves are, of those turned
+// off too, whom Check refuses, and those of consoleApp, the ward app of the web
+// console, if any. config is all but the apps.
+func Users(served Apps, consoleApp string, config ward.VerifierConfig) *apps.Verifier {
+	return &apps.Verifier{Config: config, Apps: func() []string {
+		ids := served.IDs()
+		if consoleApp != "" && !slices.Contains(ids, consoleApp) {
+			ids = append(slices.Clone(ids), consoleApp)
+		}
+		return ids
+	}}
 }
 
 // Auth authenticates operator keys (mo_), app backend keys (mk_), read-only
@@ -246,7 +202,12 @@ func (a *Auth) Authenticate(ctx context.Context, authorization string) (context.
 	}
 
 	ctx, err := a.Verifier.Authenticate(ctx, authorization)
-	if err != nil {
+	switch {
+	case errors.Is(err, apps.ErrNoApps):
+		return ctx, errUnauthenticated
+	case errors.Is(err, apps.ErrNotServed): // It was deleted.
+		return ctx, fmt.Errorf("%w: %w", errForbidden, err)
+	case err != nil:
 		return ctx, err
 	}
 	// A user of such an ID would be taken for a visitor.
