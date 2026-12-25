@@ -87,7 +87,7 @@ func decodeWard(typ string, body []byte) (evdomain.Event, error) {
 		m, err := read[ward.Message[ward.MachineData]](body)
 		d := m.Data.Machine
 		ev := event(m.Data.AppID, d.MachineID, m.Timestamp, map[string]any{
-			"kind": d.Kind, "owner_user_id": d.OwnerUserID, "disabled": d.Disabled,
+			"kind": d.Kind, "disabled": d.Disabled,
 		})
 		ev.OrgID = d.OrganizationID
 		return ev, err

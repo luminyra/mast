@@ -4,8 +4,74 @@ All notable changes to mast are documented in this file.
 
 ## [Unreleased]
 
+### Before you deploy
+
+- `0001_init.sql` changes in place. A database made by an earlier version needs this, with mast stopped and the database backed up. It is for the schema of v0.1.0 to v0.3.0, whose checksum is `27da951d…`:
+
+  ```sql
+  BEGIN;
+  CREATE INDEX identity_aliases_subject_idx ON identity_aliases (app_id, subject_id);
+  CREATE TABLE erasure_key (
+      secret BYTEA NOT NULL
+  );
+  CREATE UNIQUE INDEX erasure_key_one_idx ON erasure_key ((true));
+  INSERT INTO erasure_key (secret) VALUES (sha256(convert_to(gen_random_uuid()::text || gen_random_uuid()::text, 'UTF8')));
+  CREATE TABLE erased_identities (
+      app_id TEXT NOT NULL,
+      digest TEXT NOT NULL,
+      until  TIMESTAMPTZ NULL,
+      mixed  BOOLEAN NOT NULL DEFAULT false,
+      PRIMARY KEY (app_id, digest)
+  );
+  CREATE TABLE erasures (
+      id          TEXT PRIMARY KEY,
+      app_id      TEXT NOT NULL,
+      subject_id  TEXT NOT NULL,
+      replacement TEXT NOT NULL,
+      secret      BYTEA NOT NULL,
+      stage       TEXT NOT NULL,
+      erased_at   TIMESTAMPTZ NOT NULL,
+      UNIQUE (app_id, subject_id)
+  );
+  CREATE INDEX erasures_stage_idx ON erasures (stage, app_id, erased_at);
+  CREATE TABLE erasure_visitors (
+      erasure_id   TEXT NOT NULL REFERENCES erasures (id) ON DELETE CASCADE,
+      app_id       TEXT NOT NULL,
+      anonymous_id TEXT NOT NULL,
+      subject      TEXT NOT NULL,
+      replacement  TEXT NOT NULL,
+      since        TIMESTAMPTZ NOT NULL,
+      linked_at    TIMESTAMPTZ NOT NULL,
+      until        TIMESTAMPTZ NOT NULL,
+      PRIMARY KEY (app_id, anonymous_id, until)
+  );
+  CREATE INDEX erasure_visitors_erasure_idx ON erasure_visitors (erasure_id);
+  CREATE TABLE erasure_scans (
+      app_id   TEXT NOT NULL,
+      stage    TEXT NOT NULL,
+      position TEXT NOT NULL DEFAULT '',
+      failed   INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (app_id, stage)
+  );
+  UPDATE cask_migrations SET checksum = '0c07a3237922500ce8e8250945049fc93cdd1437a9f50bba51970c5edc5ad154' WHERE version = 1;
+  COMMIT;
+  ```
+
+  An older mast does not start on it: go back with the backup. What was deleted meanwhile is then there again, until mast reads ward's events again or [an operator deletes it](README.md#deletions-that-mast-missed).
+- Replace till and mast together, as said under Changed: stop till, let mast take what waits in till's stream, and start both anew. ward, lark and bell can go before or after.
+- The upgrade deletes nobody whom ward deleted before it. Once mast runs, [have `mast user delete` find them](README.md#deletions-that-mast-missed), which takes a secret key of each app from ward, `ward.secret_keys`.
+- With the archive in S3, let its key list the bucket and get objects besides putting them. In a bucket that keeps old versions, have those expire.
+- Alert on `messaging_client_connected`, since `/readyz` no longer tells that NATS is away, and with the archive on `mast_archive_objects_unreadable_total`.
+- No setting has to change. `archive.erase_every` and `[ward]` are new; take them out before going back to an older mast, which refuses them.
+
 ### Added
 
+- **When ward deletes a user, mast deletes what it stores of them**: their anonymous IDs at once, and then, in the background, who they were in stored events, rejected events, queues and the archive. Metric series and experiments keep their numbers. Events of theirs that arrive late or again are not taken, and linking an anonymous ID to them fails with `MAST_CONFLICT`. The README says [what is deleted, replaced and kept, and for how long](README.md#when-a-user-is-deleted). mast stored `user.deleted` as an event and did no more.
+- `mast user delete` finds and deletes users whose deletion mast missed: it asks ward about each that it has something of, with `ward.secret_keys` at `ward.origin`, and only lists them without `-yes`. `mast user status` shows what is under way and which flag rules name a deleted user. mast changes no rule on its own, and logs a warning.
+- `archive.erase_every` (`MAST_ARCHIVE_ERASE_EVERY`), 24 hours by default: how often deleted users are taken out of the archive.
+- `mast_archive_objects_unreadable_total`: objects of the archive that deleted users could not be taken out of, since they could not be read or written. The log has their keys.
+- `NewConsumer`, `Subjects` and `Events.Dove` in the SDK receive mast's events over NATS, with the same functions as the webhook.
+- `messaging_client_connected{messaging_system="nats"}`: whether mast is connected to NATS.
 - `data.userId` in `event.ingested`: the user the event is about, under the name that all services' events share.
 - Read-only keys, `mr_`: one syncs and evaluates the flags of one app and environment and reports events and instances, may link an anonymous ID to a user, which holds in every environment of the app, and cannot publish, kill, roll back or change anything else. An event ID counts once in an app, and `limits.ingest_per_window` is the app's, so what one environment's key reports can still get in the way of another's. List them as `read_keys.<env>` under `[[apps]]`; `mast key -read-only` makes one. The SDK works with them as it is. `mk_` keys do what they did. Take `read_keys` out of the configuration before going back to an older mast, which refuses it.
 - The console's settings page lists an app's keys, each marked as read-only or able to publish, and makes new ones, read-only unless picked otherwise. A key is made in the browser and works once it is in mast's configuration.
@@ -18,6 +84,9 @@ All notable changes to mast are documented in this file.
 
 ### Changed
 
+- mast starts without NATS and stays ready while it is away. It went out of service with it, though flags and events need only PostgreSQL, and did not start. Its subscriptions are made when NATS comes, and an account that NATS refuses no longer stops the start: the metric and the log tell.
+- A platform event that mast cannot store, as when PostgreSQL is away, is tried until it can. It was dropped after 50 attempts, about an hour.
+- Events of ward's machines are stored without `owner_user_id`.
 - **Breaking:** the bodies of mast's events, in webhooks and on NATS, are `{"type","timestamp","data"}`, as those of all services: the `appId` beside `type` is gone, and `data.appId`, which was always there, says the same. In the event module `Message` is dove's envelope, without `AppID`.
 - **Breaking:** till's events are read with the shared body, of a till that sends it. An event of an older till is skipped with a warning, so replace till and mast together, once mast has taken what waits. Events of ward are read with the app in their subject or without, through the same durable consumer.
 - **Breaking:** a ward user without a role in mast gets and reports only what is their own ([who may do what](README.md#who-may-do-what)). With a token of the app they could read an environment's rules through `…/sync`, with the user IDs and descriptions in them, report events and link anonymous IDs in the name of others, and list made-up backends. Now:
@@ -46,7 +115,7 @@ All notable changes to mast are documented in this file.
 - **Breaking:** the edge endpoint for flags answers 401 to a token that does not hold, and 503 when ward's keys cannot be had, in place of the flags of nobody.
 - **Breaking:** events of browsers and apps are stored under `client:<sender>:<their ID>`, with the source `client` or `client:<source>`, was `edge`. A user could take the ID of an order before the backend reported it, whose event was then dropped as sent twice, and so could one user or visitor from another: `<sender>` is a digest of the token's user, or of the anonymous ID. One sent before the upgrade and again after it counts twice. A backend's `event_id` must not start with `client:`.
 - **Breaking:** browsers and apps cannot report events whose name starts with `ward.`, `till.` or `lark.`. Report them from the backend, or under another name.
-- What users and visitors report no longer counts towards the limit of the app's backend. One user, or one address without a token, may report `limits.client_per_window` events, 1,000 by default, all users together `limits.users_per_window` and all visitors together `limits.visitors_per_window`, 10,000 each, so that visitors keep no user out. An older mast refuses the three settings: take them out before going back. **Behind a proxy or a gateway, set `http.trusted_proxies`**, or all visitors share one limit. mast warns once when a request has `X-Forwarded-For` and none is set.
+- What users and visitors report no longer counts towards the limit of the app's backend. One user, or one address without a token, may report `limits.client_per_window` events, 1,000 by default, all users together `limits.users_per_window` and all visitors together `limits.visitors_per_window`, 10,000 each, so that visitors keep no user out. An older mast refuses the three settings: take them out before going back. **Behind a proxy or a gateway, set `http.trusted_proxies`**, or all visitors share one limit. mast warns once when a request has `X-Forwarded-For` and came from an address that is not in it.
 - A token whose user has an ID that starts with `anon:` is refused, as its user would be taken for a visitor.
 - An endpoint of the console that does not say who may call it is refused to operators and `mk_` keys too, and the endpoints of the edge now have to say it as well.
 - `mast check` warns when `auth.console_app` is unset, has space around it, is also served, or does not exist at ward. It asks ward with one request that carries that ID alone; without an answer it says so, and so it does of a redirect, which it does not follow. A warning does not fail the check.

@@ -15,9 +15,10 @@ import (
 
 	"github.com/luminyra/dove"
 	dovenats "github.com/luminyra/dove/nats"
+	"github.com/luminyra/errs"
 	appevents "github.com/luminyra/mast/internal/application/events"
 	evdomain "github.com/luminyra/mast/internal/domain/events"
-	"github.com/luminyra/resil"
+	"github.com/luminyra/mast/internal/domain/fault"
 	"github.com/nats-io/nats.go/jetstream"
 )
 
@@ -33,35 +34,34 @@ type SourceConfig struct {
 	Concurrency   int    `toml:"concurrency"`
 }
 
-// ingester takes events into an app's metrics, as *appevents.Service does.
-type ingester interface {
+// Events takes events into an app's metrics, and deletes its users.
+type Events interface {
 	IngestPlatform(ctx context.Context, appID string, batch []evdomain.Event, clientSentAt time.Time) (appevents.IngestResult, error)
+	// DeleteUser deletes the user that told says was deleted. It reports false
+	// when they were deleted before.
+	DeleteUser(ctx context.Context, appID, subjectID string, told evdomain.Event) (bool, error)
 }
 
 // NewConsumer returns the consumer of one platform stream, once across mast's
-// replicas, which gives the events of apps to events. It subscribes once the
-// stream exists and again when it is deleted: mast serves on without it. An
-// event that fails every attempt, which takes over an hour, is logged and
-// dropped, since the stream is the other service's to configure.
-func NewConsumer(js jetstream.JetStream, cfg SourceConfig, events ingester, apps []string, middleware []dove.Middleware, logger *slog.Logger) (*dove.Consumer, error) {
+// replicas, which gives the events of apps to events. It subscribes once there
+// is a connection and the stream exists, and again when it is deleted: mast
+// serves on without it. An event that fails is tried again for as long as the
+// stream keeps it, every five minutes in the end: one that tells of a deleted
+// user must not be lost to a database that is away for some hours.
+func NewConsumer(js jetstream.JetStream, cfg SourceConfig, events Events, apps []string, middleware []dove.Middleware, logger *slog.Logger) (*dove.Consumer, error) {
 	logger = logger.With(slog.String("source", cfg.Name))
 	prefix := strings.TrimSuffix(cmp.Or(cfg.SubjectPrefix, sources[cfg.Name].prefix), ".")
-	src, err := dovenats.NewSubscriber(dovenats.Config{JS: js, Stream: cfg.Stream},
+	consumer, err := dovenats.NewConsumer(dovenats.Config{JS: js, Stream: cfg.Stream},
 		dovenats.Subscription{Topic: prefix + ".>", Group: cmp.Or(cfg.Group, "mast-"+cfg.Name)},
-		dovenats.SubscriberOptions{Logger: logger})
+		handler(cfg, events, apps, logger),
+		dove.ConsumerConfig{Concurrency: cmp.Or(cfg.Concurrency, 4), Middleware: middleware, Logger: logger})
 	if err != nil {
 		return nil, fmt.Errorf("platform %s: %w", cfg.Name, err)
 	}
-	return dove.NewConsumer(src, handler(cfg, events, apps, logger), dove.ConsumerConfig{
-		Concurrency: cmp.Or(cfg.Concurrency, 4),
-		MaxAttempts: 50,
-		Middleware:  middleware,
-		Logger:      logger,
-		Backoff:     resil.Retry{Delay: time.Second, MaxDelay: 2 * time.Minute, Multiplier: 2, Jitter: 0.2},
-	}), nil
+	return consumer, nil
 }
 
-func handler(cfg SourceConfig, events ingester, apps []string, logger *slog.Logger) dove.Handler {
+func handler(cfg SourceConfig, events Events, apps []string, logger *slog.Logger) dove.Handler {
 	return func(ctx context.Context, msg dove.Message) error {
 		ev, err := Decode(cfg.Name, msg)
 		if errors.Is(err, errNotTaken) {
@@ -76,6 +76,14 @@ func handler(cfg SourceConfig, events ingester, apps []string, logger *slog.Logg
 			return nil
 		}
 		ev.Env = cmp.Or(cfg.Env, "prod")
+		if ev.Name == evdomain.UserDeleted {
+			_, err = events.DeleteUser(ctx, ev.AppID, ev.SubjectID, ev)
+			if code, _ := errs.Code.From(err); code == fault.CodeInvalidArgument {
+				logger.WarnContext(ctx, "a deletion of no user skipped", slog.String("id", msg.ID), slog.Any("error", err))
+				return nil
+			}
+			return err
+		}
 		_, err = events.IngestPlatform(ctx, ev.AppID, []evdomain.Event{ev}, time.Time{})
 		return err
 	}

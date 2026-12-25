@@ -13,18 +13,23 @@ func (s *Service) compute(ctx context.Context, exp domain.Experiment) (domain.Re
 		return domain.Evaluate(exp, nil, nil, s.now()), nil
 	}
 
-	exposures, err := s.reader.ListExposures(ctx, exp.AppID, exp.Env, exp.FlagKey, exp.StartedAt, exp.EndedAt)
-	if err != nil {
-		return domain.Results{}, err
-	}
 	eventNames := []string{exp.PrimaryMetric.EventName}
 	for _, gm := range exp.GuardrailMetrics {
 		if !slices.Contains(eventNames, gm.EventName) {
 			eventNames = append(eventNames, gm.EventName)
 		}
 	}
-	outcomes, err := s.reader.ListOutcomes(ctx, exp.AppID, exp.Env, eventNames, exp.StartedAt, exp.EndedAt)
-	if err != nil {
+	// Both as of one moment: a user deleted between the two would be one
+	// person in the first and another in the second.
+	var exposures []domain.Exposure
+	var outcomes []domain.OutcomeEvent
+	if err := s.reader.Snapshot(ctx, func(ctx context.Context) (err error) {
+		if exposures, err = s.reader.ListExposures(ctx, exp.AppID, exp.Env, exp.FlagKey, exp.StartedAt, exp.EndedAt); err != nil {
+			return err
+		}
+		outcomes, err = s.reader.ListOutcomes(ctx, exp.AppID, exp.Env, eventNames, exp.StartedAt, exp.EndedAt)
+		return err
+	}); err != nil {
 		return domain.Results{}, err
 	}
 
