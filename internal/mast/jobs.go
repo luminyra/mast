@@ -8,6 +8,7 @@ import (
 
 	"github.com/luminyra/cask"
 	"github.com/luminyra/dove/outbox"
+	"github.com/luminyra/mast/internal/adapter/persistence"
 	appevents "github.com/luminyra/mast/internal/application/events"
 	appflags "github.com/luminyra/mast/internal/application/flags"
 	domain "github.com/luminyra/mast/internal/domain/events"
@@ -15,12 +16,9 @@ import (
 	"github.com/luminyra/tick"
 )
 
-// outboxTable holds the events to publish, and in its _dedup table which
-// replica runs a scheduled job.
-const outboxTable = "mast_events_outbox"
-
 // newScheduler runs jobs, each occurrence on one replica alone and none
-// while the one before it still runs on any.
+// while the one before it still runs on any. The outbox's _dedup table holds
+// which replica runs one.
 func newScheduler(box *outbox.Outbox, logger *slog.Logger, jobs []tick.Job) *tick.Scheduler {
 	s := &tick.Scheduler{Location: time.UTC, Claimer: box.Claimer(), Logger: logger}
 	for _, job := range jobs {
@@ -48,14 +46,32 @@ func jobs(cfg Config, db *cask.DB, flags *appflags.Service, events *appevents.Se
 				_, err := counters.DeleteExpired(ctx)
 				// The event relay removes old claims too, but runs only with
 				// events.enabled.
-				_, claims := db.Exec(ctx, `DELETE FROM `+outboxTable+`_dedup WHERE expires <= @now`, cask.Args{"now": time.Now().UnixNano()})
+				_, claims := db.Exec(ctx, `DELETE FROM `+persistence.OutboxTable+`_dedup WHERE expires <= @now`, cask.Args{"now": time.Now().UnixNano()})
 				return errors.Join(err, claims, flags.ExpireInstances(ctx), events.ForgetIngestErrors(ctx, cfg.Retention.RejectedEvents))
 			},
 		},
 	}
+	list = append(list, tick.Job{
+		Name: "erase", Schedule: tick.Every(10 * time.Second), Timeout: 15 * time.Minute,
+		Run: func(ctx context.Context) error {
+			n, err := events.EraseStored(ctx, 10*time.Minute)
+			if n > 0 {
+				logger.InfoContext(ctx, "took deleted users out of the stored events", slog.Int("users", n))
+			}
+			return err
+		},
+	})
 	if cfg.Archive.Enabled {
+		erase := func(ctx context.Context) error {
+			n, err := events.EraseArchived(ctx, cfg.Archive.EraseEvery, 30*time.Minute)
+			if n > 0 {
+				logger.InfoContext(ctx, "took deleted users out of the archive", slog.Int("users", n))
+			}
+			return err
+		}
 		list = append(list, tick.Job{
 			Name: "archive", Schedule: tick.Every(cfg.Archive.Every), Timeout: time.Hour,
+			// One job, since neither may run beside the other.
 			Run: func(ctx context.Context) error {
 				// An hour more, for the last count of a day to be over.
 				n, err := events.ArchiveBefore(ctx, time.Now().Add(-cfg.Archive.HotMaxAge-time.Hour), cfg.Archive.BatchSize)
@@ -64,9 +80,9 @@ func jobs(cfg Config, db *cask.DB, flags *appflags.Service, events *appevents.Se
 				}
 				if errors.Is(err, appevents.ErrSeriesBehind) {
 					logger.WarnContext(ctx, "nothing archived until the rollups catch up", slog.Any("error", err))
-					return nil
+					err = nil
 				}
-				return err
+				return errors.Join(err, erase(ctx))
 			},
 		})
 	}

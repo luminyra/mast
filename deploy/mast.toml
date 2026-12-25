@@ -71,6 +71,9 @@ dir = "./tmp/archive"
 every = "10m"
 hot_max_age = "720h"
 batch_size = 10000
+# Deleted users are taken out of the archive at most this often, for all of
+# an app's archive is read for it. With S3 the key has to list and get too.
+erase_every = "24h"
 
 [retention]
 # How long a backend is listed after its last report, and an event that mast

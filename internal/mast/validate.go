@@ -244,6 +244,7 @@ func (a ArchiveConfig) validate() error {
 	var p veto.Collector
 	positive(&p, "every", a.Every)
 	positive(&p, "hot_max_age", a.HotMaxAge)
+	positive(&p, "erase_every", a.EraseEvery)
 	if a.BatchSize <= 0 {
 		p.Addf("batch_size", "must be positive")
 	}

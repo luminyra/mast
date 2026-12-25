@@ -11,6 +11,7 @@ import (
 
 	"github.com/luminyra/cask"
 	"github.com/luminyra/dove/outbox"
+	"github.com/luminyra/hail"
 	"github.com/luminyra/mast/internal/adapter/archive"
 	"github.com/luminyra/mast/internal/adapter/ids"
 	"github.com/luminyra/mast/internal/adapter/limits"
@@ -188,6 +189,37 @@ func BenchmarkArchive(b *testing.B) {
 		b.StartTimer()
 		if n, err := svc.ArchiveBefore(b.Context(), time.Now().Add(-30*24*time.Hour), 10000); err != nil || n != 100000 {
 			b.Fatal(n, err)
+		}
+	}
+}
+
+// BenchmarkErase deletes one user with 20 events from an app that has 100,000.
+func BenchmarkErase(b *testing.B) {
+	db := open(b)
+	ctx := b.Context()
+	newOutbox(b, db)
+	queue, err := hail.NewQueue(db.Pool(), hail.QueueConfig{Table: persistence.WebhookTable, TxOf: db.TxOf})
+	if err != nil {
+		b.Fatal(err)
+	}
+	if err := queue.CreateTables(ctx); err != nil {
+		b.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, `
+		INSERT INTO events (app_id, event_id, name, subject_id, properties_json, occurred_at, received_at)
+		SELECT @app, 'ev_' || md5(i::text), 'viewed', 'user_' || lpad((i % 5000)::text, 8, '0'), jsonb_build_object('path', '/pricing', 'n', i), now(), now()
+		FROM generate_series(1, 100000) i`, cask.Args{"app": app}); err != nil {
+		b.Fatal(err)
+	}
+	svc := appevents.New(persistence.NewEventStore(db), nil, nil, nil, memory.IDs("ev"), nil)
+	n := 0
+	for b.Loop() {
+		n++
+		if _, err := svc.EraseUser(ctx, app, fmt.Sprintf("user_%08d", n)); err != nil {
+			b.Fatal(err)
+		}
+		if done, err := svc.EraseStored(ctx, time.Minute); err != nil || done != 1 {
+			b.Fatalf("EraseStored = %d, %v", done, err)
 		}
 	}
 }

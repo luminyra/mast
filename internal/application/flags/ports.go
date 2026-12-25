@@ -19,6 +19,9 @@ type Store interface {
 	// environment, so that what fn reads is still so when it writes.
 	Tx(ctx context.Context, appID, env string, fn func(ctx context.Context) error) error
 
+	// ListEnvs returns the environments that the app has anything in, by name.
+	ListEnvs(ctx context.Context, appID string) ([]string, error)
+
 	GetDraft(ctx context.Context, appID, env string) (domain.Draft, bool, error)
 	// SaveDraft returns the draft's new revision, never used before.
 	SaveDraft(ctx context.Context, d domain.Draft) (int64, error)

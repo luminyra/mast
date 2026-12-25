@@ -1,8 +1,6 @@
 package events
 
 import (
-	"crypto/sha256"
-	"encoding/base64"
 	"fmt"
 	"math"
 	"strings"
@@ -137,13 +135,7 @@ func (e Event) ValidateClient() error {
 // of the sender, so that nobody takes the ID of another's event first, which
 // would then be dropped as sent twice. Sent again by the same, it has the same.
 func (e Event) FromClient(user string) Event {
-	sender := "user\x00" + user
-	if user == "" {
-		sender = "visitor\x00" + e.AnonymousID
-	}
-	// A digest, for an anonymous ID can be long and have any characters.
-	sum := sha256.Sum256([]byte(sender))
-	e.EventID = ClientSource + ":" + base64.RawURLEncoding.EncodeToString(sum[:12]) + ":" + e.EventID
+	e.EventID = ClientIDPrefix(user, e.AnonymousID) + e.EventID
 	if e.Source == "" || e.Source == ClientSource {
 		e.Source = ClientSource
 	} else {

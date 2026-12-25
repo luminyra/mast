@@ -13,49 +13,6 @@ import (
 	"github.com/luminyra/resil"
 )
 
-// Events handles mast's events, each kind with its function; a nil one drops
-// its events. Deliveries come at least once: drop an event whose ID was
-// handled. Return an error to have the event delivered again.
-type Events struct {
-	ReleasePublished    func(ctx context.Context, m event.Message[event.ReleasePublishedData]) error
-	FlagKilled          func(ctx context.Context, m event.Message[event.FlagKilledData]) error
-	ExperimentConcluded func(ctx context.Context, m event.Message[event.ExperimentConcludedData]) error
-	EventIngested       func(ctx context.Context, m event.Message[event.EventIngestedData]) error
-}
-
-// Handle handles the body of an event whose delivery ID is id. Events of
-// types it does not know are dropped. A body that is not an event fails with
-// an error matching event.ErrMalformed. A consumer of the stream that mast
-// publishes to takes it as dove.EventHandler(events.Handle, event.ErrMalformed).
-func (e Events) Handle(ctx context.Context, id string, body []byte) error {
-	t, err := event.TypeOf(body)
-	if err != nil {
-		return err
-	}
-	switch t {
-	case event.ReleasePublished:
-		return deliver(ctx, id, body, e.ReleasePublished)
-	case event.FlagKilled:
-		return deliver(ctx, id, body, e.FlagKilled)
-	case event.ExperimentConcluded:
-		return deliver(ctx, id, body, e.ExperimentConcluded)
-	case event.EventIngested:
-		return deliver(ctx, id, body, e.EventIngested)
-	}
-	return nil
-}
-
-func deliver[D any](ctx context.Context, id string, body []byte, handle func(context.Context, event.Message[D]) error) error {
-	if handle == nil {
-		return nil
-	}
-	m, err := event.Decode[D](id, body)
-	if err != nil {
-		return err
-	}
-	return handle(ctx, m)
-}
-
 // Webhook receives mast's events at an app's webhook URL.
 type Webhook struct {
 	Events

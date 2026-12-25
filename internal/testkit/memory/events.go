@@ -19,8 +19,13 @@ var (
 )
 
 // Events is an appevents.Store and an appexp.ExposureEventReader in memory. Its Tx does not roll back.
+//
+// Of what is about deleted users it only refuses those that Delete names.
 type Events struct {
+	appevents.ErasureStore
+
 	mu      sync.Mutex
+	deleted map[string]time.Time
 	schemas map[string]evdomain.Schema
 	events  []evdomain.Event
 	seen    map[string]struct{}
@@ -34,7 +39,46 @@ func NewEvents() *Events {
 		schemas: map[string]evdomain.Schema{},
 		seen:    map[string]struct{}{},
 		aliases: map[string]evdomain.Alias{},
+		deleted: map[string]time.Time{},
 	}
+}
+
+// Delete marks a user of app, or anon:<ID>, as deleted.
+func (m *Events) Delete(app, subject string, at time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.deleted[app+":"+subject] = at
+}
+
+func (m *Events) LockIdentities(context.Context, string, bool) error { return nil }
+
+func (m *Events) ErasedIdentities(_ context.Context, app string, users, anonymousIDs []string) (erasedUsers, erasedVisitors map[string]time.Time, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	erasedUsers, erasedVisitors = map[string]time.Time{}, map[string]time.Time{}
+	for _, id := range users {
+		if at, ok := m.deleted[app+":"+id]; ok {
+			erasedUsers[id] = at
+		}
+	}
+	for _, id := range anonymousIDs {
+		if at, ok := m.deleted[app+":"+evdomain.AnonymousPrefix+id]; ok {
+			erasedVisitors[id] = at
+		}
+	}
+	return erasedUsers, erasedVisitors, nil
+}
+
+func (m *Events) LockEvents(_ context.Context, app string, ids []string) (map[string]evdomain.Event, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := map[string]evdomain.Event{}
+	for _, e := range m.events {
+		if e.AppID == app && slices.Contains(ids, e.EventID) {
+			out[e.EventID] = e
+		}
+	}
+	return out, nil
 }
 
 func (m *Events) Tx(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) }
