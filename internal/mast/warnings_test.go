@@ -2,6 +2,8 @@ package mast
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -9,6 +11,10 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/luminyra/mast/internal/adapter/limits"
+	appevents "github.com/luminyra/mast/internal/application/events"
 )
 
 // The console's app is one that ward knows and that mast does not serve.
@@ -124,3 +130,27 @@ func TestWarnsOfAProxyOnce(t *testing.T) {
 		}
 	}
 }
+
+// When events cannot be counted, the log says why and not whose they are.
+func TestLimitsLogNobody(t *testing.T) {
+	var log bytes.Buffer
+	limiter, err := limits.New(away{}, limits.Config{Client: 500, Window: time.Hour}, warnOfLimits(slog.New(slog.NewTextHandler(&log, nil))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := limiter.Allow(t.Context(), appevents.LimitClient, "shop:address:203.0.113.1", 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := log.String(); !strings.Contains(got, "the database is away") || strings.Contains(got, "203.0.113.1") {
+		t.Errorf("the log says %s", got)
+	}
+}
+
+// away is a store of counters that does not answer.
+type away struct{}
+
+func (away) Add(_ context.Context, key string, _ int64, _ time.Duration) (int64, error) {
+	return 0, fmt.Errorf("add to counter %q: %w", key, errors.New("the database is away"))
+}
+
+func (a away) Load(ctx context.Context, key string) (int64, error) { return a.Add(ctx, key, 0, 0) }
