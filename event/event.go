@@ -9,7 +9,6 @@ package event
 
 import (
 	"cmp"
-	"fmt"
 	"time"
 
 	"github.com/luminyra/dove/envelope"
@@ -51,17 +50,10 @@ const (
 	HeaderEnv  = "Mast-Env"
 )
 
-// Message is the JSON envelope of every mast event.
-type Message[D any] struct {
-	// ID identifies the event: the webhook-id header of a webhook and the
-	// message ID on NATS. It is the same in every delivery, so use it to drop
-	// one already handled. It is not part of the body.
-	ID        string    `json:"-"`
-	Type      Type      `json:"type"`
-	AppID     string    `json:"appId"`
-	Timestamp time.Time `json:"timestamp"`
-	Data      D         `json:"data"`
-}
+// Message is the body of an event, whose Data is that of its Type. ID is the
+// Dove-Id header of a NATS message, or the webhook-id header of a webhook. It
+// is the same in every delivery, so use it to drop one already handled.
+type Message[D any] = envelope.Message[D]
 
 // ReleasePublishedData describes a newly published flag release.
 type ReleasePublishedData struct {
@@ -98,8 +90,11 @@ type ExperimentConcludedData struct {
 
 // EventIngestedData carries a validated, redacted event forwarded downstream.
 type EventIngestedData struct {
-	EventID     string         `json:"eventId"`
-	AppID       string         `json:"appId"`
+	EventID string `json:"eventId"`
+	AppID   string `json:"appId"`
+	// UserID is the SubjectID, under the name that every service's events
+	// share, unless the event is a service's own, of a system: subject.
+	UserID      string         `json:"userId,omitempty"`
 	Env         string         `json:"env"`
 	Name        string         `json:"name"`
 	SubjectID   string         `json:"subjectId,omitempty"`
@@ -116,20 +111,11 @@ type EventIngestedData struct {
 // drop it.
 var ErrMalformed = envelope.ErrMalformed
 
-// TypeOf returns the type of the event in body. Every event of mast has one,
-// so a body without is malformed.
-func TypeOf(body []byte) (Type, error) {
-	t, err := envelope.TypeOf(body)
-	if err == nil && t == "" {
-		err = fmt.Errorf("%w: missing type", ErrMalformed)
-	}
-	return t, err
-}
+// TypeOf returns the type of the event in body.
+func TypeOf(body []byte) (Type, error) { return envelope.TypeOf(body) }
 
 // Decode decodes body, the event whose ID is id, as a Message of D, the data
 // of its type.
 func Decode[D any](id string, body []byte) (Message[D], error) {
-	m, err := envelope.Unmarshal[Message[D]](body)
-	m.ID = id
-	return m, err
+	return envelope.Decode[D](id, body)
 }

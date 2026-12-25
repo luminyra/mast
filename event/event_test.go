@@ -29,7 +29,6 @@ func TestEncodeDecode(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	in := Message[ReleasePublishedData]{
 		Type:      ReleasePublished,
-		AppID:     "app1",
 		Timestamp: now,
 		Data:      ReleasePublishedData{AppID: "app1", Env: "prod", Version: 3, SHA256: "abc"},
 	}
