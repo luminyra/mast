@@ -201,7 +201,7 @@ func newServer(c *ioc.Container, lifecycle *srv.App) (*rest.Server, error) {
 		Base:   edgeHandler,
 	}
 	edgeMux := http.NewServeMux()
-	edgeHandler.Register(edgeMux, edgeIngester)
+	edge.Register(edgeMux, edgeIngester)
 
 	consoleHandler := newConsole(c, auth)
 	httpMiddleware := []func(http.Handler) http.Handler{

@@ -6,13 +6,17 @@ package edge
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
 
 	appflags "github.com/luminyra/mast/internal/application/flags"
+	evdomain "github.com/luminyra/mast/internal/domain/events"
+	"github.com/luminyra/mast/internal/domain/fault"
 	"github.com/luminyra/mast/internal/port/rpc"
+	"github.com/luminyra/seal"
 	"github.com/luminyra/seal/pass"
 	"github.com/luminyra/trans"
 	"github.com/luminyra/vane"
@@ -45,8 +49,11 @@ func (h *Handler) Snapshot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	caller := h.extractCaller(r, appID) //nolint:contextcheck // r carries it.
-	res, err := h.Flags.Snapshot(r.Context(), appID, env, caller)
+	id, known, ok := h.user(w, r, appID) //nolint:contextcheck // r carries it.
+	if !ok {
+		return
+	}
+	res, err := h.Flags.Snapshot(r.Context(), appID, env, caller(r, appID, id, known))
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -87,29 +94,37 @@ func writeError(w http.ResponseWriter, status int, message string) {
 
 // user returns whose request r is, by their access token or the identity that
 // a gateway in front signed. Without either, and with those of another app,
-// it is nobody's. The error is of a token that does not hold.
-func (h *Handler) user(r *http.Request, appID string) (wardsdk.Identity, bool, error) {
+// it is nobody's, and known is false. One whose token does not hold is
+// answered here, and ok is false: read as nobody's, it would get the flags of
+// somebody else and lose the user's events, where a client told 401 gets
+// another token and asks again.
+func (h *Handler) user(w http.ResponseWriter, r *http.Request, appID string) (id wardsdk.Identity, known, ok bool) {
 	if h.Verifier == nil || r.Header.Get("Authorization") == "" && r.Header.Get(pass.HeaderSignature) == "" {
-		return wardsdk.Identity{}, false, nil
+		return wardsdk.Identity{}, false, true
 	}
 	ctx, err := h.Verifier.AuthenticateRequest(r)
-	if err != nil {
-		return wardsdk.Identity{}, false, err
+	switch {
+	case errors.Is(err, seal.ErrKeysUnavailable):
+		h.fail(w, r, fault.Unavailable("the access token cannot be checked now"))
+		return wardsdk.Identity{}, false, false
+	case err != nil:
+		writeError(w, http.StatusUnauthorized, "invalid access token")
+		return wardsdk.Identity{}, false, false
 	}
-	id, ok := wardsdk.FromContext(ctx)
-	return id, ok && id.UserID != "" && id.AppID == appID, nil
+	id, found := wardsdk.FromContext(ctx)
+	return id, found && id.UserID != "" && id.AppID == appID, true
 }
 
-// extractCaller returns whom flags are evaluated for: the user, or else the
-// anonymous ID that the client names.
-func (h *Handler) extractCaller(r *http.Request, appID string) vane.Context {
+// caller returns whom flags are evaluated for: the user when known, or else
+// the anonymous ID that the client names, which is never taken for a user's.
+func caller(r *http.Request, appID string, id wardsdk.Identity, known bool) vane.Context {
 	platform, version := r.Header.Get("X-Platform"), r.Header.Get("X-Client-Version")
-	if id, ok, err := h.user(r, appID); ok && err == nil {
+	if known {
 		return rpc.UserContext(id, appID, platform, version)
 	}
 	return vane.Context{
 		App:           appID,
-		Subject:       cmp.Or(r.Header.Get("X-Anonymous-Id"), r.URL.Query().Get("anonymous_id")),
+		Subject:       evdomain.AnonymousSubject(cmp.Or(r.Header.Get("X-Anonymous-Id"), r.URL.Query().Get("anonymous_id"))),
 		Platform:      platform,
 		ClientVersion: version,
 	}
@@ -129,21 +144,40 @@ func (h *Handler) writeCORS(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// Routes are the endpoints, by method and path. All are open to everybody:
-// whoever asks without a user's token is nobody in particular.
-func (h *Handler) Routes(ingester *Ingester) map[string]http.HandlerFunc {
-	return map[string]http.HandlerFunc{
-		"GET /v1/edge/apps/{app_id}/envs/{env}/snapshot":     h.Snapshot,
-		"OPTIONS /v1/edge/apps/{app_id}/envs/{env}/snapshot": h.Snapshot,
-		"POST /v1/edge/apps/{app_id}/events":                 ingester.Ingest,
-		"OPTIONS /v1/edge/apps/{app_id}/events":              ingester.Ingest,
+// Route is an endpoint of the edge, and who may call it.
+type Route struct {
+	// Public is open to everybody: whoever asks without a user's token is
+	// nobody in particular. The edge knows no keys and no roles, so that a
+	// route which does not say so is refused to everybody.
+	Public bool
+	serve  func(ig *Ingester, w http.ResponseWriter, r *http.Request)
+}
+
+func snapshot(ig *Ingester, w http.ResponseWriter, r *http.Request) { ig.Base.Snapshot(w, r) }
+
+// Routes are the endpoints, by method and path.
+var Routes = map[string]Route{
+	"GET /v1/edge/apps/{app_id}/envs/{env}/snapshot":     {Public: true, serve: snapshot},
+	"OPTIONS /v1/edge/apps/{app_id}/envs/{env}/snapshot": {Public: true, serve: snapshot},
+	"POST /v1/edge/apps/{app_id}/events":                 {Public: true, serve: (*Ingester).Ingest},
+	"OPTIONS /v1/edge/apps/{app_id}/events":              {Public: true, serve: (*Ingester).Ingest},
+}
+
+// guarded lets through who may call route.
+func guarded(route Route, ingester *Ingester) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !route.Public {
+			writeError(w, http.StatusForbidden, "this endpoint does not say who may call it")
+			return
+		}
+		route.serve(ingester, w, r)
 	}
 }
 
 // Register mounts edge routes onto mux.
-func (h *Handler) Register(mux *http.ServeMux, ingester *Ingester) {
-	for pattern, handler := range h.Routes(ingester) {
-		mux.HandleFunc(pattern, handler)
+func Register(mux *http.ServeMux, ingester *Ingester) {
+	for pattern, route := range Routes {
+		mux.HandleFunc(pattern, guarded(route, ingester))
 	}
 }
 

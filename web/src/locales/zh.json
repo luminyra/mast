@@ -585,6 +585,7 @@
     "data": "数据",
     "dataHint": "事件的接收速率和保留时间。",
     "limit": "速率限制",
+    "clientLimit": "每个用户或地址",
     "limitValue": "每 {{window}} {{events}} 条",
     "noLimit": "不限制",
     "rollup": "图表数据",
@@ -639,7 +640,10 @@
     "nul": "ID 中有不允许的字符",
     "badPage": "列表已经更新，请刷新页面。",
     "platformID": "以 {{name}} 开头的事件 ID 只能由平台服务使用",
-    "platformSource": "以 {{name}} 开头的来源只能由平台服务使用"
+    "platformSource": "以 {{name}} 开头的来源只能由平台服务使用",
+    "platformName": "以 {{name}} 开头的事件只能由平台和你的后端上报",
+    "clientID": "以 {{name}} 开头的事件 ID 只用于浏览器和客户端上报的事件",
+    "notAUser": "匿名 ID 只能关联到用户，不能关联到另一个匿名 ID"
   },
   "ways": {
     "title": "开关如何取值",

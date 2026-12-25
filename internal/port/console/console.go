@@ -94,9 +94,11 @@ type Rollup struct {
 	DayEvery string `json:"dayEvery"`
 }
 
-// Limits is how many events an app may send in a window.
+// Limits is how many events an app's backend may send in a window, and all of
+// its users and visitors together, and how many each of those.
 type Limits struct {
 	IngestPerWindow int    `json:"ingestPerWindow"`
+	ClientPerWindow int    `json:"clientPerWindow"`
 	Window          string `json:"window"`
 }
 

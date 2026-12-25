@@ -99,6 +99,8 @@ export function SettingsPage() {
                 align="end"
                 items={[
                   [t("settings.limit"), d.limits.ingestPerWindow > 0 ? t("settings.limitValue", { events: d.limits.ingestPerWindow.toLocaleString(), window: goDuration(d.limits.window) }) : t("settings.noLimit")],
+                  // An older mast does not say.
+                  d.limits.clientPerWindow !== undefined && [t("settings.clientLimit"), d.limits.clientPerWindow > 0 ? t("settings.limitValue", { events: d.limits.clientPerWindow.toLocaleString(), window: goDuration(d.limits.window) }) : t("settings.noLimit")],
                   [t("settings.rollup"), t("settings.rollupValue", { every: goDuration(d.rollup.every), dayEvery: goDuration(d.rollup.dayEvery) })],
                   [t("settings.archive"), d.archive.enabled ? t("settings.archiveValue", { age: goDuration(d.archive.hotMaxAge) }) : <OnOff on={false} />],
                   d.archive.enabled && [d.archive.kind === "bucket" ? t("settings.bucket") : t("settings.directory"), <Mono>{d.archive.location}</Mono>],

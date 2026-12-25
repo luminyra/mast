@@ -3,16 +3,15 @@ package edge
 import (
 	"compress/gzip"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
+	"net/netip"
 	"slices"
 	"time"
 
 	appevents "github.com/luminyra/mast/internal/application/events"
 	evdomain "github.com/luminyra/mast/internal/domain/events"
-	"github.com/luminyra/mast/internal/domain/fault"
-	"github.com/luminyra/seal"
+	"github.com/luminyra/trans"
 )
 
 const maxIngestBodyBytes = 1 << 20 // 1 MiB per batch
@@ -75,28 +74,17 @@ func (ig *Ingester) Ingest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Not read as nobody's: the user's events would be rejected for good,
-	// where a client told 401 gets another token and sends them again.
-	id, known, err := ig.Base.user(r, appID) //nolint:contextcheck // r carries it.
-	if errors.Is(err, seal.ErrKeysUnavailable) {
-		ig.Base.fail(w, r, fault.Unavailable("the access token cannot be checked now"))
+	id, known, ok := ig.Base.user(w, r, appID) //nolint:contextcheck // r carries it.
+	if !ok {
 		return
 	}
-	if err != nil {
-		writeError(w, http.StatusUnauthorized, "invalid access token")
-		return
-	}
-	var by appevents.Reporter
+	by := appevents.Reporter{Address: address(r)}
 	if known {
 		by = appevents.Reporter{SubjectID: id.UserID, OrgID: id.OrganizationID}
 	}
 
 	batch := make([]evdomain.Event, 0, len(req.Events))
 	for _, in := range req.Events {
-		src := in.Source
-		if src == "" {
-			src = "edge"
-		}
 		var occ time.Time
 		if in.OccurredAt != nil {
 			occ = *in.OccurredAt
@@ -108,7 +96,7 @@ func (ig *Ingester) Ingest(w http.ResponseWriter, r *http.Request) {
 			SubjectID:   in.SubjectID,
 			AnonymousID: in.AnonymousID,
 			OrgID:       in.OrgID,
-			Source:      src,
+			Source:      in.Source,
 			Value:       in.Value,
 			Properties:  in.Properties,
 			OccurredAt:  occ,
@@ -136,4 +124,19 @@ func (ig *Ingester) Ingest(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
 	_, _ = w.Write(body)
+}
+
+// address is where r comes from, after any trusted proxies. All of an IPv6
+// /64 is one: a single client often has it whole.
+func address(r *http.Request) string {
+	ip, err := netip.ParseAddr(trans.RemoteIP(r))
+	if err != nil {
+		return r.RemoteAddr
+	}
+	ip = ip.Unmap().WithZone("")
+	if ip.Is4() {
+		return ip.String()
+	}
+	prefix, _ := ip.Prefix(64) // It takes every IPv6 address.
+	return prefix.String()
 }

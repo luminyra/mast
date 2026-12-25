@@ -45,6 +45,8 @@ type Store interface {
 	// DeleteIngestErrors deletes those recorded before a time.
 	DeleteIngestErrors(ctx context.Context, before time.Time) error
 
+	// UpsertAlias links a's anonymous ID to its subject. The time of an
+	// earlier link stays, for what came since to stay nobody's.
 	UpsertAlias(ctx context.Context, a domain.Alias) error
 	// ClaimAlias is UpsertAlias that leaves the alias of another subject as
 	// it is and reports false.
@@ -52,6 +54,8 @@ type Store interface {
 	// ResolveAliases returns the subject of each of anonymousIDs that has one.
 	ResolveAliases(ctx context.Context, appID string, anonymousIDs []string) (map[string]string, error)
 
+	// ListRecentEvents takes as subjectID a user, or anon:<ID> for what
+	// carries an anonymous ID.
 	ListRecentEvents(ctx context.Context, appID, env, name, subjectID string, before Position, limit int) ([]domain.Event, error)
 	ListIngestErrors(ctx context.Context, appID string, before Position, limit int) ([]domain.IngestError, error)
 
@@ -77,9 +81,12 @@ type Archive interface {
 	PutObject(ctx context.Context, key string, contentType string, r io.Reader, size int64) error
 }
 
-// RateLimiter caps ingest volume per app or caller key.
+// RateLimiter caps how many events are taken.
 type RateLimiter interface {
+	// Allow counts n events towards the limit of an app.
 	Allow(ctx context.Context, key string, n int) (bool, error)
+	// AllowClient counts them towards the lower one of a single client.
+	AllowClient(ctx context.Context, key string, n int) (bool, error)
 }
 
 // Publisher forwards accepted, redacted events to NATS JetStream / webhooks.
