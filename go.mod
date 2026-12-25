@@ -11,7 +11,7 @@ require (
 	github.com/luminyra/disc v0.6.0
 	github.com/luminyra/disc/consul v0.6.0
 	github.com/luminyra/dove v0.6.0
-	github.com/luminyra/dove/nats v0.9.1-0.20261225144053-88ea5e00eadb
+	github.com/luminyra/dove/nats v0.9.1-0.20261225153123-b8c4b92cd49d
 	github.com/luminyra/dove/outbox v0.6.0
 	github.com/luminyra/errs v0.2.0
 	github.com/luminyra/hail v0.10.0
@@ -20,7 +20,7 @@ require (
 	github.com/luminyra/mast/api v0.1.0
 	github.com/luminyra/mast/event v0.1.1-0.20261225133354-ec6f1c312c38
 	github.com/luminyra/obs/otelcask v0.1.5
-	github.com/luminyra/obs/oteldove v0.3.2-0.20261225141407-08958ac9789a
+	github.com/luminyra/obs/oteldove v0.3.2-0.20261225153127-cfad67c3ed5f
 	github.com/luminyra/obs/otelhail v0.1.3
 	github.com/luminyra/obs/otelresil v0.3.1
 	github.com/luminyra/obs/oteltrans v0.5.0
@@ -41,7 +41,7 @@ require (
 	github.com/luminyra/veto v0.4.0
 	github.com/luminyra/wake v0.3.0
 	github.com/luminyra/ward/event v0.4.1-0.20261225132453-ebb39f879226
-	github.com/luminyra/ward/sdk v0.10.1-0.20261225145946-1d3014cf3e2c
+	github.com/luminyra/ward/sdk v0.10.1-0.20261225154106-dd7745d3947e
 	github.com/nats-io/nats.go v1.56.0
 	go.opentelemetry.io/otel/metric v1.48.0
 	google.golang.org/genproto/googleapis/api v0.0.0-20261214173527-5f09e1c32006

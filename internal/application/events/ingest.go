@@ -274,8 +274,9 @@ type rejected struct {
 }
 
 // withoutErased returns valid and bad without the events of deleted users,
-// and without those of their anonymous IDs that occurred before the deletion:
-// they come late, or again, and would bring back what was deleted. No user is
+// and without those of their anonymous IDs that occurred up to the end of the
+// hour of the deletion: they come late, or again, and would bring back what
+// was deleted. No user is
 // deleted from now until the transaction ends.
 func (s *Service) withoutErased(ctx context.Context, appID string, valid []domain.Event, bad []rejected) ([]domain.Event, []rejected, error) {
 	if err := s.store.LockIdentities(ctx, appID, false); err != nil {
@@ -305,12 +306,10 @@ func (s *Service) withoutErased(ctx context.Context, appID string, valid []domai
 	}
 	erased := func(ev domain.Event) bool {
 		if ev.SubjectID != "" {
-			_, ok := erasedUsers[ev.SubjectID]
-			return ok
+			return erasedUsers[ev.SubjectID]
 		}
-		_, user := erasedUsers[ev.AnonymousID]
-		at, visitor := erasedVisitors[ev.AnonymousID]
-		return user || visitor && !ev.OccurredAt.After(at)
+		until, visitor := erasedVisitors[ev.AnonymousID]
+		return erasedUsers[ev.AnonymousID] || visitor && !ev.OccurredAt.After(until)
 	}
 	// Copies, for the transaction may run again.
 	valid = slices.DeleteFunc(slices.Clone(valid), erased)

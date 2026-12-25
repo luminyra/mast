@@ -29,6 +29,9 @@ type Store interface {
 
 // ExposureEventReader loads exposure and outcome events for statistical evaluation.
 type ExposureEventReader interface {
+	// Snapshot runs fn, in which every read finds the events as they were at
+	// the first. It cannot run in a transaction.
+	Snapshot(ctx context.Context, fn func(ctx context.Context) error) error
 	ListExposures(ctx context.Context, appID, env, flagKey string, start, end time.Time) ([]domain.Exposure, error)
 	ListOutcomes(ctx context.Context, appID, env string, eventNames []string, start, end time.Time) ([]domain.OutcomeEvent, error)
 }

@@ -247,14 +247,26 @@ func registerAdapters(c *ioc.Container) {
 		return s, nil
 	})
 	c.Provide(func(c *ioc.Container) (*appevents.Service, error) {
-		return appevents.New(
+		svc := appevents.New(
 			c.Need[*persistence.EventStore](),
 			c.Need[appevents.Archive](),
 			c.Need[*limits.Limiter](),
 			c.Need[*outbound.Publisher](),
 			c.Need[eventIDGen](),
 			c.Need[appflags.Audit](),
-		), nil
+		)
+		left, err := c.Need[*telemetry.Instruments]().MeterProvider().Meter("github.com/luminyra/mast").Int64Counter("mast.archive.objects.unreadable",
+			metric.WithUnit("{object}"), metric.WithDescription("Objects of the archive that deleted users could not be taken out of."))
+		if err != nil {
+			return nil, err
+		}
+		left.Add(context.Background(), 0) // for an alert to have it before the first
+		logger := c.Need[*slog.Logger]()
+		svc.Unreadable = func(ctx context.Context, key string, err error) {
+			left.Add(ctx, 1)
+			logger.ErrorContext(ctx, "an object of the archive cannot be read or written, so deleted users may still be in it; repair it, or delete it", slog.String("key", key), slog.Any("error", err))
+		}
+		return svc, nil
 	})
 	c.Provide(func(c *ioc.Container) (*appexp.Service, error) {
 		return appexp.New(

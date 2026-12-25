@@ -19,7 +19,6 @@ import (
 	appevents "github.com/luminyra/mast/internal/application/events"
 	evdomain "github.com/luminyra/mast/internal/domain/events"
 	"github.com/luminyra/mast/internal/domain/fault"
-	ward "github.com/luminyra/ward/event"
 	"github.com/nats-io/nats.go/jetstream"
 )
 
@@ -62,9 +61,6 @@ func NewConsumer(js jetstream.JetStream, cfg SourceConfig, events Events, apps [
 	return consumer, nil
 }
 
-// userDeleted is the name of the event that tells of a deleted user.
-const userDeleted = "ward." + string(ward.UserDeleted)
-
 func handler(cfg SourceConfig, events Events, apps []string, logger *slog.Logger) dove.Handler {
 	return func(ctx context.Context, msg dove.Message) error {
 		ev, err := Decode(cfg.Name, msg)
@@ -80,7 +76,7 @@ func handler(cfg SourceConfig, events Events, apps []string, logger *slog.Logger
 			return nil
 		}
 		ev.Env = cmp.Or(cfg.Env, "prod")
-		if ev.Name == userDeleted {
+		if ev.Name == evdomain.UserDeleted {
 			_, err = events.DeleteUser(ctx, ev.AppID, ev.SubjectID, ev)
 			if code, _ := errs.Code.From(err); code == fault.CodeInvalidArgument {
 				logger.WarnContext(ctx, "a deletion of no user skipped", slog.String("id", msg.ID), slog.Any("error", err))

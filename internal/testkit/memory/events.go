@@ -52,13 +52,13 @@ func (m *Events) Delete(app, subject string, at time.Time) {
 
 func (m *Events) LockIdentities(context.Context, string, bool) error { return nil }
 
-func (m *Events) ErasedIdentities(_ context.Context, app string, users, anonymousIDs []string) (erasedUsers, erasedVisitors map[string]time.Time, err error) {
+func (m *Events) ErasedIdentities(_ context.Context, app string, users, anonymousIDs []string) (erasedUsers map[string]bool, erasedVisitors map[string]time.Time, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	erasedUsers, erasedVisitors = map[string]time.Time{}, map[string]time.Time{}
+	erasedUsers, erasedVisitors = map[string]bool{}, map[string]time.Time{}
 	for _, id := range users {
-		if at, ok := m.deleted[app+":"+id]; ok {
-			erasedUsers[id] = at
+		if _, ok := m.deleted[app+":"+id]; ok {
+			erasedUsers[id] = true
 		}
 	}
 	for _, id := range anonymousIDs {
@@ -68,6 +68,8 @@ func (m *Events) ErasedIdentities(_ context.Context, app string, users, anonymou
 	}
 	return erasedUsers, erasedVisitors, nil
 }
+
+func (m *Events) Snapshot(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) }
 
 func (m *Events) LockEvents(_ context.Context, app string, ids []string) (map[string]evdomain.Event, error) {
 	m.mu.Lock()

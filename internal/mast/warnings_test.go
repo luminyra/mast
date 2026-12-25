@@ -92,13 +92,15 @@ func TestWarnsOfAProxyOnce(t *testing.T) {
 		trusted []netip.Prefix
 		peer    string
 		warns   int
+		from    string // what the log says of the peer
 	}{
-		"none listed":         {nil, "198.51.100.7:1234", 1},
-		"another listed":      {prefixes("10.0.0.0/8", "2001:db8::/32"), "198.51.100.7:1234", 1},
-		"listed":              {prefixes("10.0.0.0/8", "198.51.100.0/24"), "198.51.100.7:1234", 0},
-		"listed, mapped":      {prefixes("198.51.100.0/24"), "[::ffff:198.51.100.7]:1234", 0},
-		"listed, with a zone": {prefixes("fe80::/10"), "[fe80::1%eth0]:1234", 0},
-		"no address":          {prefixes("0.0.0.0/0"), "@", 1},
+		// It may be a visitor's, who sent the header without any proxy.
+		"none listed":         {nil, "198.51.100.7:1234", 1, `from="a public address"`},
+		"another listed":      {prefixes("192.168.0.0/16", "2001:db8::/32"), "10.0.0.7:1234", 1, "from=10.0.0.7"},
+		"listed":              {prefixes("10.0.0.0/8", "198.51.100.0/24"), "198.51.100.7:1234", 0, ""},
+		"listed, mapped":      {prefixes("198.51.100.0/24"), "[::ffff:198.51.100.7]:1234", 0, ""},
+		"listed, with a zone": {prefixes("fe80::/10"), "[fe80::1%eth0]:1234", 0, ""},
+		"no address":          {prefixes("0.0.0.0/0"), "@", 1, `from="no address`},
 	} {
 		var log bytes.Buffer
 		served := 0
@@ -113,6 +115,9 @@ func TestWarnsOfAProxyOnce(t *testing.T) {
 			if n := strings.Count(log.String(), "http.trusted_proxies"); n != min(served-1, tt.warns) {
 				t.Errorf("%s, after %d requests: %d warnings: %s", name, served, n, &log)
 			}
+		}
+		if !strings.Contains(log.String(), tt.from) || strings.Contains(log.String(), "198.51.100") {
+			t.Errorf("%s: the log says %s", name, &log)
 		}
 		if served != 3 {
 			t.Errorf("%s: %d requests served, want all 3", name, served)

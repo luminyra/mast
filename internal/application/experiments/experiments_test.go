@@ -20,6 +20,10 @@ func (r staticReader) ListExposures(_ context.Context, _, _, _ string, _, _ time
 	return r.exposures, nil
 }
 
+func (staticReader) Snapshot(ctx context.Context, fn func(context.Context) error) error {
+	return fn(ctx)
+}
+
 func (r staticReader) ListOutcomes(_ context.Context, _, _ string, _ []string, _, _ time.Time) ([]domain.OutcomeEvent, error) {
 	return r.outcomes, nil
 }

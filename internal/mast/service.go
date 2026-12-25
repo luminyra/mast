@@ -219,12 +219,16 @@ func newServer(c *ioc.Container, lifecycle *srv.App) (*rest.Server, error) {
 		}))
 	}
 	httpMiddleware = append(httpMiddleware, consoleHandler.Wrap)
-	httpMiddleware = append([]func(http.Handler) http.Handler{warnOfProxy(cfg.HTTP.TrustedProxies, logger)}, httpMiddleware...)
 	if id != nil {
 		middleware = append([]mw.Server{mw.Workload(id.Authenticate)}, middleware...)
 		httpMiddleware = append([]func(http.Handler) http.Handler{id.HTTP}, httpMiddleware...)
 		lifecycle.Add(srv.Worker("identity", id.Run))
 	}
+	// Not the server's own TrustedProxies: that is done before any middleware,
+	// and nothing after it sees whom a request came from.
+	httpMiddleware = append([]func(http.Handler) http.Handler{
+		warnOfProxy(cfg.HTTP.TrustedProxies, logger), trans.TrustProxies(cfg.HTTP.TrustedProxies...),
+	}, httpMiddleware...)
 
 	server := rest.NewServer(rest.ServerOptions{
 		GRPCAddr:        cfg.GRPC.Addr,
@@ -237,7 +241,6 @@ func newServer(c *ioc.Container, lifecycle *srv.App) (*rest.Server, error) {
 		Gateway:         rest.Options{ForwardHeaders: wardsdk.GatewayHeaders, CrossOrigin: trustedOrigins(cfg.HTTP.CORSOrigins)},
 		Ready:           lifecycle.ReadyHandler(),
 		Instrumentation: oteltrans.Instrumentation(c.Need[*telemetry.Instruments]()),
-		TrustedProxies:  cfg.HTTP.TrustedProxies,
 	})
 	if err := mastv1.RegisterFlagServiceTrans(server.Gateway(), &rpc.Flags{Service: c.Need[*appflags.Service](), Auth: auth}); err != nil {
 		return nil, err
@@ -338,14 +341,23 @@ func newDispatcher(c *ioc.Container) (*hail.Dispatcher, error) {
 }
 
 // warnOfProxy says once that requests come through a proxy that is not among
-// trusted. All behind it are then one address, with one limit on events.
+// trusted. All behind it are then one address, with one limit on events. It
+// goes before trans.TrustProxies, which puts the visitor's address in place of
+// the proxy's.
 func warnOfProxy(trusted []netip.Prefix, logger *slog.Logger) func(http.Handler) http.Handler {
 	var warned atomic.Bool
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Header.Get("X-Forwarded-For") != "" && !warned.Load() && !trustedPeer(trusted, r) && warned.CompareAndSwap(false, true) {
+				// A public address may be a visitor's, who can send the header too.
+				from := "a public address"
+				if peer, err := netip.ParseAddr(trans.RemoteIP(r)); err != nil {
+					from = "no address, such as a socket"
+				} else if peer = peer.Unmap(); peer.IsPrivate() || peer.IsLoopback() || peer.IsLinkLocalUnicast() {
+					from = peer.String()
+				}
 				logger.WarnContext(r.Context(), "a request has X-Forwarded-For, but http.trusted_proxies does not list the address it came from: if that is your proxy or gateway, all visitors share its address and one limit on events; list it there",
-					slog.String("from", trans.RemoteIP(r)))
+					slog.String("from", from))
 			}
 			next.ServeHTTP(w, r)
 		})

@@ -17,9 +17,10 @@ All notable changes to mast are documented in this file.
   CREATE UNIQUE INDEX erasure_key_one_idx ON erasure_key ((true));
   INSERT INTO erasure_key (secret) VALUES (sha256(convert_to(gen_random_uuid()::text || gen_random_uuid()::text, 'UTF8')));
   CREATE TABLE erased_identities (
-      app_id    TEXT NOT NULL,
-      digest    TEXT NOT NULL,
-      erased_at TIMESTAMPTZ NOT NULL,
+      app_id TEXT NOT NULL,
+      digest TEXT NOT NULL,
+      until  TIMESTAMPTZ NULL,
+      mixed  BOOLEAN NOT NULL DEFAULT false,
       PRIMARY KEY (app_id, digest)
   );
   CREATE TABLE erasures (
@@ -49,9 +50,10 @@ All notable changes to mast are documented in this file.
       app_id   TEXT NOT NULL,
       stage    TEXT NOT NULL,
       position TEXT NOT NULL DEFAULT '',
+      failed   INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (app_id, stage)
   );
-  UPDATE cask_migrations SET checksum = '00529cd1c6db9a823bb051d17d0c949c9cbd2e49ad2f66df06b42b399a1527f5' WHERE version = 1;
+  UPDATE cask_migrations SET checksum = '0c07a3237922500ce8e8250945049fc93cdd1437a9f50bba51970c5edc5ad154' WHERE version = 1;
   COMMIT;
   ```
 
@@ -59,7 +61,7 @@ All notable changes to mast are documented in this file.
 - Replace till and mast together, as said under Changed: stop till, let mast take what waits in till's stream, and start both anew. ward, lark and bell can go before or after.
 - The upgrade deletes nobody whom ward deleted before it. Once mast runs, [have `mast user delete` find them](README.md#deletions-that-mast-missed), which takes a secret key of each app from ward, `ward.secret_keys`.
 - With the archive in S3, let its key list the bucket and get objects besides putting them. In a bucket that keeps old versions, have those expire.
-- Alert on `messaging_client_connected`, since `/readyz` no longer tells that NATS is away.
+- Alert on `messaging_client_connected`, since `/readyz` no longer tells that NATS is away, and with the archive on `mast_archive_objects_unreadable_total`.
 - No setting has to change. `archive.erase_every` and `[ward]` are new; take them out before going back to an older mast, which refuses them.
 
 ### Added
@@ -67,6 +69,7 @@ All notable changes to mast are documented in this file.
 - **When ward deletes a user, mast deletes what it stores of them**: their anonymous IDs at once, and then, in the background, who they were in stored events, rejected events, queues and the archive. Metric series and experiments keep their numbers. Events of theirs that arrive late or again are not taken, and linking an anonymous ID to them fails with `MAST_CONFLICT`. The README says [what is deleted, replaced and kept, and for how long](README.md#when-a-user-is-deleted). mast stored `user.deleted` as an event and did no more.
 - `mast user delete` finds and deletes users whose deletion mast missed: it asks ward about each that it has something of, with `ward.secret_keys` at `ward.origin`, and only lists them without `-yes`. `mast user status` shows what is under way and which flag rules name a deleted user. mast changes no rule on its own, and logs a warning.
 - `archive.erase_every` (`MAST_ARCHIVE_ERASE_EVERY`), 24 hours by default: how often deleted users are taken out of the archive.
+- `mast_archive_objects_unreadable_total`: objects of the archive that deleted users could not be taken out of, since they could not be read or written. The log has their keys.
 - `NewConsumer`, `Subjects` and `Events.Dove` in the SDK receive mast's events over NATS, with the same functions as the webhook.
 - `messaging_client_connected{messaging_system="nats"}`: whether mast is connected to NATS.
 - `data.userId` in `event.ingested`: the user the event is about, under the name that all services' events share.

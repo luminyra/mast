@@ -1,6 +1,7 @@
 package events
 
 import (
+	"context"
 	"time"
 )
 
@@ -17,6 +18,9 @@ type Service struct {
 	// EraseBatch is how many events EraseStored looks at in a transaction.
 	// Zero means 1000.
 	EraseBatch int
+	// Unreadable, when set, is told of each object of the archive that
+	// EraseArchived has to leave as it is.
+	Unreadable func(ctx context.Context, key string, err error)
 }
 
 // New constructs an events Service. A nil audit records nothing.

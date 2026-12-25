@@ -165,11 +165,15 @@ INSERT INTO erasure_key (secret) VALUES (sha256(convert_to(gen_random_uuid()::te
 
 -- The deleted users and their anonymous IDs, kept so that nothing of theirs
 -- that arrives late is stored again. A digest tells whether a given ID was
--- deleted, and nothing about which events were its.
+-- deleted, and as little as it can of when: until, up to when an event under an
+-- anonymous ID counts as late, is a full hour and is empty for users, and mixed
+-- rows were written anew together, in the order of their digests, so that
+-- neither xmin nor their place says what else was written with them.
 CREATE TABLE erased_identities (
-    app_id    TEXT NOT NULL,
-    digest    TEXT NOT NULL,
-    erased_at TIMESTAMPTZ NOT NULL,
+    app_id TEXT NOT NULL,
+    digest TEXT NOT NULL,
+    until  TIMESTAMPTZ NULL,
+    mixed  BOOLEAN NOT NULL DEFAULT false,
     PRIMARY KEY (app_id, digest)
 );
 
@@ -186,8 +190,9 @@ CREATE TABLE erasures (
 );
 CREATE INDEX erasures_stage_idx ON erasures (stage, app_id, erased_at);
 
--- The anonymous IDs of users whose deletion is under way, taken from
--- identity_aliases: they stand for events received after since and up to until.
+-- The anonymous IDs of users whose deletion is under way, from
+-- identity_aliases and from events that were theirs alone: they stand for
+-- events received after since and up to until.
 CREATE TABLE erasure_visitors (
     erasure_id   TEXT NOT NULL REFERENCES erasures (id) ON DELETE CASCADE,
     app_id       TEXT NOT NULL,
@@ -201,10 +206,12 @@ CREATE TABLE erasure_visitors (
 );
 CREATE INDEX erasure_visitors_erasure_idx ON erasure_visitors (erasure_id);
 
--- How far the search of an app's events or archive for deleted users got.
+-- How far the search of an app's events or archive for deleted users got, and
+-- how many objects of the archive it could not read or write.
 CREATE TABLE erasure_scans (
     app_id   TEXT NOT NULL,
     stage    TEXT NOT NULL,
     position TEXT NOT NULL DEFAULT '',
+    failed   INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (app_id, stage)
 );
