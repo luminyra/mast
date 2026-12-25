@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"github.com/luminyra/cask"
@@ -201,7 +202,7 @@ func newServer(c *ioc.Container, lifecycle *srv.App) (*rest.Server, error) {
 		Base:   edgeHandler,
 	}
 	edgeMux := http.NewServeMux()
-	edgeHandler.Register(edgeMux, edgeIngester)
+	edge.Register(edgeMux, edgeIngester)
 
 	consoleHandler := newConsole(c, auth)
 	httpMiddleware := []func(http.Handler) http.Handler{
@@ -226,6 +227,9 @@ func newServer(c *ioc.Container, lifecycle *srv.App) (*rest.Server, error) {
 		}))
 	}
 	httpMiddleware = append(httpMiddleware, consoleHandler.Wrap)
+	if len(cfg.HTTP.TrustedProxies) == 0 {
+		httpMiddleware = append([]func(http.Handler) http.Handler{warnOfProxy(logger)}, httpMiddleware...)
+	}
 	if id != nil {
 		middleware = append([]mw.Server{mw.Workload(id.Authenticate)}, middleware...)
 		httpMiddleware = append([]func(http.Handler) http.Handler{id.HTTP}, httpMiddleware...)
@@ -341,4 +345,19 @@ func newDispatcher(c *ioc.Container) (*hail.Dispatcher, error) {
 		Middleware: []hail.Middleware{otelhail.Middleware(ins)},
 		Extract:    otelhail.Extract(ins),
 	})
+}
+
+// warnOfProxy says once that requests come through a proxy that mast was not
+// told of. All behind it are then one address, with one limit on events.
+func warnOfProxy(logger *slog.Logger) func(http.Handler) http.Handler {
+	var warned atomic.Bool
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("X-Forwarded-For") != "" && warned.CompareAndSwap(false, true) {
+				logger.WarnContext(r.Context(), "a request has X-Forwarded-For, but http.trusted_proxies is not set: if mast is behind a proxy or a gateway, all visitors share its address and one limit on events; list its address there",
+					slog.String("from", trans.RemoteIP(r)))
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 }

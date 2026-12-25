@@ -73,3 +73,24 @@ func TestHandler(t *testing.T) {
 		t.Errorf("an RPC's path = %d, want it passed on", code)
 	}
 }
+
+// An endpoint that does not say who may call it is refused to everybody, with
+// an app in its path or without.
+func TestUndeclaredRoutesAreRefused(t *testing.T) {
+	for _, pattern := range []string{"GET /v1/new", "GET /v1/apps/{app_id}/new"} {
+		console.Routes[pattern] = console.Route{}
+		t.Cleanup(func() { delete(console.Routes, pattern) })
+	}
+	h := &console.Handler{
+		Auth:   rpc.NewAuth([]string{"shop"}, map[string][]string{"shop": {"mk_shop"}}, map[string]map[string][]string{"shop": {"prod": {"mr_shop"}}}, map[string]string{"ops": "mo_ops"}, nil),
+		Logger: slog.New(slog.DiscardHandler),
+	}
+	srv := h.Wrap(http.NotFoundHandler())
+	for _, path := range []string{"/v1/new", "/v1/apps/shop/new"} {
+		for token, want := range map[string]int{"": 401, "mo_ops": 403, "mk_shop": 403, "mr_shop": 403} {
+			if code := get(t, srv, path, token, nil); code != want {
+				t.Errorf("%s with %q = %d, want %d", path, token, code, want)
+			}
+		}
+	}
+}

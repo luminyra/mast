@@ -224,7 +224,8 @@ func (r *Reporter) enqueue(ev TrackEvent) bool {
 	return fits
 }
 
-// Alias links a pre-login anonymous_id to a ward subject_id immediately.
+// Alias links a pre-login anonymous_id to a ward subject_id immediately: what
+// mast got under it until then counts as the subject's.
 func (r *Reporter) Alias(ctx context.Context, anonymousID, subjectID string) error {
 	_, err := r.client.Events.AliasIdentity(ctx, &mastv1.AliasIdentityRequest{
 		AppId:       r.cfg.AppID,

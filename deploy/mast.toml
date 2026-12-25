@@ -79,7 +79,15 @@ instances = "2m"
 rejected_events = "168h"
 
 [limits]
+# What may be reported of an app: by its backends, by all of its users
+# together, and by all visitors together, who have no access token. One of
+# them may report client_per_window: a user by their token, a visitor by
+# address. Behind a proxy or a gateway, set http.trusted_proxies, or all
+# visitors have its address and share one limit.
 ingest_per_window = 10000
+users_per_window = 10000
+visitors_per_window = 10000
+client_per_window = 1000
 window = "1m"
 
 [log]

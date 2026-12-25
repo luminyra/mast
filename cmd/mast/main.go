@@ -35,7 +35,7 @@ func run(ctx context.Context, args []string, stdout io.Writer, lookup func(strin
 	}
 	switch command {
 	case "check":
-		return check(args[1:], stdout, lookup)
+		return check(ctx, args[1:], stdout, lookup)
 	case "key":
 		return genKey(args[1:], stdout)
 	case "version":
@@ -45,10 +45,15 @@ func run(ctx context.Context, args []string, stdout io.Writer, lookup func(strin
 	return mast.Run(ctx, args, mast.Options{Version: srv.Version(), Lookup: lookup})
 }
 
-func check(args []string, stdout io.Writer, lookup func(string) (string, bool)) error {
+func check(ctx context.Context, args []string, stdout io.Writer, lookup func(string) (string, bool)) error {
 	cfg, err := mast.Load(args, lookup, stdout)
 	if err != nil {
 		return err
+	}
+	for _, w := range cfg.Warnings(ctx) {
+		if _, err := fmt.Fprintln(stdout, "warning:", w); err != nil {
+			return err
+		}
 	}
 	_, err = fmt.Fprintf(stdout, "configuration ok: %d apps\n", len(cfg.Apps))
 	return err

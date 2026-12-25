@@ -3,6 +3,7 @@ package memory
 import (
 	"context"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -24,7 +25,7 @@ type Events struct {
 	events  []evdomain.Event
 	seen    map[string]struct{}
 	errors  []evdomain.IngestError
-	aliases map[string]string
+	aliases map[string]evdomain.Alias
 }
 
 // NewEvents returns an empty store.
@@ -32,7 +33,7 @@ func NewEvents() *Events {
 	return &Events{
 		schemas: map[string]evdomain.Schema{},
 		seen:    map[string]struct{}{},
-		aliases: map[string]string{},
+		aliases: map[string]evdomain.Alias{},
 	}
 }
 
@@ -98,18 +99,37 @@ func (m *Events) RecordIngestErrors(_ context.Context, errs []evdomain.IngestErr
 func (m *Events) UpsertAlias(_ context.Context, a evdomain.Alias) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.aliases[a.AppID+":"+a.AnonymousID] = a.SubjectID
+	m.link(a)
 	return nil
+}
+
+// link keeps the time of the first link.
+func (m *Events) link(a evdomain.Alias) {
+	key := a.AppID + ":" + a.AnonymousID
+	if old, ok := m.aliases[key]; ok {
+		a.CreatedAt = old.CreatedAt
+	}
+	m.aliases[key] = a
+}
+
+// person is whom e counts for.
+func (m *Events) person(e evdomain.Event) string {
+	if e.SubjectID != "" {
+		return e.SubjectID
+	}
+	if a, ok := m.aliases[e.AppID+":"+e.AnonymousID]; ok && !e.ReceivedAt.After(a.CreatedAt) {
+		return a.SubjectID
+	}
+	return evdomain.AnonymousSubject(e.AnonymousID)
 }
 
 func (m *Events) ClaimAlias(_ context.Context, a evdomain.Alias) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	key := a.AppID + ":" + a.AnonymousID
-	if owner, ok := m.aliases[key]; ok && owner != a.SubjectID {
+	if old, ok := m.aliases[a.AppID+":"+a.AnonymousID]; ok && old.SubjectID != a.SubjectID {
 		return false, nil
 	}
-	m.aliases[key] = a.SubjectID
+	m.link(a)
 	return true, nil
 }
 
@@ -119,7 +139,7 @@ func (m *Events) ResolveAliases(_ context.Context, appID string, anonymousIDs []
 	out := map[string]string{}
 	for _, id := range anonymousIDs {
 		if s, ok := m.aliases[appID+":"+id]; ok {
-			out[id] = s
+			out[id] = s.SubjectID
 		}
 	}
 	return out, nil
@@ -140,7 +160,11 @@ func (m *Events) ListRecentEvents(_ context.Context, app, env, name, subj string
 		if name != "" && e.Name != name {
 			continue
 		}
-		if subj != "" && e.SubjectID != subj && e.AnonymousID != subj {
+		if id, ok := strings.CutPrefix(subj, evdomain.AnonymousPrefix); ok && id != "" {
+			if e.AnonymousID != id {
+				continue
+			}
+		} else if subj != "" && e.SubjectID != subj {
 			continue
 		}
 		out = append(out, e)
@@ -210,16 +234,8 @@ func (m *Events) ListExposures(_ context.Context, app, env, flagKey string, star
 		if !end.IsZero() && e.OccurredAt.After(end) {
 			continue
 		}
-		subj := e.SubjectID
-		if subj == "" {
-			if mapped, ok := m.aliases[app+":"+e.AnonymousID]; ok {
-				subj = mapped
-			} else {
-				subj = e.AnonymousID
-			}
-		}
 		variant, _ := e.Properties["variant"].(string)
-		out = append(out, expdomain.Exposure{SubjectID: subj, Variant: variant, ExposedAt: e.OccurredAt})
+		out = append(out, expdomain.Exposure{SubjectID: m.person(e), Variant: variant, ExposedAt: e.OccurredAt})
 	}
 	return out, nil
 }
@@ -245,21 +261,13 @@ func (m *Events) ListOutcomes(_ context.Context, app, env string, eventNames []s
 		if !end.IsZero() && e.OccurredAt.After(end) {
 			continue
 		}
-		subj := e.SubjectID
-		if subj == "" {
-			if mapped, ok := m.aliases[app+":"+e.AnonymousID]; ok {
-				subj = mapped
-			} else {
-				subj = e.AnonymousID
-			}
-		}
 		var v float64
 		hasVal := false
 		if e.Value != nil {
 			v = *e.Value
 			hasVal = true
 		}
-		out = append(out, expdomain.OutcomeEvent{SubjectID: subj, EventName: e.Name, Value: v, HasValue: hasVal, OccurredAt: e.OccurredAt})
+		out = append(out, expdomain.OutcomeEvent{SubjectID: m.person(e), EventName: e.Name, Value: v, HasValue: hasVal, OccurredAt: e.OccurredAt})
 	}
 	return out, nil
 }

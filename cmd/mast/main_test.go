@@ -46,6 +46,7 @@ func writeConfigs(t *testing.T) string {
 	apps := "[[apps]]\nid = \"shop\"\n"
 	for name, text := range map[string]string{
 		"deploy/mast.toml": apps,
+		"console.toml":     apps + "[database]\nurl = \"postgres://127.0.0.1:1/mast\"\n[auth]\nissuer = \"http://127.0.0.1:1\"\nconsole_app = \"shop\"\n",
 		"prod.toml":        apps + "[database]\nurl = \"postgres://127.0.0.1:1/mast\"\n[internal]\ndisabled = true\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
@@ -88,6 +89,9 @@ func TestCommandLines(t *testing.T) {
 		{"", "check -config prod.toml", 0, ok},
 		{"", "check --config=prod.toml", 0, ok},
 		{"MAST_CONFIG=prod.toml", "check", 0, ok},
+		// A warning does not fail it.
+		{"", "check -config console.toml", 0, "warning: auth.console_app \"shop\" is also served"},
+		{"", "check -config console.toml", 0, ok},
 		{"MAST_CONFIG=nowhere.toml", "check -config prod.toml", 0, ok},
 		// The default file, with and without the environment.
 		{"MAST_DATABASE_URL=postgres://127.0.0.1:1/mast", "check", 0, ok},

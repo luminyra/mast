@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	appflags "github.com/luminyra/mast/internal/application/flags"
+	evdomain "github.com/luminyra/mast/internal/domain/events"
 	"github.com/luminyra/trans"
 	"github.com/luminyra/trans/rpc/mw"
 	ward "github.com/luminyra/ward/sdk"
@@ -168,7 +169,8 @@ func (a *Auth) Authenticate(ctx context.Context, authorization string) (context.
 	if err != nil {
 		return ctx, err
 	}
-	if id, ok := ward.FromContext(ctx); ok {
+	// A user of such an ID would be taken for a visitor.
+	if id, ok := ward.FromContext(ctx); ok && !strings.HasPrefix(id.UserID, evdomain.AnonymousPrefix) {
 		return context.WithValue(ctx, principalKey{}, a.userPrincipal(id)), nil
 	}
 	return ctx, errUnauthenticated
@@ -184,9 +186,9 @@ func (a *Auth) Authorize(ctx context.Context, _ ...string) error {
 		return errUnauthenticated
 	}
 	method, _ := grpc.Method(ctx)
-	need, listed := Methods[method]
+	need := Methods[method]
 	switch {
-	case !listed:
+	case !need.declared():
 		return errForbidden
 	case p.Kind == "read_key" && !need.ReadKey:
 		return errReadOnly
@@ -221,7 +223,7 @@ func (a *Auth) Check(ctx context.Context, need Access, appID string, envs ...str
 	if !ok {
 		return Grant{}, errUnauthenticated
 	}
-	if need.Role == "" || len(a.Apps) > 0 && !slices.Contains(a.Apps, appID) {
+	if !need.declared() || len(a.Apps) > 0 && !slices.Contains(a.Apps, appID) {
 		return Grant{}, errForbidden
 	}
 	switch {
@@ -254,11 +256,15 @@ func (a *Auth) Check(ctx context.Context, need Access, appID string, envs ...str
 }
 
 // Caller returns who sent the request of ctx, who must have role at least, and
-// what they may do. A read-only key is refused.
+// what they may do. A read-only key is refused, and so is everybody when role
+// is none in mast: whoever wrote the endpoint did not say who may call it.
 func (a *Auth) Caller(ctx context.Context, role string) (Caller, error) {
 	p, ok := ctx.Value(principalKey{}).(Principal)
 	if !ok {
 		return Caller{}, errUnauthenticated
+	}
+	if !(Access{Role: role}).declared() {
+		return Caller{}, errForbidden
 	}
 	switch p.Kind {
 	case "operator":

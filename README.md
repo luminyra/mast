@@ -93,15 +93,15 @@ A read-only key has `mr_` and at least 32 letters, digits, `-` and `_`.
 What an app reports is not kept apart by environment in three ways, so a read-only key of one can affect the others:
 
 - A link between an anonymous ID and a user holds in every environment of the app.
-- An `event_id` counts once in the app. After staging reports `order-1`, the `order-1` of prod is dropped as sent twice. The Go SDK makes random IDs; if you choose your own, put the environment in them.
-- `limits.ingest_per_window` is for the app as a whole. When staging has used it up, prod is refused too until the next window.
+- An `event_id` counts once in the app, among those of its backends. After staging reports `order-1`, the `order-1` of prod is dropped as sent twice. The Go SDK makes random IDs; if you choose your own, put the environment in them.
+- `limits.ingest_per_window` is for all of the app's backends. When staging has used it up, prod is refused too until the next window. What browsers and apps report counts [elsewhere](#limits-of-events).
 
 ## Who may do what
 
 Besides the holders of [keys](#keys), people call mast with an access token of ward's, or behind a gateway that signs who they are. What they may do depends on the ward app the token is of:
 
 - **Roles in mast** are `viewer`, `editor` and `publisher`, given in the ward app that `auth.console_app` names. They count in every app mast serves. `admin` and `operator` in it count as `publisher`.
-- **Roles of any other app are that app's own.** A `viewer` or `publisher` of your shop is nobody in particular to mast, in the shop's flags too, though rules may of course ask for the role. So give mast an app of its own in ward, not one whose roles mean something else.
+- **Roles of any other app are that app's own.** A `viewer` or `publisher` of your shop is nobody in particular to mast, in the shop's flags too, though rules may of course ask for the role. So give mast an app of its own in ward, not one whose roles mean something else. `mast check` warns when `auth.console_app` is unset, has space around it, is served under `[[apps]]` too, or is unknown to ward, which it asks at `auth.issuer`. It follows no redirect there, and says where one leads.
 - **Everybody else** with a token of an app is a user of that app, and does what is theirs alone.
 
 | Call | User of the app | `mr_` key | Role in mast, at least |
@@ -116,21 +116,59 @@ Besides the holders of [keys](#keys), people call mast with an access token of w
 | `PutDraft`, `DiscardDraft`, `RegisterSchema`, `DeleteSchema`, `CreateExperiment` | no | no | `editor` |
 | `PublishRelease`, `RollbackRelease`, `KillFlag`, `StartExperiment`, `PauseExperiment`, `ConcludeExperiment` | no | no | `publisher` |
 
-An app's `mk_` key may do all of it for its app, and an operator's for every app. `GET /v1/login`, which says where the console signs in, is open to everybody. The same holds over gRPC and HTTP. It is declared in [`access.go`](internal/port/rpc/access.go), and a call that is not is refused to everybody.
+An app's `mk_` key may do all of it for its app, and an operator's for every app. `GET /v1/login`, which says where the console signs in, is open to everybody. The same holds over gRPC and HTTP. It is declared in [`access.go`](internal/port/rpc/access.go) and with the endpoints of the console and the edge, and a call that is not declared is refused to everybody, operators included.
 
 What is a user's own:
 
 - **Who they are comes from the token.** A request may leave out the subject, the organization and the app, or name those of the token. `Snapshot` and `AliasIdentity` fail with `MAST_OTHER_USER` when it names another, and an event that does is rejected while the rest of its batch is taken. For `Snapshot`, only `platform` and `client_version` may be told besides: roles are the token's, and attributes are for backends.
-- **At the edge, an event without a token is nobody's.** It takes an `anonymous_id`, and is rejected with a `subject_id` or `org_id`. A token that does not hold, such as one that has expired, is answered 401 there, for the client to send the events again with a new one.
+- **At the edge, an event without a token is nobody's.** It takes an `anonymous_id`, and is rejected with a `subject_id` or `org_id`.
+- **A token that does not hold is answered 401 at the edge**, for flags and events alike, and 503 while ward's keys cannot be had. Such a request is never taken for nobody's: get a new token, or wait, and send it again. One with a token of another app is nobody's.
+- **No user has an ID that starts with `anon:`.** A token of one is answered 401, for its user would be taken for a visitor.
 - **An anonymous ID is the user's who links it first.** Another user who claims it gets `MAST_CONFLICT`; the app's backend may move it.
 
-An anonymous ID proves nothing. Whoever knows one, or sends a user's ID as one, sees at the edge the flags that `subjects` or a percentage give to it, and can report events under it. Keep what must not be seen in `server_only` flags, and take decisions that matter, and the events that count for money, from your backend.
+### Anonymous visitors
+
+An anonymous ID proves nothing, so mast never takes one for a user's ID. Whoever has no token is the subject `anon:<anonymous ID>`:
+
+- **In flags.** To name a visitor in `subjects`, write `anon:` before their anonymous ID. Percentages and splits divide visitors by the same. When your backend evaluates a flag for a visitor, with the SDK or `Evaluate`, give it `anon:<anonymous ID>` as the subject, for the answer to be that of the edge, and report exposures of that subject.
+- **In experiments and series.** A visitor who sends a user's ID as an anonymous one counts as a person of their own, and does not move that user to another variant.
+- **In the list of events.** `subjectId=u-1` finds a user's events, and `subjectId=anon:a-1` those that carry an anonymous ID.
+
+Linking an anonymous ID to a user, with `AliasIdentity`, makes what arrived under it until then count as theirs. What arrives later without their token does not, or whoever knows the ID could report in their name. So send the events that wait before you link the ID, and later ones with the token. A backend says which of the two it means. An event it reports with the anonymous ID alone counts for the user once the ID is linked. One it reports of `anon:<anonymous ID>` stays the visitor's when it arrives after the link: they may have signed out and seen another variant than the user.
+
+Whoever knows an anonymous ID sees the flags that it gets, and can report events under it. Keep what must not be seen in `server_only` flags, and take decisions that matter, and the events that count for money, from your backend.
+
+### Limits of events
+
+| What counts | Limit in a `limits.window` |
+| --- | --- |
+| Events by a key, or somebody with a role in mast | `limits.ingest_per_window`, 10,000, for the app |
+| Events of a user with their access token | `limits.client_per_window`, 1,000, for the user |
+| Events of nobody known | `limits.client_per_window`, for the address; an IPv6 `/64` is one |
+| Events of all users together | `limits.users_per_window`, 10,000, for the app |
+| Events of all visitors together | `limits.visitors_per_window`, 10,000, for the app |
+
+Beyond it the answer is 429, and nothing of the batch is taken. The totals are apart: users leave the backend's alone, and visitors both others. Each limit but the backend's is 500 at least, the most events in one request; 0 sets none.
+
+**The visitors' total can still be used up**, by somebody who sends from many addresses, ten at the defaults. No visitor's event is then taken until the next window, while users and the backend go on. Raise the total for an app with many visitors, and hold off floods in front of mast.
+
+**Behind a proxy or a gateway, list it in `http.trusted_proxies`.** mast otherwise sees its address alone, and all visitors share one limit. It logs a warning, once, when a request has `X-Forwarded-For` and no proxy is listed.
 
 ## Platform events and those of apps
 
-An event of ward, till or lark has the ID `<service>:<its ID there>` and the source `platform:<service>`. Apps cannot report either: over gRPC, HTTP and the edge endpoints alike, an event whose `event_id` starts with `ward:`, `till:` or `lark:`, or whose `source` starts with `platform:`, is rejected with the reason, and the rest of its batch is taken. Case, space around the value and invisible characters make no difference. So no app can stand in the way of a payment by taking its ID first.
+An event says who reported it by its `source` and its ID, which mast keeps apart:
 
-Names are free: an app without till's stream may report `till.payment.succeeded` itself. Metric series and experiments count events by name, whoever sent them, so do not report under such a name what the platform reports too. The console marks platform events, and those that an app reported under a platform's name.
+| Reported by | `event_id` as stored | `source` | Names |
+| --- | --- | --- | --- |
+| ward, till or lark | `<service>:<ID>` | `platform:<service>` | `<service>.<type>` |
+| The app's backend | as sent | as sent | any |
+| A browser or an app, with a user's token or without | `client:<sender>:<ID>` | `client`, or `client:<source>` | not `ward.…`, `till.…` or `lark.…` |
+
+A browser that takes the ID of an order first therefore does not keep the backend's `order-1` out: both are stored. Nor does one user or visitor keep out another's: `<sender>` is a digest of 16 characters of the token's user, or without a token of the anonymous ID. Send the ID as it is; mast puts the rest before it, in the list of events, the archive and what it publishes. An event sent again after a lost answer counts once if the same sender sends it: with a token of the same user, or again without one and with the same anonymous ID.
+
+An event of ward, till or lark has the ID `<service>:<its ID there>` and the source `platform:<service>`. Apps cannot report either, nor a backend an ID that starts with `client:`: over gRPC, HTTP and the edge endpoints alike, an event whose `event_id` starts with `ward:`, `till:` or `lark:`, or whose `source` starts with `platform:`, is rejected with the reason, and the rest of its batch is taken. Case, space around the value and invisible characters make no difference. So no app can stand in the way of a payment by taking its ID first.
+
+Names are free to a backend: an app without till's stream may report `till.payment.succeeded` itself, with a key. Metric series and experiments count events by name, whoever sent them, so do not report under such a name what the platform reports too. The console marks platform events, and those that an app reported under a platform's name.
 
 ## What happens when you roll back?
 

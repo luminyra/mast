@@ -305,3 +305,103 @@ func TestConcurrentReleases(t *testing.T) {
 		t.Errorf("saved again = %+v, %v", again, err)
 	}
 }
+
+// Who an event counts for, in experiments, series and the list: an anonymous
+// ID is nobody's until it is linked, and then only what had come by then.
+func TestPeopleOnPostgres(t *testing.T) {
+	store := persistence.NewEventStore(open(t))
+	svc := appevents.New(store, nil, nil, nil, memory.IDs("ev"), nil)
+	at := time.Now().UTC().Truncate(time.Hour).Add(-24 * time.Hour)
+	event := func(name, subject, anonymous string) events.Event {
+		return events.Event{Name: name, SubjectID: subject, AnonymousID: anonymous, OccurredAt: at, Properties: map[string]any{"flag": "pay", "variant": "on"}}
+	}
+	visit := func(anonymous string) {
+		t.Helper()
+		for _, name := range []string{events.ExposureEventName, "signup"} {
+			if res, err := svc.IngestFrom(t.Context(), app, appevents.Reporter{}, []events.Event{event(name, "", anonymous)}, time.Time{}); err != nil || res.Accepted != 1 {
+				t.Fatal(res, err)
+			}
+		}
+	}
+	people := func(want ...string) {
+		t.Helper()
+		exposures, err := store.ListExposures(t.Context(), app, "prod", "pay", time.Time{}, time.Time{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		outcomes, err := store.ListOutcomes(t.Context(), app, "prod", []string{"signup"}, time.Time{}, time.Time{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var seen, signed []string
+		for _, e := range exposures {
+			seen = append(seen, e.SubjectID)
+		}
+		for _, o := range outcomes {
+			signed = append(signed, o.SubjectID)
+		}
+		slices.Sort(seen)
+		slices.Sort(signed)
+		if !slices.Equal(seen, want) || !slices.Equal(signed, want) {
+			t.Errorf("exposed %v, signed up %v, want %v", seen, signed, want)
+		}
+		hours, _ := rollUp(t, store)
+		if n := int64(len(slices.Compact(slices.Clone(want)))); len(hours) != 1 || hours[0] != [2]int64{int64(len(want)), n} {
+			t.Errorf("series = %v, want %d of %d people", hours, len(want), n)
+		}
+	}
+
+	if _, err := svc.IngestBatch(t.Context(), app, []events.Event{event(events.ExposureEventName, "bob", ""), event("signup", "bob", "")}, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	visit("bob") // somebody else, who says so
+	visit("a-1")
+	people("anon:a-1", "anon:bob", "bob")
+	if err := svc.ClaimIdentity(t.Context(), app, "a-1", "ann"); err != nil {
+		t.Fatal(err)
+	}
+	people("ann", "anon:bob", "bob")
+	visit("a-1") // after the link, by whoever knows the ID
+	people("ann", "anon:a-1", "anon:bob", "bob")
+	// Linking again does not take in what came between, whoever does it.
+	if err := svc.ClaimIdentity(t.Context(), app, "a-1", "ann"); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.AliasIdentity(t.Context(), app, "a-1", "ann"); err != nil {
+		t.Fatal(err)
+	}
+	people("ann", "anon:a-1", "anon:bob", "bob")
+
+	// A backend that says anon:<ID> means the visitor, linked or not, and one
+	// that sends the anonymous ID alone the user.
+	for _, who := range [][2]string{{"anon:a-1", ""}, {"", "a-1"}} {
+		if res, err := svc.IngestBatch(t.Context(), app, []events.Event{event(events.ExposureEventName, who[0], who[1]), event("signup", who[0], who[1])}, time.Time{}); err != nil || res.Accepted != 2 {
+			t.Fatal(res, err)
+		}
+	}
+	people("ann", "ann", "anon:a-1", "anon:a-1", "anon:bob", "bob")
+
+	for subject, want := range map[string]int{"bob": 2, "anon:bob": 2, "a-1": 0, "anon:a-1": 8, "anon:": 0, "": 12} {
+		if list, _, err := svc.ListRecentEvents(t.Context(), app, "", "", subject, "", 100); err != nil || len(list) != want {
+			t.Errorf("events of %q = %d, %v, want %d", subject, len(list), err, want)
+		}
+	}
+}
+
+// An ID that a browser takes first does not keep a backend's event out.
+func TestEventIDsOfClientsAndBackendsOnPostgres(t *testing.T) {
+	store := persistence.NewEventStore(open(t))
+	svc := appevents.New(store, nil, nil, nil, memory.IDs("ev"), nil)
+	order := []events.Event{{EventID: "order-1", Name: "signup", AnonymousID: "a", OccurredAt: time.Now()}}
+	for i, want := range []int{1, 0} {
+		if res, err := svc.IngestFrom(t.Context(), app, appevents.Reporter{}, order, time.Time{}); err != nil || res.Accepted != want {
+			t.Errorf("a client's, %d: %+v, %v", i, res, err)
+		}
+		if res, err := svc.IngestFrom(t.Context(), app, appevents.Reporter{SubjectID: "ann"}, order, time.Time{}); err != nil || res.Accepted != want {
+			t.Errorf("a user's, %d: %+v, %v", i, res, err)
+		}
+		if res, err := svc.IngestBatch(t.Context(), app, order, time.Time{}); err != nil || res.Accepted != want {
+			t.Errorf("the backend's, %d: %+v, %v", i, res, err)
+		}
+	}
+}

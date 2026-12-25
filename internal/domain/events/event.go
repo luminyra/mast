@@ -1,6 +1,8 @@
 package events
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
 	"math"
 	"strings"
@@ -24,6 +26,25 @@ var Platforms = []string{"lark", "till", "ward"}
 
 // PlatformSource starts the source of the platform's events.
 const PlatformSource = "platform:"
+
+// ClientSource is the source of what a browser or an app reports itself, and
+// starts it when the client says more: client:web. Such an event is stored
+// under client:<who sent it>:<its ID>, so that it never has the ID of a
+// backend's or of somebody else's.
+const ClientSource = "client"
+
+// AnonymousPrefix starts the subject that stands for somebody known by an
+// anonymous ID alone, in flags and in what is counted of people. No user has
+// such an ID, so naming a user's as an anonymous one makes nobody that user.
+const AnonymousPrefix = "anon:"
+
+// AnonymousSubject is the subject of anonymousID, or empty without one.
+func AnonymousSubject(anonymousID string) string {
+	if anonymousID == "" {
+		return ""
+	}
+	return AnonymousPrefix + anonymousID
+}
 
 // MaxClockFutureSkew clamps client timestamps that are unreasonably far ahead.
 const MaxClockFutureSkew = 5 * time.Minute
@@ -86,10 +107,49 @@ func (e Event) ValidateReported() error {
 			return fault.Invalid(fmt.Sprintf("event_id must not start with %q, which is reserved for events of the platform", service+":"), nil)
 		}
 	}
+	if strings.HasPrefix(id, ClientSource+":") {
+		return fault.Invalid(fmt.Sprintf("event_id must not start with %q, which is reserved for events of browsers and apps", ClientSource+":"), nil)
+	}
 	if strings.HasPrefix(source, PlatformSource) {
 		return fault.Invalid(fmt.Sprintf("source must not start with %q, which is reserved for events of the platform", PlatformSource), nil)
 	}
 	return e.Validate()
+}
+
+// ValidateClient is ValidateReported for an event that a browser or an app
+// reports itself. Anybody can send one, so it cannot have the name of a
+// platform event either, which counts by its name in series and experiments.
+func (e Event) ValidateClient() error {
+	if err := e.ValidateReported(); err != nil {
+		return err
+	}
+	name := visible(e.Name)
+	for _, service := range Platforms {
+		if strings.HasPrefix(name, service+".") {
+			return fault.Invalid(fmt.Sprintf("name must not start with %q, which only the platform and the app's backend may report", service+"."), nil)
+		}
+	}
+	return nil
+}
+
+// FromClient returns e as what a browser or an app reported, with the access
+// token of user, or as nobody known when user is empty. Its ID gets a digest
+// of the sender, so that nobody takes the ID of another's event first, which
+// would then be dropped as sent twice. Sent again by the same, it has the same.
+func (e Event) FromClient(user string) Event {
+	sender := "user\x00" + user
+	if user == "" {
+		sender = "visitor\x00" + e.AnonymousID
+	}
+	// A digest, for an anonymous ID can be long and have any characters.
+	sum := sha256.Sum256([]byte(sender))
+	e.EventID = ClientSource + ":" + base64.RawURLEncoding.EncodeToString(sum[:12]) + ":" + e.EventID
+	if e.Source == "" || e.Source == ClientSource {
+		e.Source = ClientSource
+	} else {
+		e.Source = ClientSource + ":" + e.Source
+	}
+	return e
 }
 
 // visible is s in lowercase without what cannot be seen: the space around it,
@@ -137,7 +197,9 @@ type IngestError struct {
 	OccurredAt  time.Time
 }
 
-// Alias links a pre-login anonymous_id to an authenticated ward subject_id.
+// Alias links a pre-login anonymous_id to an authenticated ward subject_id:
+// what arrived under it before CreatedAt is the subject's too. Later events
+// are theirs when they say so, with the access token or from the backend.
 type Alias struct {
 	AppID       string
 	AnonymousID string

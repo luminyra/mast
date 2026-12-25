@@ -12,6 +12,7 @@ import (
 
 	"github.com/luminyra/hail"
 	"github.com/luminyra/mast/event"
+	appevents "github.com/luminyra/mast/internal/application/events"
 	flagdomain "github.com/luminyra/mast/internal/domain/flags"
 	"github.com/luminyra/mast/internal/port/platform"
 	"github.com/luminyra/ordo"
@@ -277,7 +278,15 @@ func (l LimitsConfig) validate() error {
 	if l.IngestPerWindow < 0 {
 		p.Addf("ingest_per_window", "must not be negative; 0 sets no limit")
 	}
-	if l.IngestPerWindow > 0 {
+	for _, f := range []struct {
+		name  string
+		value int
+	}{{"users_per_window", l.UsersPerWindow}, {"visitors_per_window", l.VisitorsPerWindow}, {"client_per_window", l.ClientPerWindow}} {
+		if f.value != 0 && f.value < appevents.MaxBatchSize {
+			p.Addf(f.name, "must be at least %d, the events of one request, which would never be taken; 0 sets no limit", appevents.MaxBatchSize)
+		}
+	}
+	if max(l.IngestPerWindow, l.UsersPerWindow, l.VisitorsPerWindow, l.ClientPerWindow) > 0 {
 		positive(&p, "window", l.Window)
 	}
 	return p.Err()

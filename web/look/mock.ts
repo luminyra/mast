@@ -91,10 +91,10 @@ const results: Record<string, object> = {
   exp_night: { srm: { chiSquare: 0.2, pValue: 0.65, mismatch: false, totalExposures: "26110" }, primary: { metric: experiments[4].primaryMetric, variants: [stats("off", 13020, 9120, 0, 0, 0, 31.2), stats("on", 13090, 9480, 6.1, 2.3, 31.2, 37.3)] }, guardrails: [], computedAt: at(30) },
 };
 
-const kinds: [string, string, number][] = [["book.opened", "web", 0], ["order.paid", "checkout", 88], ["shelf.added", "ios", 0], ["book.opened", "ios", 0], ["$mast.exposure", "sdk", 0], ["reading.ended", "ios", 27], ["book.opened", "web", 0], ["till.refund.succeeded", "platform:till", 46], ["till.payment.succeeded", "checkout", 88]];
+const kinds: [string, string, number][] = [["book.opened", "client:web", 0], ["order.paid", "checkout", 88], ["shelf.added", "client:ios", 0], ["book.opened", "client:ios", 0], ["$mast.exposure", "sdk", 0], ["reading.ended", "client:ios", 27], ["book.opened", "client:web", 0], ["till.refund.succeeded", "platform:till", 46], ["till.payment.succeeded", "checkout", 88]];
 const events = Array.from({ length: 100 }, (_, i) => {
   const [name, source, value] = kinds[(i * 7 + (i % 4)) % kinds.length];
-  return { eventId: `${source === "platform:till" ? "till:" : ""}evt_${(7_919_993 + i * 104_729).toString(36)}`, env: "prod", name, subjectId: i % 7 === 3 ? "" : uid((i * 13) % 24), anonymousId: i % 7 === 3 ? `anon-${(i * 7919).toString(36)}` : "", orgId: "", source, value: value ? value + (i % 9) * 3 : 0, hasValue: value > 0, propertiesJson: JSON.stringify(name.startsWith("order") ? { currency: "CNY", items: 1 + (i % 4) } : { book: `b-${1000 + i * 17}` }), occurredAt: at(0, i * 0.07), receivedAt: at(0, i * 0.07) };
+  return { eventId: `${source === "platform:till" ? "till:" : source.startsWith("client") ? "client:" : ""}evt_${(7_919_993 + i * 104_729).toString(36)}`, env: "prod", name, subjectId: i % 7 === 3 ? "" : uid((i * 13) % 24), anonymousId: i % 7 === 3 ? `anon-${(i * 7919).toString(36)}` : "", orgId: "", source, value: value ? value + (i % 9) * 3 : 0, hasValue: value > 0, propertiesJson: JSON.stringify(name.startsWith("order") ? { currency: "CNY", items: 1 + (i % 4) } : { book: `b-${1000 + i * 17}` }), occurredAt: at(0, i * 0.07), receivedAt: at(0, i * 0.07) };
 });
 const volume: Record<string, number> = { "book.opened": 420, "order.paid": 38, "shelf.added": 96, "$mast.exposure": 610, "reading.ended": 210, "till.refund.succeeded": 3, "till.payment.succeeded": 9 };
 const series = (name: string, granularity: string, from: string) => {
@@ -144,7 +144,7 @@ const settings = {
   platforms: [{ name: "till", stream: "TILL", subjectPrefix: "till", env: "prod" }],
   archive: { enabled: true, kind: "bucket", location: "s3://bookshop-events", every: "24h0m0s", hotMaxAge: "720h0m0s" },
   rollup: { every: "1m0s", dayEvery: "10m0s" },
-  limits: { ingestPerWindow: 50000, window: "1m0s" },
+  limits: { ingestPerWindow: 50000, usersPerWindow: 50000, visitorsPerWindow: 20000, clientPerWindow: 1000, window: "1m0s" },
 };
 
 interface Asked {
@@ -162,7 +162,7 @@ function answer(method: string, url: URL, body: Asked, fresh: boolean): unknown 
   if (rest === "/settings") return settings;
   const q = url.searchParams;
   if (rest === "/audit") return { entries: fresh ? [] : audit.filter((e) => !q.get("action") || e.action === q.get("action")), nextPageToken: "" };
-  if (rest === "/events") return { events: fresh ? [] : events.filter((e) => (!q.get("name") || e.name === q.get("name")) && (!q.get("subjectId") || q.get("subjectId") === (e.subjectId || e.anonymousId))), nextPageToken: "" };
+  if (rest === "/events") return { events: fresh ? [] : events.filter((e) => (!q.get("name") || e.name === q.get("name")) && (!q.get("subjectId") || q.get("subjectId") === (e.subjectId || `anon:${e.anonymousId}`))), nextPageToken: "" };
   if (rest === "/events:errors") return { errors: fresh ? [] : errors, nextPageToken: "" };
   if (rest === "/metrics:series") return { points: fresh ? [] : series(q.get("eventName") ?? "", q.get("granularity") ?? "day", q.get("startTime") ?? "") };
   if (rest === "/schemas") return { schemas: fresh ? [] : schemas };

@@ -45,6 +45,8 @@ type Store interface {
 	// DeleteIngestErrors deletes those recorded before a time.
 	DeleteIngestErrors(ctx context.Context, before time.Time) error
 
+	// UpsertAlias links a's anonymous ID to its subject. The time of an
+	// earlier link stays, for what came since to stay nobody's.
 	UpsertAlias(ctx context.Context, a domain.Alias) error
 	// ClaimAlias is UpsertAlias that leaves the alias of another subject as
 	// it is and reports false.
@@ -52,6 +54,8 @@ type Store interface {
 	// ResolveAliases returns the subject of each of anonymousIDs that has one.
 	ResolveAliases(ctx context.Context, appID string, anonymousIDs []string) (map[string]string, error)
 
+	// ListRecentEvents takes as subjectID a user, or anon:<ID> for what
+	// carries an anonymous ID.
 	ListRecentEvents(ctx context.Context, appID, env, name, subjectID string, before Position, limit int) ([]domain.Event, error)
 	ListIngestErrors(ctx context.Context, appID string, before Position, limit int) ([]domain.IngestError, error)
 
@@ -77,10 +81,23 @@ type Archive interface {
 	PutObject(ctx context.Context, key string, contentType string, r io.Reader, size int64) error
 }
 
-// RateLimiter caps ingest volume per app or caller key.
+// RateLimiter caps how many events are taken.
 type RateLimiter interface {
-	Allow(ctx context.Context, key string, n int) (bool, error)
+	// Allow counts n events towards limit, which each key has for itself.
+	Allow(ctx context.Context, limit Limit, key string, n int) (bool, error)
 }
+
+// Limit is one of the limits on how many events are taken.
+type Limit string
+
+// The limits. Backends, users and visitors have a total each, so that none of
+// them uses up what another may report.
+const (
+	LimitBackend  Limit = "backend"  // of an app: all that its backends report
+	LimitUsers    Limit = "users"    // of an app: all of its users together
+	LimitVisitors Limit = "visitors" // of an app: all without a token together
+	LimitClient   Limit = "client"   // of a single user or address
+)
 
 // Publisher forwards accepted, redacted events to NATS JetStream / webhooks.
 type Publisher interface {
