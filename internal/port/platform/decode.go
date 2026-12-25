@@ -102,19 +102,19 @@ func decodeTill(typ string, body []byte) (evdomain.Event, error) {
 	case till.PaymentSucceeded, till.PaymentFailed, till.PaymentCanceled, till.PaymentDisputed:
 		m, err := read[till.Message[till.PaymentData]](body)
 		p := m.Data.Payment
-		return worth(p.Amount, event(m.App, p.CustomerID, m.Time, map[string]any{
+		return worth(p.Amount, event(m.Data.AppID, p.CustomerID, m.Timestamp, map[string]any{
 			"payment_id": p.ID, "purpose": p.Purpose, "currency": p.Currency, "status": p.Status,
 		})), err
 	case till.RefundSucceeded, till.RefundFailed:
 		m, err := read[till.Message[till.RefundData]](body)
 		r, p := m.Data.Refund, m.Data.Payment
-		return worth(r.Amount, event(m.App, p.CustomerID, m.Time, map[string]any{
+		return worth(r.Amount, event(m.Data.AppID, p.CustomerID, m.Timestamp, map[string]any{
 			"refund_id": r.ID, "payment_id": p.ID, "currency": r.Currency, "status": r.Status,
 		})), err
 	case till.SubscriptionCreated, till.SubscriptionUpdated, till.SubscriptionCanceled, till.SubscriptionTrialEnding:
 		m, err := read[till.Message[till.SubscriptionData]](body)
 		s := m.Data.Subscription
-		return event(m.App, s.CustomerID, m.Time, map[string]any{
+		return event(m.Data.AppID, s.CustomerID, m.Timestamp, map[string]any{
 			"subscription_id": s.ID, "plan_id": s.PlanID, "status": s.Status, "cancel_at_period_end": s.CancelAtPeriodEnd,
 		}), err
 	case till.InvoicePaid, till.InvoicePaymentFailed:
@@ -124,7 +124,7 @@ func decodeTill(typ string, body []byte) (evdomain.Event, error) {
 		if till.Type(typ) == till.InvoicePaymentFailed {
 			amount = i.AmountDue
 		}
-		return worth(amount, event(m.App, s.CustomerID, m.Time, map[string]any{
+		return worth(amount, event(m.Data.AppID, s.CustomerID, m.Timestamp, map[string]any{
 			"invoice_id": i.ID, "subscription_id": s.ID, "plan_id": s.PlanID, "currency": i.Currency, "status": i.Status, "attempt_count": i.AttemptCount,
 		})), err
 	}

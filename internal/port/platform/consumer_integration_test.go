@@ -71,7 +71,7 @@ func TestConsumerOutlivesStream(t *testing.T) {
 	pub := dovenats.NewPublisher(js)
 	pay := func(id, app string) {
 		t.Helper()
-		b, err := json.Marshal(till.Message[till.PaymentData]{ID: id, Type: till.PaymentSucceeded, App: app, Time: at, Data: till.PaymentData{Payment: till.Payment{ID: id, CustomerID: "u1", Amount: 100}}})
+		b, err := json.Marshal(till.Message[till.PaymentData]{Type: till.PaymentSucceeded, Timestamp: at, Data: till.PaymentData{AppID: app, UserID: "u1", Payment: till.Payment{ID: id, CustomerID: "u1", Amount: 100}}})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -6,6 +6,7 @@ All notable changes to mast are documented in this file.
 
 ### Added
 
+- `data.userId` in `event.ingested`: the user the event is about, under the name that all services' events share.
 - Read-only keys, `mr_`: one syncs and evaluates the flags of one app and environment and reports events and instances, may link an anonymous ID to a user, which holds in every environment of the app, and cannot publish, kill, roll back or change anything else. An event ID counts once in an app, and `limits.ingest_per_window` is the app's, so what one environment's key reports can still get in the way of another's. List them as `read_keys.<env>` under `[[apps]]`; `mast key -read-only` makes one. The SDK works with them as it is. `mk_` keys do what they did. Take `read_keys` out of the configuration before going back to an older mast, which refuses it.
 - The console's settings page lists an app's keys, each marked as read-only or able to publish, and makes new ones, read-only unless picked otherwise. A key is made in the browser and works once it is in mast's configuration.
 - The console marks events of the platform, and those that an app reported under a platform service's name.
@@ -17,6 +18,8 @@ All notable changes to mast are documented in this file.
 
 ### Changed
 
+- **Breaking:** the bodies of mast's events, in webhooks and on NATS, are `{"type","timestamp","data"}`, as those of all services: the `appId` beside `type` is gone, and `data.appId`, which was always there, says the same. In the event module `Message` is dove's envelope, without `AppID`.
+- **Breaking:** till's events are read with the shared body, of a till that sends it. An event of an older till is skipped with a warning, so replace till and mast together, once mast has taken what waits. Events of ward are read with the app in their subject or without, through the same durable consumer.
 - **Breaking:** a ward user without a role in mast gets and reports only what is their own ([who may do what](README.md#who-may-do-what)). With a token of the app they could read an environment's rules through `…/sync`, with the user IDs and descriptions in them, report events and link anonymous IDs in the name of others, and list made-up backends. Now:
   - `PollRelease` (`…/sync`) and `ReportInstance` fail with `MAST_FORBIDDEN`. Call them with an `mr_` key, as the Go SDK does.
   - `Snapshot` is of the token's user. A `caller` that names another subject, organization or app, or any roles, scopes, authentication method or attributes, fails with `MAST_OTHER_USER`. Leave out all but `platform` and `client_version`; for flags that depend on attributes, ask from the backend with a key.
