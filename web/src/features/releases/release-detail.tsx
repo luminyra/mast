@@ -20,6 +20,7 @@ import { DetailError, DetailHeader, DetailHeaderSkeleton } from "@/components/de
 import { Note } from "@/components/note";
 import { useSession } from "@/context/session";
 import { Rollback } from "@/features/releases/rollback";
+import { KillDialog } from "@/features/flags/kill-dialog";
 import { ShiftSection } from "@/features/flags/shift-flow";
 import { ApiError } from "@/lib/api";
 import { changes, type Doc, docText, flagText, parseDoc } from "@/lib/doc";
@@ -51,6 +52,7 @@ export function ReleaseDetail() {
   const from = base > 0 ? parseDoc(other.data?.documentJson) : empty;
   const changed = Object.entries(changes(from, doc));
   const old = active > number;
+  const latest = workspace?.unreadable?.version === version;
   const beforeUnreadable = base > 0 && other.data?.unreadable;
   return (
     <>
@@ -64,7 +66,7 @@ export function ReleaseDetail() {
         facts={[
           [t("releases.by"), <Actor key="by" id={r.publishedBy} />],
           [t("releases.at"), <When key="at" value={r.publishedAt ?? undefined} />],
-          [t("nav.pages.flags"), r.unreadable ? "—" : Object.keys(doc.flags).length],
+          [t("nav.pages.flags"), r.unreadable ? (r.flags?.length ?? 0) : Object.keys(doc.flags).length],
           [
             "SHA-256",
             <span key="sha" className="flex items-center gap-1">
@@ -75,7 +77,23 @@ export function ReleaseDetail() {
         ]}
       />
       {r.unreadable ? (
-        <Note tone="warning">{t("releases.unreadableHint")}</Note>
+        <div className="flex flex-col gap-5">
+          <Note tone="warning">{t("releases.unreadableHint")}</Note>
+          <Section title={t("releases.itsFlags")} description={latest ? t("releases.itsFlagsHint") : undefined}>
+            {r.flags?.length ? (
+              <ul className="divide-y divide-border">
+                {r.flags.map((f) => (
+                  <li key={f.key} className="flex min-h-12 flex-wrap items-center justify-between gap-3 py-2">
+                    <span className="font-mono text-[13px] break-all">{f.key}</span>
+                    {f.killed ? <Badge variant="destructive">{t("flags.killed")}</Badge> : latest && can("publisher") && <KillDialog flagKey={f.key} killed={false} compact />}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted-foreground">{t("releases.noFlags")}</p>
+            )}
+          </Section>
+        </div>
       ) : (
         <Tabs defaultValue="changes">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-3">

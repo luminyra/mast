@@ -53,7 +53,24 @@ func (d deletions) DeleteUser(ctx context.Context, appID, subjectID string, told
 		d.logger.WarnContext(ctx, "a flag rule names a deleted user; mast user status lists them, to be taken out and published",
 			slog.String("app", appID), slog.String("env", n.Env), slog.String("flag", n.Flag), slog.String("rule", n.Rule), slog.Bool("draft", n.Version == 0))
 	}
+	unread, err := d.flags.Unread(ctx, appID)
+	if err != nil {
+		d.logger.WarnContext(ctx, "not known whether flag rules name a deleted user", slog.String("app", appID), slog.Any("error", err))
+	}
+	for _, u := range unread {
+		d.logger.WarnContext(ctx, "not known whether flag rules name a deleted user, as they cannot be read",
+			slog.String("app", appID), slog.String("env", u.Env), slog.Int64("version", u.Version), slog.Bool("draft", u.Version == 0))
+	}
 	return true, nil
+}
+
+// tellUnread writes to out which flag rules nobody has looked into.
+func tellUnread(ctx context.Context, flags *appflags.Service, app string, out io.Writer) error {
+	unread, err := flags.Unread(ctx, app)
+	for _, u := range unread {
+		_, _ = fmt.Fprintf(out, "%s cannot be read by this mast: whether its flag rules name a user was not checked\n", u)
+	}
+	return err
 }
 
 // EraseUsers finds the users of app whom ward deleted without mast hearing of
@@ -79,6 +96,9 @@ func EraseUsers(ctx context.Context, args []string, o Options, app string, ids [
 		link, err := workload.New(cfg.Identity, "mast", slog.Default())
 		if err != nil {
 			return srv.UsageError(fmt.Errorf("identity: %w", err))
+		}
+		if err := tellUnread(ctx, flags, app, out); err != nil {
+			return err
 		}
 		users := &stored{app: app, ids: ids, events: events, flags: flags}
 		sweep := leavers.Sweep{
@@ -277,7 +297,7 @@ func status(ctx context.Context, events *appevents.Service, flags *appflags.Serv
 		}
 		_, _ = fmt.Fprintf(out, "rule %q of flag %q in %s of %s names the deleted user %s\n", n.Rule, n.Flag, where, n.Env, n.Subject)
 	}
-	return nil
+	return tellUnread(ctx, flags, app, out)
 }
 
 // offline runs fn with services on the database of mast's configuration.

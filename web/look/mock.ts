@@ -72,7 +72,7 @@ const releases: { version: string; documentJson: string; sha256: string; comment
 }
 let saved: { documentJson: string; revision: number } | null = { documentJson: JSON.stringify(draft), revision: 7 };
 
-const instance = (service: string, n: number, applied: number, hours: number, rejected = 0, reason = "") => ({ instanceId: `${service}-7d9f8c6b5-${["x2kqp", "m8wzt", "4hvnr"][n]}`, service, appliedVersion: String(applied), rejectedVersion: String(rejected), rejectReason: reason, sdkVersion: "0.3.0", lastSeenAt: at(0, hours) });
+const instance = (service: string, n: number, applied: number, hours: number, rejected = 0, reason = "") => ({ instanceId: `${service}-7d9f8c6b5-${["x2kqp", "m8wzt", "4hvnr"][n]}`, service, appliedVersion: String(applied), rejectedVersion: String(rejected), rejectReason: reason, sdkVersion: "0.3.0", takesKills: service !== "worker", lastSeenAt: at(0, hours) });
 const instances = [
   instance("checkout", 0, 41, 0.002), instance("checkout", 1, 41, 0.003), instance("checkout", 2, 40, 0.01),
   instance("catalog", 0, 41, 0.001), instance("catalog", 1, 41, 0.004),
@@ -203,15 +203,21 @@ function answer(method: string, url: URL, body: Asked, fresh: boolean): unknown 
     return {};
   }
   if (env === "/draft" && method === "DELETE") {
-    saved = null;
+    if (!rest.startsWith("/envs/dev/")) saved = null;
     return {};
   }
   const none = { version: "0", documentJson: '{"flags":{}}', sha256: "", comment: "", publishedBy: "", publishedAt: null };
+  if (rest.endsWith("/envs/dev/draft") && method === "GET" && !fresh) return { documentJson: "", baseVersion: String(top), revision: "9", updatedBy: uid(2), updatedAt: at(0, 3), unreadable: true };
   if (env === "/draft") return fresh || !saved ? { documentJson: fresh ? none.documentJson : releases[0].documentJson, baseVersion: fresh ? "0" : String(top), revision: "0", updatedBy: "", updatedAt: null } : { documentJson: saved.documentJson, baseVersion: String(top), revision: String(saved.revision), updatedBy: me.subject, updatedAt: at(0, 1.2) };
   if (/\/envs\/staging\//.test(rest) && !fresh) { // whose latest release cannot be read
     if (env === "/releases") return { releases: [{ ...releases[0], documentJson: "", unreadable: true }, ...releases.slice(1)].slice(0, Number(q.get("limit")) || 100), nextPageToken: "" };
     if (env === "/releases/0") return releases[1];
-    if (env === `/releases/${top}`) return { ...releases[0], documentJson: "", unreadable: true };
+    if (env === `/releases/${top}`) return { ...releases[0], documentJson: "", unreadable: true, flags: [{ key: "checkout.one-page", killed: false }, { key: "checkout.wallet", killed: false }, { key: "gift-card", killed: true }] };
+  }
+  if (/\/envs\/dev\//.test(rest) && !fresh) { // with a kill that is in no release, and a draft that cannot be read
+    const doc = JSON.parse(releases[0].documentJson) as { flags: Record<string, object> };
+    doc.flags["checkout.one-page"] = { ...doc.flags["checkout.one-page"], killed: true };
+    if (env === "/releases/0") return { ...releases[0], documentJson: JSON.stringify(doc), killedBeside: ["checkout.one-page"] };
   }
   if (env === "/releases") return method === "GET" ? { releases: fresh ? [] : releases, nextPageToken: "" } : { ...releases[0], version: String(top) };
   const v = /^\/releases\/(\d+)$/.exec(env)?.[1];

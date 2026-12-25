@@ -3,6 +3,7 @@ package flags
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 
@@ -46,7 +47,7 @@ func (s *Service) NamedSubjects(ctx context.Context, appID string, among func(ct
 		if err != nil && !errors.Is(err, domain.ErrUnreadable) {
 			return nil, err
 		}
-		if ok {
+		if ok && err == nil {
 			named = append(named, namedIn(draft.Document, env, 0)...)
 		}
 	}
@@ -63,6 +64,47 @@ func (s *Service) NamedSubjects(ctx context.Context, appID string, among func(ct
 		return nil, err
 	}
 	return slices.DeleteFunc(named, func(n NamedSubject) bool { return !picked[n.Subject] }), nil
+}
+
+// Unread is what NamedSubjects could not look into, as it cannot be read: a
+// release, or the draft when Version is 0.
+type Unread struct {
+	Env     string
+	Version int64
+}
+
+func (u Unread) String() string {
+	if u.Version == 0 {
+		return "the draft of " + u.Env
+	}
+	return fmt.Sprintf("release %d of %s", u.Version, u.Env)
+}
+
+// Unread returns what of an app NamedSubjects leaves out.
+func (s *Service) Unread(ctx context.Context, appID string) ([]Unread, error) {
+	envs, err := s.store.ListEnvs(ctx, appID)
+	if err != nil {
+		return nil, err
+	}
+	var out []Unread
+	for _, env := range envs {
+		if domain.ValidateEnv(env) != nil {
+			continue
+		}
+		v, err := s.read(ctx, appID, env)
+		if err != nil {
+			return nil, err
+		}
+		if v.unreadable > 0 {
+			out = append(out, Unread{Env: env, Version: v.unreadable})
+		}
+		if _, _, err := s.store.GetDraft(ctx, appID, env); errors.Is(err, domain.ErrUnreadable) {
+			out = append(out, Unread{Env: env})
+		} else if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 func namedIn(doc vane.Document, env string, version int64) []NamedSubject {

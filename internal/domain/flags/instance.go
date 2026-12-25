@@ -12,5 +12,7 @@ type InstanceStatus struct {
 	RejectedVersion int64
 	RejectReason    string
 	SDKVersion      string
-	LastSeenAt      time.Time
+	// TakesKills says that it hears of kills that are in no release.
+	TakesKills bool
+	LastSeenAt time.Time
 }

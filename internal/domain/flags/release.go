@@ -35,6 +35,9 @@ type Draft struct {
 	Revision    int64 // changes with every save; 0 when not saved
 	UpdatedBy   string
 	UpdatedAt   time.Time
+	// Unreadable says that this mast cannot read the saved document. Document
+	// and RawJSON are then empty.
+	Unreadable bool
 }
 
 // Release is an immutable published snapshot of a vane.Document.
@@ -51,6 +54,17 @@ type Release struct {
 	// Unreadable says that the database has a document that this mast cannot
 	// read. Document and RawJSON are then empty, which must not be served.
 	Unreadable bool
+	// KilledBeside are, of the release in use, the flags killed that were not when
+	// it was published.
+	KilledBeside []string
+	// Flags are those of an Unreadable release, as far as the database can tell.
+	Flags []ReleasedFlag
+}
+
+// ReleasedFlag is a flag of a release that cannot be read.
+type ReleasedFlag struct {
+	Key    string
+	Killed bool
 }
 
 // ErrUnreadable marks a stored document that this mast cannot read, such as

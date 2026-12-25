@@ -26,8 +26,11 @@ export function AuthenticatedLayout() {
   const mast = useQuery(appQuery(app)).data;
   // Of an app whose events alone are taken, nobody changes anything.
   const page = pageOf(useLocation({ select: (l) => l.pathname }));
-  // Nor does anybody edit flags while the latest release cannot be read.
-  const unreadable = !!useQuery(workspaceQuery({ app, env })).data?.unreadable && ["flags", "draft"].includes(page.split("/")[0]);
+  // Nor does anybody edit flags while the latest release or the draft cannot be
+  // read. Such a draft can be discarded, on its page.
+  const w = useQuery(workspaceQuery({ app, env })).data;
+  const top = page.split("/")[0];
+  const unreadable = (!!w?.unreadable && ["flags", "draft"].includes(top)) || (!!w?.badDraft && top === "flags");
   const here = useMemo(
     () => ({ ...session, can: (role: Role) => session.can(role) && (role === "viewer" || !mast?.eventsOnly) && (role !== "editor" || !unreadable) }),
     [session, mast?.eventsOnly, unreadable],

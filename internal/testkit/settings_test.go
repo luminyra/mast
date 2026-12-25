@@ -215,9 +215,11 @@ func TestKillingWhileTurnedOff(t *testing.T) {
 	for _, path := range []string{":evaluate", ":snapshot", "/instances:report"} {
 		refused(t, h, "POST", "/v1/apps/demo/envs/prod"+path, key, `{"flagKey":"pay"}`, 403, "MAST_APP_DISABLED")
 	}
-	if code, answer := ask(t, h, "GET", "/v1/apps/demo/envs/prod/sync?waitSeconds=1", key, ""); code != 200 || strings.Contains(answer, "search") || !strings.Contains(answer, `"appDisabled":true`) || !strings.Contains(answer, `"killedFlags":["new"]`) {
+	if code, answer := ask(t, h, "GET", "/v1/apps/demo/envs/prod/sync?waitSeconds=1&takesKills=true", key, ""); code != 200 || strings.Contains(answer, "search") || !strings.Contains(answer, `"appDisabled":true`) || !strings.Contains(answer, `"killedFlags":["new"]`) {
 		t.Errorf("the answer has more than what is killed: %d %s", code, answer)
 	}
+	// One that does not know what that is, is refused, as it would ask again at once.
+	refused(t, h, "GET", "/v1/apps/demo/envs/prod/sync?waitSeconds=1", key, "", 403, "MAST_APP_DISABLED")
 	must(t, h, "POST", admin+"/demo:enable", h.OpKey, `{}`)
 	sync(true)
 	is(5, true, false)

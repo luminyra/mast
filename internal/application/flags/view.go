@@ -27,6 +27,9 @@ type view struct {
 	// killed are all flags that are killed, sorted: those of release and others
 	// that it does not have.
 	killed []string
+	// noted are the flags of release that are killed, though not in it as it was
+	// published.
+	noted []string
 }
 
 // beside returns what a backend that has the release in use, or one that cannot
@@ -78,19 +81,20 @@ func (s *Service) readAt(ctx context.Context, appID, env string, at Latest) (vie
 			extra = append(extra, killed...)
 		}
 	}
-	var here []string
 	for _, key := range extra {
 		if f, ok := v.release.Document.Flags[key]; ok && !f.Killed {
-			here = append(here, key)
+			v.noted = append(v.noted, key)
 		}
 	}
-	if len(here) > 0 {
+	slices.Sort(v.noted)
+	v.noted = slices.Compact(v.noted)
+	if len(v.noted) > 0 {
 		var err error
-		if v.release.Document, v.release.RawJSON, v.release.SHA256, err = domain.SetKilled(v.release.Document, true, here...); err != nil {
+		if v.release.Document, v.release.RawJSON, v.release.SHA256, err = domain.SetKilled(v.release.Document, true, v.noted...); err != nil {
 			return view{}, err
 		}
 	}
-	if len(here) > 0 || at.Version == 0 {
+	if len(v.noted) > 0 || at.Version == 0 {
 		var err error
 		if v.flags, err = vane.New(v.release.Document, vane.Options{}); err != nil {
 			return view{}, err

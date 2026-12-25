@@ -221,6 +221,8 @@ export interface Draft {
   revision: string;
   updatedBy: string;
   updatedAt: string | null;
+  // unreadable says that mast cannot read the document, which is left out.
+  unreadable?: boolean;
 }
 
 export interface Release {
@@ -232,6 +234,11 @@ export interface Release {
   publishedAt: string | null;
   // unreadable says that mast cannot read the document, which is left out.
   unreadable?: boolean;
+  // flags are those of an unreadable release, as far as mast can tell.
+  flags?: { key: string; killed: boolean }[];
+  // killedBeside are, of the release in use, the flags killed that were not when
+  // it was published.
+  killedBeside?: string[];
 }
 
 export interface Caller {
@@ -269,6 +276,8 @@ export interface Instance {
   rejectedVersion: string;
   rejectReason: string;
   sdkVersion: string;
+  // takesKills says that it hears of kills that are in no release.
+  takesKills: boolean;
   lastSeenAt: string | null;
 }
 

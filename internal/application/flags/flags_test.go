@@ -358,7 +358,16 @@ type awayStore struct {
 	away       bool
 	hangs      bool // when it is asked, until the request ends
 	asked      int
-	unreadable int64 // a version, when it is the latest
+	unreadable int64 // a version
+	badDraft   bool
+}
+
+func (s *awayStore) GetDraft(ctx context.Context, app, env string) (domain.Draft, bool, error) {
+	d, ok, err := s.Store.GetDraft(ctx, app, env)
+	if s.badDraft && ok {
+		d.Document, d.RawJSON, d.Unreadable, err = vane.Document{}, "", true, domain.ErrUnreadable
+	}
+	return d, ok, err
 }
 
 func (s *awayStore) spoil(r domain.Release) domain.Release {
@@ -551,7 +560,7 @@ func killedNow(t *testing.T, svc *appflags.Service, since int64) (int64, []strin
 			t.Errorf("%s = %+v, %v, with %v killed", key, r, err, killed)
 		}
 	}
-	p, err := svc.PollRelease(t.Context(), "shop", "prod", appflags.Poll{Since: since, Wait: time.Nanosecond})
+	p, err := svc.PollRelease(t.Context(), "shop", "prod", appflags.Poll{Since: since, TakesKills: true, Wait: time.Nanosecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -655,7 +664,7 @@ func TestKillsOutliveTheRepair(t *testing.T) {
 		}
 	}
 	// A backend that was told is not told over and over.
-	if p, err := svc.PollRelease(ctx, "shop", "prod", appflags.Poll{Since: 2, Killed: []string{"chat", "pay", "search"}, Wait: time.Nanosecond}); err != nil || p.Changed || p.Killed != nil {
+	if p, err := svc.PollRelease(ctx, "shop", "prod", appflags.Poll{Since: 2, TakesKills: true, Killed: []string{"chat", "pay", "search"}, Wait: time.Nanosecond}); err != nil || p.Changed || p.Killed != nil {
 		t.Errorf("told again: %+v, %v", p, err)
 	}
 	// Publishing over it does not open them, and restoring one leaves the others.
@@ -687,11 +696,117 @@ func TestNoReadableRelease(t *testing.T) {
 	if _, err := svc.KillFlag(ctx, "shop", "prod", "pay", true, "", appflags.Actor{}); err != nil {
 		t.Fatal(err)
 	}
-	if p, err := svc.PollRelease(ctx, "shop", "prod", appflags.Poll{Since: 1, Wait: time.Nanosecond}); err != nil || p.Changed || !slices.Equal(p.Killed, []string{"pay"}) {
+	if p, err := svc.PollRelease(ctx, "shop", "prod", appflags.Poll{Since: 1, TakesKills: true, Wait: time.Nanosecond}); err != nil || p.Changed || !slices.Equal(p.Killed, []string{"pay"}) {
 		t.Errorf("a poll = %+v, %v", p, err)
 	}
 	if _, err := svc.PublishRelease(ctx, "shop", "prod", appflags.Publication{DocumentJSON: `{"flags":{}}`}, appflags.Actor{}); code(err) != fault.CodePrecondition || !strings.Contains(err.Error(), "run a mast that can read v1") {
 		t.Errorf("publishing = %v", err)
+	}
+}
+
+// A backend that does not know of kills beside a release is told nothing of
+// them, and waits as long as it asked to.
+func TestAnOldBackendWaits(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store, svc, _ := broken(t)
+		if _, err := svc.KillFlag(t.Context(), "shop", "prod", "pay", true, "", appflags.Actor{}); err != nil {
+			t.Fatal(err)
+		}
+		for _, unreadable := range []int64{2, 0} {
+			store.unreadable = unreadable
+			begin := time.Now()
+			p, err := svc.PollRelease(t.Context(), "shop", "prod", appflags.Poll{Since: 2, Wait: 10 * time.Second})
+			if took := time.Since(begin); err != nil || p.Changed || p.Killed != nil || took != 10*time.Second {
+				t.Errorf("with v%d unreadable: %+v, %v after %s", unreadable, p, err, took)
+			}
+		}
+		// What to do for it is told: killing the flag again makes a release.
+		rel, err := svc.GetRelease(t.Context(), "shop", "prod", 0)
+		if err != nil || !slices.Equal(rel.KilledBeside, []string{"pay"}) {
+			t.Errorf("in use = %+v, %v", rel, err)
+		}
+		if _, err := svc.KillFlag(t.Context(), "shop", "prod", "pay", true, "", appflags.Actor{}); err != nil {
+			t.Fatal(err)
+		}
+		p, err := svc.PollRelease(t.Context(), "shop", "prod", appflags.Poll{Since: 2})
+		if err != nil || !p.Changed || !p.Release.Document.Flags["pay"].Killed {
+			t.Errorf("after killing it again: %+v, %v", p, err)
+		}
+		if rel, err := svc.GetRelease(t.Context(), "shop", "prod", 0); err != nil || rel.Version != 3 || rel.KilledBeside != nil {
+			t.Errorf("in use = %+v, %v", rel, err)
+		}
+	})
+}
+
+// The flags of a release that cannot be read are told, for them to be killed.
+func TestFlagsOfAnUnreadableRelease(t *testing.T) {
+	_, svc, _ := broken(t)
+	flags := func() []domain.ReleasedFlag {
+		t.Helper()
+		rel, err := svc.GetRelease(t.Context(), "shop", "prod", 2)
+		if err != nil || !rel.Unreadable {
+			t.Fatalf("v2 = %+v, %v", rel, err)
+		}
+		return rel.Flags
+	}
+	if got := flags(); !slices.Equal(got, []domain.ReleasedFlag{{Key: "chat"}, {Key: "pay"}, {Key: "search", Killed: true}}) {
+		t.Errorf("flags = %+v", got)
+	}
+	if _, err := svc.KillFlag(t.Context(), "shop", "prod", "chat", true, "", appflags.Actor{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := flags(); !got[0].Killed || got[1].Killed {
+		t.Errorf("flags = %+v after killing chat", got)
+	}
+}
+
+// A draft that cannot be read holds up nothing but itself, and is discarded
+// like any other.
+func TestAnUnreadableDraft(t *testing.T) {
+	store := &awayStore{Store: memory.NewFlags()}
+	svc := appflags.New(store, nil, nil, nil)
+	ctx := t.Context()
+	const doc = `{"flags":{"pay":{"default":"on"}}}`
+	if _, err := svc.PublishRelease(ctx, "shop", "prod", appflags.Publication{DocumentJSON: doc}, appflags.Actor{}); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := svc.PutDraft(ctx, "shop", "prod", `{"flags":{}}`, 1, 0, appflags.Actor{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.badDraft = true
+	d, err := svc.GetDraft(ctx, "shop", "prod")
+	if err != nil || !d.Unreadable || d.Revision != saved.Revision || d.RawJSON != "" {
+		t.Errorf("the draft = %+v, %v", d, err)
+	}
+	if got, err := svc.Unread(ctx, "shop"); err != nil || len(got) != 1 || got[0].String() != "the draft of prod" {
+		t.Errorf("unread = %+v, %v", got, err)
+	}
+	for what, err := range map[string]error{
+		"publishing": second(svc.PublishRelease(ctx, "shop", "prod", appflags.Publication{BaseVersion: 1, DraftRevision: saved.Revision}, appflags.Actor{})),
+		"drafting":   second(svc.PutDraft(ctx, "shop", "prod", doc, 1, saved.Revision, appflags.Actor{})),
+		"trying":     second(svc.Evaluate(ctx, "shop", "prod", "pay", vane.Context{}, true)),
+	} {
+		if code(err) != fault.CodePrecondition || !strings.Contains(err.Error(), "discard it") {
+			t.Errorf("%s = %v", what, err)
+		}
+	}
+	for _, killed := range []bool{true, false} {
+		if _, err := svc.KillFlag(ctx, "shop", "prod", "pay", killed, "", appflags.Actor{}); err != nil {
+			t.Errorf("killed %v = %v", killed, err)
+		}
+	}
+	if _, err := svc.RollbackRelease(ctx, "shop", "prod", 1, 0, "", appflags.Actor{}); err != nil {
+		t.Error(err)
+	}
+	if _, err := svc.DiscardDraft(ctx, "shop", "prod", saved.Revision+1, appflags.Actor{}); code(err) != fault.CodeConflict {
+		t.Errorf("discarding another = %v", err)
+	}
+	if ok, err := svc.DiscardDraft(ctx, "shop", "prod", saved.Revision, appflags.Actor{}); err != nil || !ok {
+		t.Errorf("discarding = %v, %v", ok, err)
+	}
+	if d, err := svc.GetDraft(ctx, "shop", "prod"); err != nil || d.Unreadable || d.Revision != 0 {
+		t.Errorf("the draft then = %+v, %v", d, err)
 	}
 }
 

@@ -49,6 +49,8 @@ CREATE TABLE flag_instances (
     reject_reason    TEXT NOT NULL DEFAULT '',
     sdk_version      TEXT NOT NULL DEFAULT '',
     last_seen_at     TIMESTAMPTZ NOT NULL,
+    -- As its last report says: whether it hears of the kills in flag_kills.
+    takes_kills      BOOLEAN NOT NULL DEFAULT false,
     PRIMARY KEY (app_id, env, instance_id)
 );
 

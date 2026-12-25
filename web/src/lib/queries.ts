@@ -47,6 +47,12 @@ export interface Workspace {
   // unreadable is the latest release when mast cannot read it. active is the
   // last one before it that it can, or 0, and nothing but kills can be changed.
   unreadable?: Release;
+  // killedBeside are the flags killed that are not in active as published:
+  // backends with an older SDK that have it do not know.
+  killedBeside: string[];
+  // badDraft says that a draft is saved that mast cannot read. It is as if there
+  // were none, but that it has to be discarded before the next.
+  badDraft: boolean;
   // doc is the draft carried over to the latest release, or the release
   // itself when there is no draft.
   doc: Doc;
@@ -57,6 +63,9 @@ export interface Workspace {
   // conflicts are the flags changed by both.
   stale: boolean;
   conflicts: string[];
+  // uncompared says that the release which the draft was made from cannot be read:
+  // nobody can tell what in doc is of the draft and what of that release.
+  uncompared: boolean;
   base: number;
   updatedBy: string;
   updatedAt: string | null;
@@ -70,24 +79,30 @@ export async function readWorkspace(scope: Scope): Promise<Workspace> {
   const [draft, active] = await Promise.all([api.get<Draft>(envPath(scope, "/draft")), api.get<Release>(envPath(scope, "/releases/0"))]);
   const live = parseDoc(active.documentJson);
   // Without a saved draft mast answers with the latest release.
-  const hasDraft = draft.revision !== "0";
+  const badDraft = !!draft.unreadable;
+  const hasDraft = draft.revision !== "0" && !badDraft;
   const version = Number(active.version);
   const base = hasDraft ? Number(draft.baseVersion) : version;
   let doc = hasDraft ? parseDoc(draft.documentJson) : live;
   let conflicts: string[] = [];
+  let uncompared = false;
   if (base !== version) {
-    const from = base > 0 ? parseDoc((await api.get<Release>(envPath(scope, `/releases/${base}`))).documentJson) : { flags: {} };
-    ({ doc, conflicts } = rebase(from, doc, live));
+    const from = base > 0 ? await api.get<Release>(envPath(scope, `/releases/${base}`)) : undefined;
+    uncompared = !!from?.unreadable;
+    if (!uncompared) ({ doc, conflicts } = rebase(parseDoc(from?.documentJson), doc, live));
   }
   doc = keepKilled(live, doc);
   return {
     active: { version, comment: active.comment, publishedBy: active.publishedBy, publishedAt: active.publishedAt },
     live,
+    killedBeside: active.killedBeside ?? [],
+    badDraft,
     doc,
     hasDraft,
     revision: draft.revision,
     stale: base !== version,
     conflicts,
+    uncompared,
     base,
     updatedBy: draft.updatedBy,
     updatedAt: draft.updatedAt,
@@ -109,11 +124,14 @@ async function readBeside(scope: Scope, latest: Release): Promise<Workspace> {
     active: { version, comment: active?.comment ?? "", publishedBy: active?.publishedBy ?? "", publishedAt: active?.publishedAt ?? null },
     live,
     unreadable: latest,
+    killedBeside: active?.killedBeside ?? [],
+    badDraft: false,
     doc: live,
     hasDraft: false,
     revision: "0",
     stale: false,
     conflicts: [],
+    uncompared: false,
     base: version,
     updatedBy: "",
     updatedAt: null,

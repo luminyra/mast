@@ -359,7 +359,7 @@ The [rollback test](internal/application/flags/kill_test.go) checks the release,
 A release that a later mast published may have what this one does not know, after going back or while replicas are of two versions. It is then `unreadable` in the list of releases and in the console, and flags are answered with the last release that can be read, with these rules:
 
 - **What is killed stays killed.** A flag that the unreadable release has as killed, as far as its JSON tells, is killed.
-- **A flag can still be killed**, in the console or with `KillFlag`. There is nothing to publish anew, so the kill is noted beside the release. It holds within seconds: browsers no longer get the flag, and backends with the Go SDK of this version or later kill it in the release that they have. Older SDKs do not hear of it. A flag that only the unreadable release has can be killed by the API, for backends that have that release.
+- **A flag can still be killed**, in the console or with `KillFlag`. There is nothing to publish anew, so the kill is noted beside the release. It holds within seconds: browsers no longer get the flag, and backends with the Go SDK of this version or later kill it in the release that they have. **Backends with an older SDK do not hear of it**, and the flag stays on there until the next release. The console says so, and marks them under Instances. A flag that only the unreadable release has is listed on that release's page, and is killed there, for backends that have that release.
 - **Nothing can be published, drafted or restored**: `MAST_FAILED_PRECONDITION`, with the versions and how to go on.
 - **Rolling back gets past it.** The console offers it above every page of the environment, says who published what is lost, and asks. By the API it takes `"overUnreadableVersion"` beside `"targetVersion"`. What the unreadable release changed is not in the new one. It stays in the list of releases.
 - **Or it is repaired**, by running a mast that can read it. mast tries again every 2 seconds.
@@ -372,7 +372,11 @@ Either way, no kill is lost:
 | Repairing | is killed on top of the release that can be read again, also for backends that have that already, and in the next release, whatever that says |
 | Neither has the flag | stays noted, and is killed when a release brings it back |
 
+After a repair, backends with an older SDK that already have the release still have the flag on. The console says so for as long as a kill is in no release, and "Write into a new release" makes one that has it; by the API, that is killing the flag again.
+
 Only restoring the flag takes a kill back, once the latest release can be read. The kill is in the audit log with `unreadable_version`, and `flag.killed` tells of it with version 0.
+
+**A draft that cannot be read** keeps flags from being edited, and nothing else: they can be killed, restored and rolled back. Discard it on the draft's page, or run a mast that can read it. A draft that was made from an unreadable release cannot be compared with what is live; the console warns that publishing it brings back what that release changed.
 
 When no release of an environment can be read, flags are errors there, never without a value, and kills still reach backends.
 

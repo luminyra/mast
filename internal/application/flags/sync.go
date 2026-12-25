@@ -23,6 +23,9 @@ type Poll struct {
 	Since int64
 	// Killed are the flags that it has as killed.
 	Killed []string
+	// TakesKills says that it knows what Polled.Killed is. Told that by an answer
+	// that comes at once, one that does not would ask again at once, forever.
+	TakesKills bool
 	// Wait is how long it waits, 25 seconds when it is not positive.
 	Wait time.Duration
 	// Allowed reports whether the app is on, or an error when the caller may
@@ -104,7 +107,7 @@ func (s *Service) PollRelease(ctx context.Context, appID, env string, p Poll) (P
 		if newer {
 			killed = v.killed
 		}
-		if slices.ContainsFunc(killed, func(key string) bool { return !slices.Contains(p.Killed, key) }) {
+		if p.TakesKills && slices.ContainsFunc(killed, func(key string) bool { return !slices.Contains(p.Killed, key) }) {
 			return Polled{Off: !on, Killed: killed}, nil
 		}
 		select {

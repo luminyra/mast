@@ -57,9 +57,6 @@ type draftRow struct {
 
 func (r draftRow) toDomain() (domain.Draft, error) {
 	doc, canon, err := storedDocument(r.DocumentJSON)
-	if err != nil {
-		return domain.Draft{}, err
-	}
 	return domain.Draft{
 		AppID:       r.AppID,
 		Env:         r.Env,
@@ -69,7 +66,8 @@ func (r draftRow) toDomain() (domain.Draft, error) {
 		Revision:    r.Revision,
 		UpdatedBy:   r.UpdatedBy,
 		UpdatedAt:   r.UpdatedAt.UTC(),
-	}, nil
+		Unreadable:  err != nil,
+	}, err
 }
 
 type releaseRow struct {
@@ -109,6 +107,7 @@ type instanceRow struct {
 	RejectReason    string    `db:"reject_reason"`
 	SDKVersion      string    `db:"sdk_version"`
 	LastSeenAt      time.Time `db:"last_seen_at"`
+	TakesKills      bool      `db:"takes_kills"`
 }
 
 func (s *FlagStore) GetDraft(ctx context.Context, appID, env string) (domain.Draft, bool, error) {
@@ -123,7 +122,7 @@ func (s *FlagStore) GetDraft(ctx context.Context, appID, env string) (domain.Dra
 		return domain.Draft{}, false, err
 	}
 	d, err := row.toDomain()
-	return d, err == nil, err
+	return d, true, err
 }
 
 // SaveDraft stores d and returns its new revision.
@@ -263,21 +262,24 @@ func (s *FlagStore) KilledWhenLastReleased(ctx context.Context, appID, env strin
 		cask.Args{"app": appID, "env": env, "keys": keys})
 }
 
+// UpsertInstance stores all that st says. A report that does not say that the
+// backend takes kills so takes back what an earlier one said.
 func (s *FlagStore) UpsertInstance(ctx context.Context, st domain.InstanceStatus) error {
 	_, err := s.db.Exec(ctx, `
-		INSERT INTO flag_instances (app_id, env, instance_id, service, applied_version, rejected_version, reject_reason, sdk_version, last_seen_at)
-		VALUES (@app, @env, @id, @svc, @applied, @rejected, @reason, @sdk, @seen)
+		INSERT INTO flag_instances (app_id, env, instance_id, service, applied_version, rejected_version, reject_reason, sdk_version, last_seen_at, takes_kills)
+		VALUES (@app, @env, @id, @svc, @applied, @rejected, @reason, @sdk, @seen, @takes)
 		ON CONFLICT (app_id, env, instance_id) DO UPDATE SET
 			service = EXCLUDED.service,
 			applied_version = EXCLUDED.applied_version,
 			rejected_version = EXCLUDED.rejected_version,
 			reject_reason = EXCLUDED.reject_reason,
 			sdk_version = EXCLUDED.sdk_version,
-			last_seen_at = EXCLUDED.last_seen_at`,
+			last_seen_at = EXCLUDED.last_seen_at,
+			takes_kills = EXCLUDED.takes_kills`,
 		cask.Args{
 			"app": st.AppID, "env": st.Env, "id": st.InstanceID, "svc": st.Service,
 			"applied": st.AppliedVersion, "rejected": st.RejectedVersion, "reason": st.RejectReason,
-			"sdk": st.SDKVersion, "seen": st.LastSeenAt,
+			"sdk": st.SDKVersion, "seen": st.LastSeenAt, "takes": st.TakesKills,
 		})
 	return err
 }
@@ -289,7 +291,7 @@ func (s *FlagStore) DeleteInstances(ctx context.Context, before time.Time) error
 
 func (s *FlagStore) ListInstances(ctx context.Context, appID, env string, since time.Time) ([]domain.InstanceStatus, error) {
 	rows, err := s.db.List[instanceRow](ctx, `
-		SELECT app_id, env, instance_id, service, applied_version, rejected_version, reject_reason, sdk_version, last_seen_at
+		SELECT app_id, env, instance_id, service, applied_version, rejected_version, reject_reason, sdk_version, last_seen_at, takes_kills
 		FROM flag_instances WHERE app_id = @app AND env = @env AND last_seen_at >= @since
 		ORDER BY last_seen_at DESC`,
 		cask.Args{"since": since, "app": appID, "env": env})
@@ -308,6 +310,7 @@ func (s *FlagStore) ListInstances(ctx context.Context, appID, env string, since 
 			RejectReason:    r.RejectReason,
 			SDKVersion:      r.SDKVersion,
 			LastSeenAt:      r.LastSeenAt.UTC(),
+			TakesKills:      r.TakesKills,
 		})
 	}
 	return out, nil

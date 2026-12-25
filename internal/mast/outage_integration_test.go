@@ -323,7 +323,8 @@ func TestUserCommands(t *testing.T) {
 		last    = "01890001-0000-7000-8000-000000000006" // made after all others
 	)
 	ward := wardOf(t, "shop", "rk_shop", here)
-	r, err := start(t, casktest.URL(t, "MAST_TEST_DATABASE_URL"), 22,
+	database := casktest.URL(t, "MAST_TEST_DATABASE_URL")
+	r, err := start(t, database, 22,
 		"ward.secret_keys = { shop = \"rk_shop\", other = \"rk_shop\" }\n"+shop+"[[apps]]\nid = \"other\"\n[[apps]]\nid = \"bare\"\n",
 		fmt.Sprintf("[operators]\nops = \"mo_test\"\n[ward]\norigin = %q\n", ward.URL))
 	if err != nil {
@@ -369,6 +370,22 @@ func TestUserCommands(t *testing.T) {
 	}
 	rule := "rule \"friends\" of flag \"pay\" in release 1 of prod names the deleted user "
 	status("no deletion is under way\n" + rule + gone + "\n" + rule + inRule + "\n")
+	// What cannot be read is said not to have been checked.
+	db := openDatabase(t, database)
+	if _, err := db.Exec(t.Context(), `INSERT INTO flag_releases (app_id, env, version, document_json, sha256, published_at) VALUES ('shop', 'prod', 7, '{"flags":5}', '', now())`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(t.Context(), `INSERT INTO flag_drafts (app_id, env, document_json, base_version, revision, updated_at) VALUES ('shop', 'dev', '{"flags":5}', 0, 1, now())`); err != nil {
+		t.Fatal(err)
+	}
+	const unread = " cannot be read by this mast: whether its flag rules name a user was not checked\n"
+	status("no deletion is under way\n" + rule + gone + "\n" + rule + inRule + "\nthe draft of dev" + unread + "release 7 of prod" + unread)
+	if out, err := run("shop", false); err != nil || !strings.Contains(out, "release 7 of prod"+unread) {
+		t.Errorf("looking = %v\n%s", err, out)
+	}
+	if _, err := db.Exec(t.Context(), `DELETE FROM flag_releases WHERE version = 7`); err != nil {
+		t.Fatal(err)
+	}
 	if out, err = run("shop", true); err != nil || strings.Contains(out, gone) || !strings.Contains(out, "0 deleted, 1 still at ward") {
 		t.Errorf("a second time = %v\n%s", err, out)
 	}
