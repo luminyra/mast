@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ConfirmDialog } from "@luminyra/console/confirm-dialog";
+import { RowMenu } from "@luminyra/console/row-menu";
 import { DataTableColumnHeader } from "@luminyra/console/data-table/column-header";
 import { DataTable } from "@luminyra/console/data-table/data-table";
 import { FormDialog } from "@luminyra/console/form-dialog";
@@ -71,15 +71,7 @@ export function Schemas() {
       id: "actions",
       cell: ({ row: { original: s } }) =>
         can("editor") && (
-          <ConfirmDialog
-            trigger={
-              <Button variant="quietDanger" size="icon-sm" aria-label={t("common.removeItem", { name: s.name })}>
-                <Trash2 />
-              </Button>
-            }
-            description={t("schemas.deleteConfirm", { name: s.name })}
-            onConfirm={() => api.del(appPath(app, `/schemas/${enc(s.name)}`))}
-          />
+          <RowMenu name={s.name} danger={{ label: t("common.delete"), icon: <Trash2 />, confirm: t("schemas.deleteConfirm", { name: s.name }), onSelect: () => api.del(appPath(app, `/schemas/${enc(s.name)}`)) }} />
         ),
     }),
   ]);
