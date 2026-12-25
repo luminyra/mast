@@ -49,11 +49,11 @@ func TestWebhook(t *testing.T) {
 		h.ServeHTTP(w, r)
 		return w.Code
 	}
-	killed := `{"type":"flag.killed","appId":"shop","timestamp":"2026-12-23T00:00:00Z","data":{"flagKey":"pay","killed":true,"version":3}}`
+	killed := `{"type":"flag.killed","timestamp":"2026-12-23T00:00:00Z","data":{"appId":"shop","flagKey":"pay","killed":true,"version":3}}`
 	if code := post(killed, false); code != http.StatusUnauthorized || len(got) != 0 {
 		t.Errorf("unsigned = %d after %d calls, want 401 and none", code, len(got))
 	}
-	if code := post(killed, true); code != http.StatusNoContent || len(got) != 1 || got[0].ID != "msg_1" || got[0].AppID != "shop" || got[0].Data.FlagKey != "pay" {
+	if code := post(killed, true); code != http.StatusNoContent || len(got) != 1 || got[0].ID != "msg_1" || got[0].Data.AppID != "shop" || got[0].Data.FlagKey != "pay" {
 		t.Errorf("signed = %d, %+v", code, got)
 	}
 	fail = errors.New("database is down")
