@@ -60,13 +60,16 @@ type FlagServiceClient interface {
 	// KillFlag throws a flag's kill switch or, with killed false, restores the
 	// flag, which nothing else does. A restored flag serves by its rules in the
 	// latest release. While the app is turned off, a kill still reaches backends
-	// that sync, by PollRelease, and a restored flag does not; browsers and apps
-	// hear of neither until the app is on again.
+	// that poll with takes_kills, and a restored flag does not; browsers, apps and
+	// backends with an older SDK hear of neither until the app is on again.
 	//
 	// While the latest release cannot be read, a kill makes no release: it is
 	// noted beside it, holds at once with the release that is in use, and answers
-	// with that. It stays in force once the latest can be read again, and the next
-	// release has it. A flag cannot be restored meanwhile.
+	// with that. Backends with an older SDK, which poll without takes_kills, DO NOT
+	// get it before the next release, such as by RollbackRelease: the flag stays on
+	// there. The kill stays in force once the latest can be read again, and the next
+	// release has it; killing the flag again makes one. A flag cannot be restored
+	// meanwhile.
 	KillFlag(ctx context.Context, in *KillFlagRequest, opts ...grpc.CallOption) (*Release, error)
 	GetRelease(ctx context.Context, in *GetReleaseRequest, opts ...grpc.CallOption) (*Release, error)
 	ListReleases(ctx context.Context, in *ListReleasesRequest, opts ...grpc.CallOption) (*ListReleasesResponse, error)
@@ -263,13 +266,16 @@ type FlagServiceServer interface {
 	// KillFlag throws a flag's kill switch or, with killed false, restores the
 	// flag, which nothing else does. A restored flag serves by its rules in the
 	// latest release. While the app is turned off, a kill still reaches backends
-	// that sync, by PollRelease, and a restored flag does not; browsers and apps
-	// hear of neither until the app is on again.
+	// that poll with takes_kills, and a restored flag does not; browsers, apps and
+	// backends with an older SDK hear of neither until the app is on again.
 	//
 	// While the latest release cannot be read, a kill makes no release: it is
 	// noted beside it, holds at once with the release that is in use, and answers
-	// with that. It stays in force once the latest can be read again, and the next
-	// release has it. A flag cannot be restored meanwhile.
+	// with that. Backends with an older SDK, which poll without takes_kills, DO NOT
+	// get it before the next release, such as by RollbackRelease: the flag stays on
+	// there. The kill stays in force once the latest can be read again, and the next
+	// release has it; killing the flag again makes one. A flag cannot be restored
+	// meanwhile.
 	KillFlag(context.Context, *KillFlagRequest) (*Release, error)
 	GetRelease(context.Context, *GetReleaseRequest) (*Release, error)
 	ListReleases(context.Context, *ListReleasesRequest) (*ListReleasesResponse, error)

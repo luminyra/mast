@@ -87,7 +87,10 @@ type Draft struct {
 	UpdatedAt    *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
 	// Changes with every save; 0 when no draft is saved and this is the latest
 	// release instead.
-	Revision      int64 `protobuf:"varint,7,opt,name=revision,proto3" json:"revision,omitempty"`
+	Revision int64 `protobuf:"varint,7,opt,name=revision,proto3" json:"revision,omitempty"`
+	// This mast cannot read the document, which is left out. The draft can be
+	// discarded.
+	Unreadable    bool `protobuf:"varint,8,opt,name=unreadable,proto3" json:"unreadable,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -171,6 +174,13 @@ func (x *Draft) GetRevision() int64 {
 	return 0
 }
 
+func (x *Draft) GetUnreadable() bool {
+	if x != nil {
+		return x.Unreadable
+	}
+	return false
+}
+
 type Release struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	AppId   string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
@@ -183,7 +193,12 @@ type Release struct {
 	PublishedBy  string                 `protobuf:"bytes,7,opt,name=published_by,json=publishedBy,proto3" json:"published_by,omitempty"`
 	PublishedAt  *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=published_at,json=publishedAt,proto3" json:"published_at,omitempty"`
 	// This mast cannot read the document, which is left out.
-	Unreadable    bool `protobuf:"varint,9,opt,name=unreadable,proto3" json:"unreadable,omitempty"`
+	Unreadable bool `protobuf:"varint,9,opt,name=unreadable,proto3" json:"unreadable,omitempty"`
+	// Of the release in use, version 0 of GetRelease: flags that are killed though
+	// no release that is in use says so. Backends with an older SDK do not know.
+	KilledBeside []string `protobuf:"bytes,10,rep,name=killed_beside,json=killedBeside,proto3" json:"killed_beside,omitempty"`
+	// Of an unreadable release, by GetRelease: its flags, as far as its JSON tells.
+	Flags         []*ReleasedFlag `protobuf:"bytes,11,rep,name=flags,proto3" json:"flags,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -281,6 +296,73 @@ func (x *Release) GetUnreadable() bool {
 	return false
 }
 
+func (x *Release) GetKilledBeside() []string {
+	if x != nil {
+		return x.KilledBeside
+	}
+	return nil
+}
+
+func (x *Release) GetFlags() []*ReleasedFlag {
+	if x != nil {
+		return x.Flags
+	}
+	return nil
+}
+
+type ReleasedFlag struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Key   string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	// Whether it is killed now, or was in the release when a later one is in use.
+	Killed        bool `protobuf:"varint,2,opt,name=killed,proto3" json:"killed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReleasedFlag) Reset() {
+	*x = ReleasedFlag{}
+	mi := &file_mast_v1_flag_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReleasedFlag) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReleasedFlag) ProtoMessage() {}
+
+func (x *ReleasedFlag) ProtoReflect() protoreflect.Message {
+	mi := &file_mast_v1_flag_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReleasedFlag.ProtoReflect.Descriptor instead.
+func (*ReleasedFlag) Descriptor() ([]byte, []int) {
+	return file_mast_v1_flag_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *ReleasedFlag) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *ReleasedFlag) GetKilled() bool {
+	if x != nil {
+		return x.Killed
+	}
+	return false
+}
+
 type FlagChange struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Key           string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
@@ -293,7 +375,7 @@ type FlagChange struct {
 
 func (x *FlagChange) Reset() {
 	*x = FlagChange{}
-	mi := &file_mast_v1_flag_proto_msgTypes[2]
+	mi := &file_mast_v1_flag_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -305,7 +387,7 @@ func (x *FlagChange) String() string {
 func (*FlagChange) ProtoMessage() {}
 
 func (x *FlagChange) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_v1_flag_proto_msgTypes[2]
+	mi := &file_mast_v1_flag_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -318,7 +400,7 @@ func (x *FlagChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FlagChange.ProtoReflect.Descriptor instead.
 func (*FlagChange) Descriptor() ([]byte, []int) {
-	return file_mast_v1_flag_proto_rawDescGZIP(), []int{2}
+	return file_mast_v1_flag_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *FlagChange) GetKey() string {
@@ -360,13 +442,15 @@ type InstanceStatus struct {
 	RejectReason    string                 `protobuf:"bytes,7,opt,name=reject_reason,json=rejectReason,proto3" json:"reject_reason,omitempty"`
 	SdkVersion      string                 `protobuf:"bytes,8,opt,name=sdk_version,json=sdkVersion,proto3" json:"sdk_version,omitempty"`
 	LastSeenAt      *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=last_seen_at,json=lastSeenAt,proto3" json:"last_seen_at,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The backend polls with takes_kills, as it said with its last report.
+	TakesKills    bool `protobuf:"varint,10,opt,name=takes_kills,json=takesKills,proto3" json:"takes_kills,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *InstanceStatus) Reset() {
 	*x = InstanceStatus{}
-	mi := &file_mast_v1_flag_proto_msgTypes[3]
+	mi := &file_mast_v1_flag_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -378,7 +462,7 @@ func (x *InstanceStatus) String() string {
 func (*InstanceStatus) ProtoMessage() {}
 
 func (x *InstanceStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_v1_flag_proto_msgTypes[3]
+	mi := &file_mast_v1_flag_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -391,7 +475,7 @@ func (x *InstanceStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InstanceStatus.ProtoReflect.Descriptor instead.
 func (*InstanceStatus) Descriptor() ([]byte, []int) {
-	return file_mast_v1_flag_proto_rawDescGZIP(), []int{3}
+	return file_mast_v1_flag_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *InstanceStatus) GetAppId() string {
@@ -457,6 +541,13 @@ func (x *InstanceStatus) GetLastSeenAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *InstanceStatus) GetTakesKills() bool {
+	if x != nil {
+		return x.TakesKills
+	}
+	return false
+}
+
 type GetDraftRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	AppId         string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
@@ -467,7 +558,7 @@ type GetDraftRequest struct {
 
 func (x *GetDraftRequest) Reset() {
 	*x = GetDraftRequest{}
-	mi := &file_mast_v1_flag_proto_msgTypes[4]
+	mi := &file_mast_v1_flag_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -479,7 +570,7 @@ func (x *GetDraftRequest) String() string {
 func (*GetDraftRequest) ProtoMessage() {}
 
 func (x *GetDraftRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_v1_flag_proto_msgTypes[4]
+	mi := &file_mast_v1_flag_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -492,7 +583,7 @@ func (x *GetDraftRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDraftRequest.ProtoReflect.Descriptor instead.
 func (*GetDraftRequest) Descriptor() ([]byte, []int) {
-	return file_mast_v1_flag_proto_rawDescGZIP(), []int{4}
+	return file_mast_v1_flag_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *GetDraftRequest) GetAppId() string {
@@ -526,7 +617,7 @@ type PutDraftRequest struct {
 
 func (x *PutDraftRequest) Reset() {
 	*x = PutDraftRequest{}
-	mi := &file_mast_v1_flag_proto_msgTypes[5]
+	mi := &file_mast_v1_flag_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -538,7 +629,7 @@ func (x *PutDraftRequest) String() string {
 func (*PutDraftRequest) ProtoMessage() {}
 
 func (x *PutDraftRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_v1_flag_proto_msgTypes[5]
+	mi := &file_mast_v1_flag_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -551,7 +642,7 @@ func (x *PutDraftRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PutDraftRequest.ProtoReflect.Descriptor instead.
 func (*PutDraftRequest) Descriptor() ([]byte, []int) {
-	return file_mast_v1_flag_proto_rawDescGZIP(), []int{5}
+	return file_mast_v1_flag_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *PutDraftRequest) GetAppId() string {
@@ -601,7 +692,7 @@ type DiscardDraftRequest struct {
 
 func (x *DiscardDraftRequest) Reset() {
 	*x = DiscardDraftRequest{}
-	mi := &file_mast_v1_flag_proto_msgTypes[6]
+	mi := &file_mast_v1_flag_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -613,7 +704,7 @@ func (x *DiscardDraftRequest) String() string {
 func (*DiscardDraftRequest) ProtoMessage() {}
 
 func (x *DiscardDraftRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_v1_flag_proto_msgTypes[6]
+	mi := &file_mast_v1_flag_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -626,7 +717,7 @@ func (x *DiscardDraftRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscardDraftRequest.ProtoReflect.Descriptor instead.
 func (*DiscardDraftRequest) Descriptor() ([]byte, []int) {
-	return file_mast_v1_flag_proto_rawDescGZIP(), []int{6}
+	return file_mast_v1_flag_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *DiscardDraftRequest) GetAppId() string {
@@ -659,7 +750,7 @@ type DiscardDraftResponse struct {
 
 func (x *DiscardDraftResponse) Reset() {
 	*x = DiscardDraftResponse{}
-	mi := &file_mast_v1_flag_proto_msgTypes[7]
+	mi := &file_mast_v1_flag_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -671,7 +762,7 @@ func (x *DiscardDraftResponse) String() string {
 func (*DiscardDraftResponse) ProtoMessage() {}
 
 func (x *DiscardDraftResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_v1_flag_proto_msgTypes[7]
+	mi := &file_mast_v1_flag_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -684,7 +775,7 @@ func (x *DiscardDraftResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscardDraftResponse.ProtoReflect.Descriptor instead.
 func (*DiscardDraftResponse) Descriptor() ([]byte, []int) {
-	return file_mast_v1_flag_proto_rawDescGZIP(), []int{7}
+	return file_mast_v1_flag_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *DiscardDraftResponse) GetDiscarded() bool {
@@ -704,7 +795,7 @@ type DiffDraftRequest struct {
 
 func (x *DiffDraftRequest) Reset() {
 	*x = DiffDraftRequest{}
-	mi := &file_mast_v1_flag_proto_msgTypes[8]
+	mi := &file_mast_v1_flag_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -716,7 +807,7 @@ func (x *DiffDraftRequest) String() string {
 func (*DiffDraftRequest) ProtoMessage() {}
 
 func (x *DiffDraftRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_v1_flag_proto_msgTypes[8]
+	mi := &file_mast_v1_flag_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -729,7 +820,7 @@ func (x *DiffDraftRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiffDraftRequest.ProtoReflect.Descriptor instead.
 func (*DiffDraftRequest) Descriptor() ([]byte, []int) {
-	return file_mast_v1_flag_proto_rawDescGZIP(), []int{8}
+	return file_mast_v1_flag_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *DiffDraftRequest) GetAppId() string {
@@ -756,7 +847,7 @@ type DiffDraftResponse struct {
 
 func (x *DiffDraftResponse) Reset() {
 	*x = DiffDraftResponse{}
-	mi := &file_mast_v1_flag_proto_msgTypes[9]
+	mi := &file_mast_v1_flag_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -768,7 +859,7 @@ func (x *DiffDraftResponse) String() string {
 func (*DiffDraftResponse) ProtoMessage() {}
 
 func (x *DiffDraftResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_v1_flag_proto_msgTypes[9]
+	mi := &file_mast_v1_flag_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -781,7 +872,7 @@ func (x *DiffDraftResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiffDraftResponse.ProtoReflect.Descriptor instead.
 func (*DiffDraftResponse) Descriptor() ([]byte, []int) {
-	return file_mast_v1_flag_proto_rawDescGZIP(), []int{9}
+	return file_mast_v1_flag_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *DiffDraftResponse) GetBaseVersion() int64 {
@@ -818,7 +909,7 @@ type PublishReleaseRequest struct {
 
 func (x *PublishReleaseRequest) Reset() {
 	*x = PublishReleaseRequest{}
-	mi := &file_mast_v1_flag_proto_msgTypes[10]
+	mi := &file_mast_v1_flag_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -830,7 +921,7 @@ func (x *PublishReleaseRequest) String() string {
 func (*PublishReleaseRequest) ProtoMessage() {}
 
 func (x *PublishReleaseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_v1_flag_proto_msgTypes[10]
+	mi := &file_mast_v1_flag_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -843,7 +934,7 @@ func (x *PublishReleaseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublishReleaseRequest.ProtoReflect.Descriptor instead.
 func (*PublishReleaseRequest) Descriptor() ([]byte, []int) {
-	return file_mast_v1_flag_proto_rawDescGZIP(), []int{10}
+	return file_mast_v1_flag_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *PublishReleaseRequest) GetAppId() string {
@@ -903,7 +994,7 @@ type RollbackReleaseRequest struct {
 
 func (x *RollbackReleaseRequest) Reset() {
 	*x = RollbackReleaseRequest{}
-	mi := &file_mast_v1_flag_proto_msgTypes[11]
+	mi := &file_mast_v1_flag_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -915,7 +1006,7 @@ func (x *RollbackReleaseRequest) String() string {
 func (*RollbackReleaseRequest) ProtoMessage() {}
 
 func (x *RollbackReleaseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_v1_flag_proto_msgTypes[11]
+	mi := &file_mast_v1_flag_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -928,7 +1019,7 @@ func (x *RollbackReleaseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RollbackReleaseRequest.ProtoReflect.Descriptor instead.
 func (*RollbackReleaseRequest) Descriptor() ([]byte, []int) {
-	return file_mast_v1_flag_proto_rawDescGZIP(), []int{11}
+	return file_mast_v1_flag_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *RollbackReleaseRequest) GetAppId() string {
@@ -979,7 +1070,7 @@ type KillFlagRequest struct {
 
 func (x *KillFlagRequest) Reset() {
 	*x = KillFlagRequest{}
-	mi := &file_mast_v1_flag_proto_msgTypes[12]
+	mi := &file_mast_v1_flag_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -991,7 +1082,7 @@ func (x *KillFlagRequest) String() string {
 func (*KillFlagRequest) ProtoMessage() {}
 
 func (x *KillFlagRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_v1_flag_proto_msgTypes[12]
+	mi := &file_mast_v1_flag_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1004,7 +1095,7 @@ func (x *KillFlagRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KillFlagRequest.ProtoReflect.Descriptor instead.
 func (*KillFlagRequest) Descriptor() ([]byte, []int) {
-	return file_mast_v1_flag_proto_rawDescGZIP(), []int{12}
+	return file_mast_v1_flag_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *KillFlagRequest) GetAppId() string {
@@ -1055,7 +1146,7 @@ type GetReleaseRequest struct {
 
 func (x *GetReleaseRequest) Reset() {
 	*x = GetReleaseRequest{}
-	mi := &file_mast_v1_flag_proto_msgTypes[13]
+	mi := &file_mast_v1_flag_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1067,7 +1158,7 @@ func (x *GetReleaseRequest) String() string {
 func (*GetReleaseRequest) ProtoMessage() {}
 
 func (x *GetReleaseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_v1_flag_proto_msgTypes[13]
+	mi := &file_mast_v1_flag_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1080,7 +1171,7 @@ func (x *GetReleaseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetReleaseRequest.ProtoReflect.Descriptor instead.
 func (*GetReleaseRequest) Descriptor() ([]byte, []int) {
-	return file_mast_v1_flag_proto_rawDescGZIP(), []int{13}
+	return file_mast_v1_flag_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *GetReleaseRequest) GetAppId() string {
@@ -1118,7 +1209,7 @@ type ListReleasesRequest struct {
 
 func (x *ListReleasesRequest) Reset() {
 	*x = ListReleasesRequest{}
-	mi := &file_mast_v1_flag_proto_msgTypes[14]
+	mi := &file_mast_v1_flag_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1130,7 +1221,7 @@ func (x *ListReleasesRequest) String() string {
 func (*ListReleasesRequest) ProtoMessage() {}
 
 func (x *ListReleasesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_v1_flag_proto_msgTypes[14]
+	mi := &file_mast_v1_flag_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1143,7 +1234,7 @@ func (x *ListReleasesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListReleasesRequest.ProtoReflect.Descriptor instead.
 func (*ListReleasesRequest) Descriptor() ([]byte, []int) {
-	return file_mast_v1_flag_proto_rawDescGZIP(), []int{14}
+	return file_mast_v1_flag_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ListReleasesRequest) GetAppId() string {
@@ -1185,7 +1276,7 @@ type ListReleasesResponse struct {
 
 func (x *ListReleasesResponse) Reset() {
 	*x = ListReleasesResponse{}
-	mi := &file_mast_v1_flag_proto_msgTypes[15]
+	mi := &file_mast_v1_flag_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1197,7 +1288,7 @@ func (x *ListReleasesResponse) String() string {
 func (*ListReleasesResponse) ProtoMessage() {}
 
 func (x *ListReleasesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_v1_flag_proto_msgTypes[15]
+	mi := &file_mast_v1_flag_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1210,7 +1301,7 @@ func (x *ListReleasesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListReleasesResponse.ProtoReflect.Descriptor instead.
 func (*ListReleasesResponse) Descriptor() ([]byte, []int) {
-	return file_mast_v1_flag_proto_rawDescGZIP(), []int{15}
+	return file_mast_v1_flag_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ListReleasesResponse) GetReleases() []*Release {
@@ -1241,7 +1332,7 @@ type EvaluateRequest struct {
 
 func (x *EvaluateRequest) Reset() {
 	*x = EvaluateRequest{}
-	mi := &file_mast_v1_flag_proto_msgTypes[16]
+	mi := &file_mast_v1_flag_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1253,7 +1344,7 @@ func (x *EvaluateRequest) String() string {
 func (*EvaluateRequest) ProtoMessage() {}
 
 func (x *EvaluateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_v1_flag_proto_msgTypes[16]
+	mi := &file_mast_v1_flag_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1266,7 +1357,7 @@ func (x *EvaluateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EvaluateRequest.ProtoReflect.Descriptor instead.
 func (*EvaluateRequest) Descriptor() ([]byte, []int) {
-	return file_mast_v1_flag_proto_rawDescGZIP(), []int{16}
+	return file_mast_v1_flag_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *EvaluateRequest) GetAppId() string {
@@ -1319,7 +1410,7 @@ type EvaluateResponse struct {
 
 func (x *EvaluateResponse) Reset() {
 	*x = EvaluateResponse{}
-	mi := &file_mast_v1_flag_proto_msgTypes[17]
+	mi := &file_mast_v1_flag_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1331,7 +1422,7 @@ func (x *EvaluateResponse) String() string {
 func (*EvaluateResponse) ProtoMessage() {}
 
 func (x *EvaluateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_v1_flag_proto_msgTypes[17]
+	mi := &file_mast_v1_flag_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1344,7 +1435,7 @@ func (x *EvaluateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EvaluateResponse.ProtoReflect.Descriptor instead.
 func (*EvaluateResponse) Descriptor() ([]byte, []int) {
-	return file_mast_v1_flag_proto_rawDescGZIP(), []int{17}
+	return file_mast_v1_flag_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *EvaluateResponse) GetKey() string {
@@ -1407,7 +1498,7 @@ type SnapshotRequest struct {
 
 func (x *SnapshotRequest) Reset() {
 	*x = SnapshotRequest{}
-	mi := &file_mast_v1_flag_proto_msgTypes[18]
+	mi := &file_mast_v1_flag_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1419,7 +1510,7 @@ func (x *SnapshotRequest) String() string {
 func (*SnapshotRequest) ProtoMessage() {}
 
 func (x *SnapshotRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_v1_flag_proto_msgTypes[18]
+	mi := &file_mast_v1_flag_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1432,7 +1523,7 @@ func (x *SnapshotRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SnapshotRequest.ProtoReflect.Descriptor instead.
 func (*SnapshotRequest) Descriptor() ([]byte, []int) {
-	return file_mast_v1_flag_proto_rawDescGZIP(), []int{18}
+	return file_mast_v1_flag_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *SnapshotRequest) GetAppId() string {
@@ -1466,7 +1557,7 @@ type SnapshotFlag struct {
 
 func (x *SnapshotFlag) Reset() {
 	*x = SnapshotFlag{}
-	mi := &file_mast_v1_flag_proto_msgTypes[19]
+	mi := &file_mast_v1_flag_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1478,7 +1569,7 @@ func (x *SnapshotFlag) String() string {
 func (*SnapshotFlag) ProtoMessage() {}
 
 func (x *SnapshotFlag) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_v1_flag_proto_msgTypes[19]
+	mi := &file_mast_v1_flag_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1491,7 +1582,7 @@ func (x *SnapshotFlag) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SnapshotFlag.ProtoReflect.Descriptor instead.
 func (*SnapshotFlag) Descriptor() ([]byte, []int) {
-	return file_mast_v1_flag_proto_rawDescGZIP(), []int{19}
+	return file_mast_v1_flag_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *SnapshotFlag) GetValueJson() string {
@@ -1519,7 +1610,7 @@ type SnapshotResponse struct {
 
 func (x *SnapshotResponse) Reset() {
 	*x = SnapshotResponse{}
-	mi := &file_mast_v1_flag_proto_msgTypes[20]
+	mi := &file_mast_v1_flag_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1531,7 +1622,7 @@ func (x *SnapshotResponse) String() string {
 func (*SnapshotResponse) ProtoMessage() {}
 
 func (x *SnapshotResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_v1_flag_proto_msgTypes[20]
+	mi := &file_mast_v1_flag_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1544,7 +1635,7 @@ func (x *SnapshotResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SnapshotResponse.ProtoReflect.Descriptor instead.
 func (*SnapshotResponse) Descriptor() ([]byte, []int) {
-	return file_mast_v1_flag_proto_rawDescGZIP(), []int{20}
+	return file_mast_v1_flag_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *SnapshotResponse) GetReleaseVersion() int64 {
@@ -1577,14 +1668,18 @@ type PollReleaseRequest struct {
 	WaitSeconds int32 `protobuf:"varint,4,opt,name=wait_seconds,json=waitSeconds,proto3" json:"wait_seconds,omitempty"`
 	// The flags that the backend has as killed, by its release or because a poll
 	// told it so.
-	KilledFlags   []string `protobuf:"bytes,5,rep,name=killed_flags,json=killedFlags,proto3" json:"killed_flags,omitempty"`
+	KilledFlags []string `protobuf:"bytes,5,rep,name=killed_flags,json=killedFlags,proto3" json:"killed_flags,omitempty"`
+	// The backend knows the killed_flags of the answer. One that does not, such as
+	// with the SDK v0.1.0, would ask again at once, and again: it is told nothing
+	// of them, waits like for any release, and is refused while the app is off.
+	TakesKills    bool `protobuf:"varint,6,opt,name=takes_kills,json=takesKills,proto3" json:"takes_kills,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PollReleaseRequest) Reset() {
 	*x = PollReleaseRequest{}
-	mi := &file_mast_v1_flag_proto_msgTypes[21]
+	mi := &file_mast_v1_flag_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1596,7 +1691,7 @@ func (x *PollReleaseRequest) String() string {
 func (*PollReleaseRequest) ProtoMessage() {}
 
 func (x *PollReleaseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_v1_flag_proto_msgTypes[21]
+	mi := &file_mast_v1_flag_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1609,7 +1704,7 @@ func (x *PollReleaseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PollReleaseRequest.ProtoReflect.Descriptor instead.
 func (*PollReleaseRequest) Descriptor() ([]byte, []int) {
-	return file_mast_v1_flag_proto_rawDescGZIP(), []int{21}
+	return file_mast_v1_flag_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *PollReleaseRequest) GetAppId() string {
@@ -1647,6 +1742,13 @@ func (x *PollReleaseRequest) GetKilledFlags() []string {
 	return nil
 }
 
+func (x *PollReleaseRequest) GetTakesKills() bool {
+	if x != nil {
+		return x.TakesKills
+	}
+	return false
+}
+
 type PollReleaseResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Whether there is a release. It is never set while the app is turned off.
@@ -1654,8 +1756,8 @@ type PollReleaseResponse struct {
 	Release *Release `protobuf:"bytes,2,opt,name=release,proto3" json:"release,omitempty"`
 	// The app is turned off: the backend goes on with the release that it has.
 	AppDisabled bool `protobuf:"varint,3,opt,name=app_disabled,json=appDisabled,proto3" json:"app_disabled,omitempty"`
-	// Without a release: all flags that are killed, when the request lacks one of
-	// them. That is so while the app is turned off, and for flags that were killed
+	// Without a release, and with takes_kills: all flags that are killed, when the
+	// request lacks one of them. That is so while the app is turned off, and for flags that were killed
 	// while the latest release could not be read. The backend kills them in the
 	// release that it has, whose version stays, so that it gets the next one.
 	KilledFlags   []string `protobuf:"bytes,4,rep,name=killed_flags,json=killedFlags,proto3" json:"killed_flags,omitempty"`
@@ -1665,7 +1767,7 @@ type PollReleaseResponse struct {
 
 func (x *PollReleaseResponse) Reset() {
 	*x = PollReleaseResponse{}
-	mi := &file_mast_v1_flag_proto_msgTypes[22]
+	mi := &file_mast_v1_flag_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1677,7 +1779,7 @@ func (x *PollReleaseResponse) String() string {
 func (*PollReleaseResponse) ProtoMessage() {}
 
 func (x *PollReleaseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_v1_flag_proto_msgTypes[22]
+	mi := &file_mast_v1_flag_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1690,7 +1792,7 @@ func (x *PollReleaseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PollReleaseResponse.ProtoReflect.Descriptor instead.
 func (*PollReleaseResponse) Descriptor() ([]byte, []int) {
-	return file_mast_v1_flag_proto_rawDescGZIP(), []int{22}
+	return file_mast_v1_flag_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *PollReleaseResponse) GetChanged() bool {
@@ -1731,13 +1833,15 @@ type ReportInstanceRequest struct {
 	RejectedVersion int64                  `protobuf:"varint,6,opt,name=rejected_version,json=rejectedVersion,proto3" json:"rejected_version,omitempty"`
 	RejectReason    string                 `protobuf:"bytes,7,opt,name=reject_reason,json=rejectReason,proto3" json:"reject_reason,omitempty"`
 	SdkVersion      string                 `protobuf:"bytes,8,opt,name=sdk_version,json=sdkVersion,proto3" json:"sdk_version,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The backend polls with takes_kills.
+	TakesKills    bool `protobuf:"varint,9,opt,name=takes_kills,json=takesKills,proto3" json:"takes_kills,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ReportInstanceRequest) Reset() {
 	*x = ReportInstanceRequest{}
-	mi := &file_mast_v1_flag_proto_msgTypes[23]
+	mi := &file_mast_v1_flag_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1749,7 +1853,7 @@ func (x *ReportInstanceRequest) String() string {
 func (*ReportInstanceRequest) ProtoMessage() {}
 
 func (x *ReportInstanceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_v1_flag_proto_msgTypes[23]
+	mi := &file_mast_v1_flag_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1762,7 +1866,7 @@ func (x *ReportInstanceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportInstanceRequest.ProtoReflect.Descriptor instead.
 func (*ReportInstanceRequest) Descriptor() ([]byte, []int) {
-	return file_mast_v1_flag_proto_rawDescGZIP(), []int{23}
+	return file_mast_v1_flag_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *ReportInstanceRequest) GetAppId() string {
@@ -1821,6 +1925,13 @@ func (x *ReportInstanceRequest) GetSdkVersion() string {
 	return ""
 }
 
+func (x *ReportInstanceRequest) GetTakesKills() bool {
+	if x != nil {
+		return x.TakesKills
+	}
+	return false
+}
+
 type ListInstancesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	AppId         string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
@@ -1831,7 +1942,7 @@ type ListInstancesRequest struct {
 
 func (x *ListInstancesRequest) Reset() {
 	*x = ListInstancesRequest{}
-	mi := &file_mast_v1_flag_proto_msgTypes[24]
+	mi := &file_mast_v1_flag_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1843,7 +1954,7 @@ func (x *ListInstancesRequest) String() string {
 func (*ListInstancesRequest) ProtoMessage() {}
 
 func (x *ListInstancesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_v1_flag_proto_msgTypes[24]
+	mi := &file_mast_v1_flag_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1856,7 +1967,7 @@ func (x *ListInstancesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListInstancesRequest.ProtoReflect.Descriptor instead.
 func (*ListInstancesRequest) Descriptor() ([]byte, []int) {
-	return file_mast_v1_flag_proto_rawDescGZIP(), []int{24}
+	return file_mast_v1_flag_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *ListInstancesRequest) GetAppId() string {
@@ -1882,7 +1993,7 @@ type ListInstancesResponse struct {
 
 func (x *ListInstancesResponse) Reset() {
 	*x = ListInstancesResponse{}
-	mi := &file_mast_v1_flag_proto_msgTypes[25]
+	mi := &file_mast_v1_flag_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1894,7 +2005,7 @@ func (x *ListInstancesResponse) String() string {
 func (*ListInstancesResponse) ProtoMessage() {}
 
 func (x *ListInstancesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_v1_flag_proto_msgTypes[25]
+	mi := &file_mast_v1_flag_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1907,7 +2018,7 @@ func (x *ListInstancesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListInstancesResponse.ProtoReflect.Descriptor instead.
 func (*ListInstancesResponse) Descriptor() ([]byte, []int) {
-	return file_mast_v1_flag_proto_rawDescGZIP(), []int{25}
+	return file_mast_v1_flag_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *ListInstancesResponse) GetInstances() []*InstanceStatus {
@@ -1930,7 +2041,7 @@ type ListAuditRequest struct {
 
 func (x *ListAuditRequest) Reset() {
 	*x = ListAuditRequest{}
-	mi := &file_mast_v1_flag_proto_msgTypes[26]
+	mi := &file_mast_v1_flag_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1942,7 +2053,7 @@ func (x *ListAuditRequest) String() string {
 func (*ListAuditRequest) ProtoMessage() {}
 
 func (x *ListAuditRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_v1_flag_proto_msgTypes[26]
+	mi := &file_mast_v1_flag_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1955,7 +2066,7 @@ func (x *ListAuditRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAuditRequest.ProtoReflect.Descriptor instead.
 func (*ListAuditRequest) Descriptor() ([]byte, []int) {
-	return file_mast_v1_flag_proto_rawDescGZIP(), []int{26}
+	return file_mast_v1_flag_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ListAuditRequest) GetAppId() string {
@@ -2003,7 +2114,7 @@ type ListAuditResponse struct {
 
 func (x *ListAuditResponse) Reset() {
 	*x = ListAuditResponse{}
-	mi := &file_mast_v1_flag_proto_msgTypes[27]
+	mi := &file_mast_v1_flag_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2015,7 +2126,7 @@ func (x *ListAuditResponse) String() string {
 func (*ListAuditResponse) ProtoMessage() {}
 
 func (x *ListAuditResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_v1_flag_proto_msgTypes[27]
+	mi := &file_mast_v1_flag_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2028,7 +2139,7 @@ func (x *ListAuditResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAuditResponse.ProtoReflect.Descriptor instead.
 func (*ListAuditResponse) Descriptor() ([]byte, []int) {
-	return file_mast_v1_flag_proto_rawDescGZIP(), []int{27}
+	return file_mast_v1_flag_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ListAuditResponse) GetEntries() []*AuditEntry {
@@ -2049,7 +2160,7 @@ var File_mast_v1_flag_proto protoreflect.FileDescriptor
 
 const file_mast_v1_flag_proto_rawDesc = "" +
 	"\n" +
-	"\x12mast/v1/flag.proto\x12\amast.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14mast/v1/common.proto\x1a\x15trans/v1/access.proto\"\xee\x01\n" +
+	"\x12mast/v1/flag.proto\x12\amast.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14mast/v1/common.proto\x1a\x15trans/v1/access.proto\"\x8e\x02\n" +
 	"\x05Draft\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x10\n" +
 	"\x03env\x18\x02 \x01(\tR\x03env\x12#\n" +
@@ -2059,7 +2170,10 @@ const file_mast_v1_flag_proto_rawDesc = "" +
 	"updated_by\x18\x05 \x01(\tR\tupdatedBy\x129\n" +
 	"\n" +
 	"updated_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12\x1a\n" +
-	"\brevision\x18\a \x01(\x03R\brevision\"\xa5\x02\n" +
+	"\brevision\x18\a \x01(\x03R\brevision\x12\x1e\n" +
+	"\n" +
+	"unreadable\x18\b \x01(\bR\n" +
+	"unreadable\"\xf7\x02\n" +
 	"\aRelease\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x10\n" +
 	"\x03env\x18\x02 \x01(\tR\x03env\x12\x18\n" +
@@ -2071,13 +2185,19 @@ const file_mast_v1_flag_proto_rawDesc = "" +
 	"\fpublished_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\vpublishedAt\x12\x1e\n" +
 	"\n" +
 	"unreadable\x18\t \x01(\bR\n" +
-	"unreadable\"}\n" +
+	"unreadable\x12#\n" +
+	"\rkilled_beside\x18\n" +
+	" \x03(\tR\fkilledBeside\x12+\n" +
+	"\x05flags\x18\v \x03(\v2\x15.mast.v1.ReleasedFlagR\x05flags\"8\n" +
+	"\fReleasedFlag\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x16\n" +
+	"\x06killed\x18\x02 \x01(\bR\x06killed\"}\n" +
 	"\n" +
 	"FlagChange\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12'\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x13.mast.v1.ChangeKindR\x04kind\x12\x19\n" +
 	"\bold_json\x18\x03 \x01(\tR\aoldJson\x12\x19\n" +
-	"\bnew_json\x18\x04 \x01(\tR\anewJson\"\xcc\x02\n" +
+	"\bnew_json\x18\x04 \x01(\tR\anewJson\"\xed\x02\n" +
 	"\x0eInstanceStatus\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x10\n" +
 	"\x03env\x18\x02 \x01(\tR\x03env\x12\x1f\n" +
@@ -2090,7 +2210,10 @@ const file_mast_v1_flag_proto_rawDesc = "" +
 	"\vsdk_version\x18\b \x01(\tR\n" +
 	"sdkVersion\x12<\n" +
 	"\flast_seen_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"lastSeenAt\":\n" +
+	"lastSeenAt\x12\x1f\n" +
+	"\vtakes_kills\x18\n" +
+	" \x01(\bR\n" +
+	"takesKills\":\n" +
 	"\x0fGetDraftRequest\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x10\n" +
 	"\x03env\x18\x02 \x01(\tR\x03env\"\xc0\x01\n" +
@@ -2174,18 +2297,20 @@ const file_mast_v1_flag_proto_rawDesc = "" +
 	"\n" +
 	"FlagsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12+\n" +
-	"\x05value\x18\x02 \x01(\v2\x15.mast.v1.SnapshotFlagR\x05value:\x028\x01\"\xa8\x01\n" +
+	"\x05value\x18\x02 \x01(\v2\x15.mast.v1.SnapshotFlagR\x05value:\x028\x01\"\xc9\x01\n" +
 	"\x12PollReleaseRequest\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x10\n" +
 	"\x03env\x18\x02 \x01(\tR\x03env\x12#\n" +
 	"\rsince_version\x18\x03 \x01(\x03R\fsinceVersion\x12!\n" +
 	"\fwait_seconds\x18\x04 \x01(\x05R\vwaitSeconds\x12!\n" +
-	"\fkilled_flags\x18\x05 \x03(\tR\vkilledFlags\"\xa1\x01\n" +
+	"\fkilled_flags\x18\x05 \x03(\tR\vkilledFlags\x12\x1f\n" +
+	"\vtakes_kills\x18\x06 \x01(\bR\n" +
+	"takesKills\"\xa1\x01\n" +
 	"\x13PollReleaseResponse\x12\x18\n" +
 	"\achanged\x18\x01 \x01(\bR\achanged\x12*\n" +
 	"\arelease\x18\x02 \x01(\v2\x10.mast.v1.ReleaseR\arelease\x12!\n" +
 	"\fapp_disabled\x18\x03 \x01(\bR\vappDisabled\x12!\n" +
-	"\fkilled_flags\x18\x04 \x03(\tR\vkilledFlags\"\x95\x02\n" +
+	"\fkilled_flags\x18\x04 \x03(\tR\vkilledFlags\"\xb6\x02\n" +
 	"\x15ReportInstanceRequest\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x10\n" +
 	"\x03env\x18\x02 \x01(\tR\x03env\x12\x1f\n" +
@@ -2196,7 +2321,9 @@ const file_mast_v1_flag_proto_rawDesc = "" +
 	"\x10rejected_version\x18\x06 \x01(\x03R\x0frejectedVersion\x12#\n" +
 	"\rreject_reason\x18\a \x01(\tR\frejectReason\x12\x1f\n" +
 	"\vsdk_version\x18\b \x01(\tR\n" +
-	"sdkVersion\"?\n" +
+	"sdkVersion\x12\x1f\n" +
+	"\vtakes_kills\x18\t \x01(\bR\n" +
+	"takesKills\"?\n" +
 	"\x14ListInstancesRequest\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x10\n" +
 	"\x03env\x18\x02 \x01(\tR\x03env\"N\n" +
@@ -2249,91 +2376,93 @@ func file_mast_v1_flag_proto_rawDescGZIP() []byte {
 }
 
 var file_mast_v1_flag_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_mast_v1_flag_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
+var file_mast_v1_flag_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
 var file_mast_v1_flag_proto_goTypes = []any{
 	(ChangeKind)(0),                // 0: mast.v1.ChangeKind
 	(*Draft)(nil),                  // 1: mast.v1.Draft
 	(*Release)(nil),                // 2: mast.v1.Release
-	(*FlagChange)(nil),             // 3: mast.v1.FlagChange
-	(*InstanceStatus)(nil),         // 4: mast.v1.InstanceStatus
-	(*GetDraftRequest)(nil),        // 5: mast.v1.GetDraftRequest
-	(*PutDraftRequest)(nil),        // 6: mast.v1.PutDraftRequest
-	(*DiscardDraftRequest)(nil),    // 7: mast.v1.DiscardDraftRequest
-	(*DiscardDraftResponse)(nil),   // 8: mast.v1.DiscardDraftResponse
-	(*DiffDraftRequest)(nil),       // 9: mast.v1.DiffDraftRequest
-	(*DiffDraftResponse)(nil),      // 10: mast.v1.DiffDraftResponse
-	(*PublishReleaseRequest)(nil),  // 11: mast.v1.PublishReleaseRequest
-	(*RollbackReleaseRequest)(nil), // 12: mast.v1.RollbackReleaseRequest
-	(*KillFlagRequest)(nil),        // 13: mast.v1.KillFlagRequest
-	(*GetReleaseRequest)(nil),      // 14: mast.v1.GetReleaseRequest
-	(*ListReleasesRequest)(nil),    // 15: mast.v1.ListReleasesRequest
-	(*ListReleasesResponse)(nil),   // 16: mast.v1.ListReleasesResponse
-	(*EvaluateRequest)(nil),        // 17: mast.v1.EvaluateRequest
-	(*EvaluateResponse)(nil),       // 18: mast.v1.EvaluateResponse
-	(*SnapshotRequest)(nil),        // 19: mast.v1.SnapshotRequest
-	(*SnapshotFlag)(nil),           // 20: mast.v1.SnapshotFlag
-	(*SnapshotResponse)(nil),       // 21: mast.v1.SnapshotResponse
-	(*PollReleaseRequest)(nil),     // 22: mast.v1.PollReleaseRequest
-	(*PollReleaseResponse)(nil),    // 23: mast.v1.PollReleaseResponse
-	(*ReportInstanceRequest)(nil),  // 24: mast.v1.ReportInstanceRequest
-	(*ListInstancesRequest)(nil),   // 25: mast.v1.ListInstancesRequest
-	(*ListInstancesResponse)(nil),  // 26: mast.v1.ListInstancesResponse
-	(*ListAuditRequest)(nil),       // 27: mast.v1.ListAuditRequest
-	(*ListAuditResponse)(nil),      // 28: mast.v1.ListAuditResponse
-	nil,                            // 29: mast.v1.SnapshotResponse.FlagsEntry
-	(*timestamppb.Timestamp)(nil),  // 30: google.protobuf.Timestamp
-	(*CallerContext)(nil),          // 31: mast.v1.CallerContext
-	(*AuditEntry)(nil),             // 32: mast.v1.AuditEntry
+	(*ReleasedFlag)(nil),           // 3: mast.v1.ReleasedFlag
+	(*FlagChange)(nil),             // 4: mast.v1.FlagChange
+	(*InstanceStatus)(nil),         // 5: mast.v1.InstanceStatus
+	(*GetDraftRequest)(nil),        // 6: mast.v1.GetDraftRequest
+	(*PutDraftRequest)(nil),        // 7: mast.v1.PutDraftRequest
+	(*DiscardDraftRequest)(nil),    // 8: mast.v1.DiscardDraftRequest
+	(*DiscardDraftResponse)(nil),   // 9: mast.v1.DiscardDraftResponse
+	(*DiffDraftRequest)(nil),       // 10: mast.v1.DiffDraftRequest
+	(*DiffDraftResponse)(nil),      // 11: mast.v1.DiffDraftResponse
+	(*PublishReleaseRequest)(nil),  // 12: mast.v1.PublishReleaseRequest
+	(*RollbackReleaseRequest)(nil), // 13: mast.v1.RollbackReleaseRequest
+	(*KillFlagRequest)(nil),        // 14: mast.v1.KillFlagRequest
+	(*GetReleaseRequest)(nil),      // 15: mast.v1.GetReleaseRequest
+	(*ListReleasesRequest)(nil),    // 16: mast.v1.ListReleasesRequest
+	(*ListReleasesResponse)(nil),   // 17: mast.v1.ListReleasesResponse
+	(*EvaluateRequest)(nil),        // 18: mast.v1.EvaluateRequest
+	(*EvaluateResponse)(nil),       // 19: mast.v1.EvaluateResponse
+	(*SnapshotRequest)(nil),        // 20: mast.v1.SnapshotRequest
+	(*SnapshotFlag)(nil),           // 21: mast.v1.SnapshotFlag
+	(*SnapshotResponse)(nil),       // 22: mast.v1.SnapshotResponse
+	(*PollReleaseRequest)(nil),     // 23: mast.v1.PollReleaseRequest
+	(*PollReleaseResponse)(nil),    // 24: mast.v1.PollReleaseResponse
+	(*ReportInstanceRequest)(nil),  // 25: mast.v1.ReportInstanceRequest
+	(*ListInstancesRequest)(nil),   // 26: mast.v1.ListInstancesRequest
+	(*ListInstancesResponse)(nil),  // 27: mast.v1.ListInstancesResponse
+	(*ListAuditRequest)(nil),       // 28: mast.v1.ListAuditRequest
+	(*ListAuditResponse)(nil),      // 29: mast.v1.ListAuditResponse
+	nil,                            // 30: mast.v1.SnapshotResponse.FlagsEntry
+	(*timestamppb.Timestamp)(nil),  // 31: google.protobuf.Timestamp
+	(*CallerContext)(nil),          // 32: mast.v1.CallerContext
+	(*AuditEntry)(nil),             // 33: mast.v1.AuditEntry
 }
 var file_mast_v1_flag_proto_depIdxs = []int32{
-	30, // 0: mast.v1.Draft.updated_at:type_name -> google.protobuf.Timestamp
-	30, // 1: mast.v1.Release.published_at:type_name -> google.protobuf.Timestamp
-	0,  // 2: mast.v1.FlagChange.kind:type_name -> mast.v1.ChangeKind
-	30, // 3: mast.v1.InstanceStatus.last_seen_at:type_name -> google.protobuf.Timestamp
-	3,  // 4: mast.v1.DiffDraftResponse.changes:type_name -> mast.v1.FlagChange
-	2,  // 5: mast.v1.ListReleasesResponse.releases:type_name -> mast.v1.Release
-	31, // 6: mast.v1.EvaluateRequest.caller:type_name -> mast.v1.CallerContext
-	31, // 7: mast.v1.SnapshotRequest.caller:type_name -> mast.v1.CallerContext
-	29, // 8: mast.v1.SnapshotResponse.flags:type_name -> mast.v1.SnapshotResponse.FlagsEntry
-	2,  // 9: mast.v1.PollReleaseResponse.release:type_name -> mast.v1.Release
-	4,  // 10: mast.v1.ListInstancesResponse.instances:type_name -> mast.v1.InstanceStatus
-	32, // 11: mast.v1.ListAuditResponse.entries:type_name -> mast.v1.AuditEntry
-	20, // 12: mast.v1.SnapshotResponse.FlagsEntry.value:type_name -> mast.v1.SnapshotFlag
-	5,  // 13: mast.v1.FlagService.GetDraft:input_type -> mast.v1.GetDraftRequest
-	6,  // 14: mast.v1.FlagService.PutDraft:input_type -> mast.v1.PutDraftRequest
-	7,  // 15: mast.v1.FlagService.DiscardDraft:input_type -> mast.v1.DiscardDraftRequest
-	9,  // 16: mast.v1.FlagService.DiffDraft:input_type -> mast.v1.DiffDraftRequest
-	11, // 17: mast.v1.FlagService.PublishRelease:input_type -> mast.v1.PublishReleaseRequest
-	12, // 18: mast.v1.FlagService.RollbackRelease:input_type -> mast.v1.RollbackReleaseRequest
-	13, // 19: mast.v1.FlagService.KillFlag:input_type -> mast.v1.KillFlagRequest
-	14, // 20: mast.v1.FlagService.GetRelease:input_type -> mast.v1.GetReleaseRequest
-	15, // 21: mast.v1.FlagService.ListReleases:input_type -> mast.v1.ListReleasesRequest
-	17, // 22: mast.v1.FlagService.Evaluate:input_type -> mast.v1.EvaluateRequest
-	19, // 23: mast.v1.FlagService.Snapshot:input_type -> mast.v1.SnapshotRequest
-	22, // 24: mast.v1.FlagService.PollRelease:input_type -> mast.v1.PollReleaseRequest
-	24, // 25: mast.v1.FlagService.ReportInstance:input_type -> mast.v1.ReportInstanceRequest
-	25, // 26: mast.v1.FlagService.ListInstances:input_type -> mast.v1.ListInstancesRequest
-	27, // 27: mast.v1.FlagService.ListAudit:input_type -> mast.v1.ListAuditRequest
-	1,  // 28: mast.v1.FlagService.GetDraft:output_type -> mast.v1.Draft
-	1,  // 29: mast.v1.FlagService.PutDraft:output_type -> mast.v1.Draft
-	8,  // 30: mast.v1.FlagService.DiscardDraft:output_type -> mast.v1.DiscardDraftResponse
-	10, // 31: mast.v1.FlagService.DiffDraft:output_type -> mast.v1.DiffDraftResponse
-	2,  // 32: mast.v1.FlagService.PublishRelease:output_type -> mast.v1.Release
-	2,  // 33: mast.v1.FlagService.RollbackRelease:output_type -> mast.v1.Release
-	2,  // 34: mast.v1.FlagService.KillFlag:output_type -> mast.v1.Release
-	2,  // 35: mast.v1.FlagService.GetRelease:output_type -> mast.v1.Release
-	16, // 36: mast.v1.FlagService.ListReleases:output_type -> mast.v1.ListReleasesResponse
-	18, // 37: mast.v1.FlagService.Evaluate:output_type -> mast.v1.EvaluateResponse
-	21, // 38: mast.v1.FlagService.Snapshot:output_type -> mast.v1.SnapshotResponse
-	23, // 39: mast.v1.FlagService.PollRelease:output_type -> mast.v1.PollReleaseResponse
-	4,  // 40: mast.v1.FlagService.ReportInstance:output_type -> mast.v1.InstanceStatus
-	26, // 41: mast.v1.FlagService.ListInstances:output_type -> mast.v1.ListInstancesResponse
-	28, // 42: mast.v1.FlagService.ListAudit:output_type -> mast.v1.ListAuditResponse
-	28, // [28:43] is the sub-list for method output_type
-	13, // [13:28] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	31, // 0: mast.v1.Draft.updated_at:type_name -> google.protobuf.Timestamp
+	31, // 1: mast.v1.Release.published_at:type_name -> google.protobuf.Timestamp
+	3,  // 2: mast.v1.Release.flags:type_name -> mast.v1.ReleasedFlag
+	0,  // 3: mast.v1.FlagChange.kind:type_name -> mast.v1.ChangeKind
+	31, // 4: mast.v1.InstanceStatus.last_seen_at:type_name -> google.protobuf.Timestamp
+	4,  // 5: mast.v1.DiffDraftResponse.changes:type_name -> mast.v1.FlagChange
+	2,  // 6: mast.v1.ListReleasesResponse.releases:type_name -> mast.v1.Release
+	32, // 7: mast.v1.EvaluateRequest.caller:type_name -> mast.v1.CallerContext
+	32, // 8: mast.v1.SnapshotRequest.caller:type_name -> mast.v1.CallerContext
+	30, // 9: mast.v1.SnapshotResponse.flags:type_name -> mast.v1.SnapshotResponse.FlagsEntry
+	2,  // 10: mast.v1.PollReleaseResponse.release:type_name -> mast.v1.Release
+	5,  // 11: mast.v1.ListInstancesResponse.instances:type_name -> mast.v1.InstanceStatus
+	33, // 12: mast.v1.ListAuditResponse.entries:type_name -> mast.v1.AuditEntry
+	21, // 13: mast.v1.SnapshotResponse.FlagsEntry.value:type_name -> mast.v1.SnapshotFlag
+	6,  // 14: mast.v1.FlagService.GetDraft:input_type -> mast.v1.GetDraftRequest
+	7,  // 15: mast.v1.FlagService.PutDraft:input_type -> mast.v1.PutDraftRequest
+	8,  // 16: mast.v1.FlagService.DiscardDraft:input_type -> mast.v1.DiscardDraftRequest
+	10, // 17: mast.v1.FlagService.DiffDraft:input_type -> mast.v1.DiffDraftRequest
+	12, // 18: mast.v1.FlagService.PublishRelease:input_type -> mast.v1.PublishReleaseRequest
+	13, // 19: mast.v1.FlagService.RollbackRelease:input_type -> mast.v1.RollbackReleaseRequest
+	14, // 20: mast.v1.FlagService.KillFlag:input_type -> mast.v1.KillFlagRequest
+	15, // 21: mast.v1.FlagService.GetRelease:input_type -> mast.v1.GetReleaseRequest
+	16, // 22: mast.v1.FlagService.ListReleases:input_type -> mast.v1.ListReleasesRequest
+	18, // 23: mast.v1.FlagService.Evaluate:input_type -> mast.v1.EvaluateRequest
+	20, // 24: mast.v1.FlagService.Snapshot:input_type -> mast.v1.SnapshotRequest
+	23, // 25: mast.v1.FlagService.PollRelease:input_type -> mast.v1.PollReleaseRequest
+	25, // 26: mast.v1.FlagService.ReportInstance:input_type -> mast.v1.ReportInstanceRequest
+	26, // 27: mast.v1.FlagService.ListInstances:input_type -> mast.v1.ListInstancesRequest
+	28, // 28: mast.v1.FlagService.ListAudit:input_type -> mast.v1.ListAuditRequest
+	1,  // 29: mast.v1.FlagService.GetDraft:output_type -> mast.v1.Draft
+	1,  // 30: mast.v1.FlagService.PutDraft:output_type -> mast.v1.Draft
+	9,  // 31: mast.v1.FlagService.DiscardDraft:output_type -> mast.v1.DiscardDraftResponse
+	11, // 32: mast.v1.FlagService.DiffDraft:output_type -> mast.v1.DiffDraftResponse
+	2,  // 33: mast.v1.FlagService.PublishRelease:output_type -> mast.v1.Release
+	2,  // 34: mast.v1.FlagService.RollbackRelease:output_type -> mast.v1.Release
+	2,  // 35: mast.v1.FlagService.KillFlag:output_type -> mast.v1.Release
+	2,  // 36: mast.v1.FlagService.GetRelease:output_type -> mast.v1.Release
+	17, // 37: mast.v1.FlagService.ListReleases:output_type -> mast.v1.ListReleasesResponse
+	19, // 38: mast.v1.FlagService.Evaluate:output_type -> mast.v1.EvaluateResponse
+	22, // 39: mast.v1.FlagService.Snapshot:output_type -> mast.v1.SnapshotResponse
+	24, // 40: mast.v1.FlagService.PollRelease:output_type -> mast.v1.PollReleaseResponse
+	5,  // 41: mast.v1.FlagService.ReportInstance:output_type -> mast.v1.InstanceStatus
+	27, // 42: mast.v1.FlagService.ListInstances:output_type -> mast.v1.ListInstancesResponse
+	29, // 43: mast.v1.FlagService.ListAudit:output_type -> mast.v1.ListAuditResponse
+	29, // [29:44] is the sub-list for method output_type
+	14, // [14:29] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_mast_v1_flag_proto_init() }
@@ -2348,7 +2477,7 @@ func file_mast_v1_flag_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_mast_v1_flag_proto_rawDesc), len(file_mast_v1_flag_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   29,
+			NumMessages:   30,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
