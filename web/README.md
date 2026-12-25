@@ -63,8 +63,6 @@ Without the file, or without `server`, the console calls its own origin: put the
 
 `look_domain`, optional, is the domain above ward and the consoles of a deployment, such as `example.com`, and the same in all of them and in ward's configuration. What is picked in one console, the language, the theme color and the light or dark scheme, and the language or the scheme picked on ward's login page, are then [those of all](https://github.com/luminyra/theme/tree/main/console#one-look-in-all-of-a-deployments-consoles). Without it each console keeps its own.
 
-`consoles`, optional, says where the consoles of the deployment are, by name, such as `{ "ward": "https://ward.example.com", "till": "https://till.example.com" }`, this one among them: `ward`, `weir`, `quay`, `mast`, `coffer`, `bell` and `till` are known. The menu beside the product's name and the search then lead from one to another. Without it there is no menu.
-
 ## Deploy
 
 Upload `dist/` and a `config.json` to any static host or CDN, or run the nginx image:
@@ -74,6 +72,6 @@ docker build -t mast-console .
 docker run -p 8081:80 -e MAST_SERVER=https://mast-api.example.com -e MAST_WARD=https://auth.example.com mast-console
 ```
 
-The image writes `config.json` from `MAST_SERVER` and the optional `LOOK_DOMAIN` and `CONSOLES`, the latter as JSON, at start and serves the console with the headers in `deploy/nginx.conf.template`; `MAST_WARD` is ward's origin, which the console fetches discovery and tokens from. On another host, set the same headers yourself. The console needs neither `'unsafe-inline'` nor `'unsafe-eval'`.
+The image writes `config.json` from `MAST_SERVER` and the optional `LOOK_DOMAIN` at start and serves the console with the headers in `deploy/nginx.conf.template`; `MAST_WARD` is ward's origin, which the console fetches discovery and tokens from. On another host, set the same headers yourself. The console needs neither `'unsafe-inline'` nor `'unsafe-eval'`.
 
 Serve it over HTTPS: the token travels in every request's `Authorization` header.

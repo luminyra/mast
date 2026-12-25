@@ -14,7 +14,6 @@ All notable changes to mast are documented in this file.
 - An experiment's page shows its primary event day by day and whether the split is as it was set; the list of experiments shows how each stands.
 - `pnpm look` serves the console over made-up data; no mast has to run.
 - The console's `config.json` takes a `look_domain`, such as `example.com`: the language, the scheme and the theme color picked in one console below it are then those of all, and so are the first two when picked on the login page of a ward with the same `look_domain`. Without it nothing changes. An older console ignores it.
-- The web console leads to the other consoles of the deployment, from a menu beside its name and from the search, where its `config.json` names them in `consoles` (`CONSOLES` in the image).
 
 ### Changed
 

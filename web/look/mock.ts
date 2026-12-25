@@ -202,7 +202,7 @@ export function mock(): Plugin {
     };
     // The API's requests carry no cookies: the state goes in their address.
     const picked = /(?:^|; )look=(\w+)/.exec(req.headers.cookie ?? "")?.[1];
-    if (url.pathname === "/config.json") return json({ consoles: Object.fromEntries(["ward", "weir", "quay", "mast", "coffer", "bell", "till"].map((name) => [name, `https://${name}.example.com/`])), server: picked ? `/look-${picked}/` : "/" });
+    if (url.pathname === "/config.json") return json({ server: picked ? `/look-${picked}/` : "/" });
     const [, state, rest] = /^(?:\/look-(\w+))?(\/v1\/.*)$/.exec(url.pathname) ?? [];
     if (!rest) return next();
     url.pathname = rest;
