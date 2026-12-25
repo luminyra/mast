@@ -53,7 +53,7 @@ export function DraftPage() {
         }
         actions={
           data &&
-          changed.length > 0 && (
+          (changed.length > 0 || data.badDraft) && (
             <>
               {can("editor") && (
                 <ConfirmDialog
@@ -64,11 +64,11 @@ export function DraftPage() {
                     </Button>
                   }
                   confirmLabel={t("draft.discard")}
-                  description={t("draft.discardConfirm")}
+                  description={t(data.badDraft ? "draft.discardBad" : "draft.discardConfirm")}
                   onConfirm={() => discardDraft(scope, data)}
                 />
               )}
-              {can("publisher") && <Publish w={data} count={changed.length} />}
+              {can("publisher") && !data.badDraft && <Publish w={data} count={changed.length} />}
             </>
           )
         }
@@ -77,7 +77,8 @@ export function DraftPage() {
       {w.isPending && <Skeleton className="h-80 w-full rounded-xl" />}
       {data && (
         <div className="flex flex-col gap-5">
-          {data.stale && data.conflicts.length === 0 && changed.length > 0 && <Note>{t("draft.stale", { base: data.base, active: data.active.version })}</Note>}
+          {data.stale && !data.uncompared && data.conflicts.length === 0 && changed.length > 0 && <Note>{t("draft.stale", { base: data.base, active: data.active.version })}</Note>}
+          {data.uncompared && <Note tone="warning">{t("draft.uncompared", { base: data.base, active: data.active.version })}</Note>}
           {data.conflicts.length > 0 && (
             <Note tone="warning">
               {t("draft.conflicts", { base: data.base, active: data.active.version })} <span className="font-mono text-[13px]">{data.conflicts.join(", ")}</span>
@@ -85,7 +86,7 @@ export function DraftPage() {
           )}
           {data.unreadable && <Note>{t("draft.unreadable")}</Note>}
           {changed.length > 0 && !can("publisher") && <Note>{t("draft.needPublisher")}</Note>}
-          <Tabs defaultValue="changes">
+          {!data.badDraft && <Tabs defaultValue="changes">
             <TabsList className="mb-2">
               <TabsTrigger value="changes">{t("draft.changes")}</TabsTrigger>
               <TabsTrigger value="json">{t("draft.document")}</TabsTrigger>
@@ -132,7 +133,7 @@ export function DraftPage() {
                 />
               </Section>
             </TabsContent>
-          </Tabs>
+          </Tabs>}
         </div>
       )}
     </>
@@ -176,6 +177,7 @@ function Publish({ w, count }: { w: Workspace; count: number }) {
         void navigate({ to: scope.to(`releases/${r.version}`) });
       }}
     >
+      {seen.uncompared && <Note tone="warning">{t("draft.uncompared", { base: seen.base, active: seen.active.version })}</Note>}
       <TextField control={form.control} name="comment" label={t("releases.comment")} placeholder={t("draft.commentPlaceholder")} description={t("releases.commentNote")} />
     </FormDialog>
   );

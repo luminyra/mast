@@ -283,8 +283,12 @@
     "restoreOff": "This app is off. The flag is restored for everybody once the app is on again, and not before.",
     "killedOff": "Kill published. Browsers and apps get it once the app is on again.",
     "restoredOff": "Published. It takes effect once the app is on again.",
-    "killBeside": "v{{version}} cannot be read, so this makes no release. The kill holds in {{env}} within seconds, for browsers and for backends that sync with a Go SDK that knows of it, and stays until somebody restores the flag.",
-    "commentAudit": "Shown in the audit log."
+    "killBeside": "v{{version}} cannot be read, so this makes no release. Browsers and backends with the current Go SDK get the kill in {{env}} within seconds. Backends with an older SDK do not: the flag stays on there until somebody rolls back or publishes. The kill stays until somebody restores the flag.",
+    "commentAudit": "Shown in the audit log.",
+    "killedBeside": "Killed, but not for backends with an older SDK: these get it with the next release",
+    "killedBesideOff": "Killed, without a release. Backends with the current Go SDK get it; all others once the app is on again, and those with an older SDK with the next release",
+    "older": "This kill is not in v{{version}}. Backends with an older SDK that already run v{{version}} still have the flag on, until there is a new release.",
+    "olderLost": "This kill is in no release. Backends with an older SDK do not get it: the flag stays on there until somebody rolls back or publishes."
   },
   "draft": {
     "description": "What the next release would change.",
@@ -314,7 +318,9 @@
     "toFlags": "Go to flags",
     "publishOff": "This app is off: nobody gets this release until the app is on again.",
     "publishedOff": "Published. It goes live once the app is on again.",
-    "unreadable": "The latest release cannot be read, so nothing can be drafted or published. A draft that was saved before waits, and is shown again after that."
+    "unreadable": "The latest release cannot be read, so nothing can be drafted or published. A draft that was saved before waits, and is shown again after that.",
+    "discardBad": "The saved draft is deleted, though mast cannot show what is in it. A mast that can read it still could.",
+    "uncompared": "This draft was made from v{{base}}, which cannot be read, so it cannot be told apart what the draft changed and what v{{base}} did. Publishing it replaces all of v{{active}} with what you see here, and brings back what v{{base}} changed."
   },
   "releases": {
     "description": "Every version that went live, newest first. A release never changes.",
@@ -345,7 +351,10 @@
     "rollbackPast": "This publishes v{{version}} again as v{{next}}, past v{{active}}, which cannot be read.",
     "lost": "What v{{version}} changed will not be in the new release. mast cannot show what that is; it stays in the list of releases.",
     "sure": "Drop the changes of v{{version}}",
-    "confirmLost": "Confirm that these changes may go."
+    "confirmLost": "Confirm that these changes may go.",
+    "itsFlags": "Its flags",
+    "itsFlagsHint": "As far as mast can tell. Some may be in no other release, and on in backends that took this one. Killing one here makes no release.",
+    "noFlags": "mast cannot tell which flags are in it."
   },
   "evaluate": {
     "description": "Ask mast what a caller would be served, and why. Nothing is recorded.",
@@ -400,7 +409,10 @@
     },
     "rejected": "Refused v{{version}}: {{reason}}",
     "search": "Search instances",
-    "empty": "No backend has synced this environment yet. The settings page shows how to connect one."
+    "empty": "No backend has synced this environment yet. The settings page shows how to connect one.",
+    "older": "Older SDK: gets kills only with a release",
+    "olderNote_one": "{{count}} instance has an older SDK. A flag killed while the latest release cannot be read, or while the app is off, stays on there until there is a new release and the app is on:",
+    "olderNote_other": "{{count}} instances have an older SDK. A flag killed while the latest release cannot be read, or while the app is off, stays on there until there is a new release and the app is on:"
   },
   "experiments": {
     "description": "Compare the variants of a flag by what people go on to do.",
@@ -956,7 +968,18 @@
     "none": "No release before it can be read either, so flags of this environment are errors.",
     "unreadableMay": "Flags can be killed; to change anything else, roll back, or run a mast that can read it.",
     "rollBack": "Roll back to v{{version}}",
-    "space": " "
+    "space": " ",
+    "olderLost": "Killed, but still on in backends with an older SDK until there is a new release:",
+    "onlyThere": "Flags that only v{{version}} has are not shown on these pages.",
+    "itsFlags": "See and kill the flags of v{{version}}",
+    "beside": "These flags are killed, but v{{version}} does not say so. In backends with an older SDK that already run it they are still on, until there is a new release:",
+    "write": "Write into a new release",
+    "writeTitle": "Publish v{{version}} to {{env}}?",
+    "writeHint": "The new release is the live one with these flags killed, and nothing else changes. Every backend gets it. The draft is left alone.",
+    "writeComment": "Write kills into a release",
+    "written": "Published. Every backend gets the kills now",
+    "badDraft": "The saved draft cannot be read by this mast, so flags cannot be edited until it is discarded. They can be killed, restored and rolled back.",
+    "toDraft": "Go to the draft"
   },
   "eventsOnly": {
     "title": "Events only",

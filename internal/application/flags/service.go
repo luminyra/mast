@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"math"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -77,7 +79,9 @@ func (s *Service) GetRelease(ctx context.Context, appID, env string, version int
 		if v.flags == nil {
 			return domain.Release{}, v.errUnreadable("no flags are served")
 		}
-		return v.release, nil
+		rel := v.release
+		rel.KilledBeside = v.noted
+		return rel, nil
 	}
 	rel, ok, err := s.store.GetRelease(ctx, appID, env, version)
 	if err != nil && !errors.Is(err, domain.ErrUnreadable) {
@@ -86,7 +90,34 @@ func (s *Service) GetRelease(ctx context.Context, appID, env string, version int
 	if err == nil && !ok {
 		return domain.Release{}, fault.NotFound("release not found")
 	}
+	if rel.Unreadable {
+		if rel.Flags, err = s.releasedFlags(ctx, appID, env, version); err != nil {
+			return domain.Release{}, err
+		}
+	}
 	return rel, nil
+}
+
+// releasedFlags returns the flags of a release that cannot be read, by key. For
+// the latest it says which are killed now, for one before which were then.
+func (s *Service) releasedFlags(ctx context.Context, appID, env string, version int64) ([]domain.ReleasedFlag, error) {
+	in, err := s.store.ReleasedFlags(ctx, appID, env, version)
+	if err != nil {
+		return nil, err
+	}
+	v, err := s.latest(ctx, appID, env, false)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.ReleasedFlag, 0, len(in))
+	for _, key := range slices.Sorted(maps.Keys(in)) {
+		killed := in[key]
+		if v.unreadable == version {
+			killed = slices.Contains(v.killed, key)
+		}
+		out = append(out, domain.ReleasedFlag{Key: key, Killed: killed})
+	}
+	return out, nil
 }
 
 // ListReleases returns a page of releases, the newest first, and the token

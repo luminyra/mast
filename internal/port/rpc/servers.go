@@ -201,14 +201,21 @@ func (s *Flags) Snapshot(ctx context.Context, r *mastv1.SnapshotRequest) (*mastv
 }
 
 func (s *Flags) PollRelease(ctx context.Context, r *mastv1.PollReleaseRequest) (*mastv1.PollReleaseResponse, error) {
-	if _, err := s.Auth.Require(ctx, r.GetAppId(), r.GetEnv()); err != nil {
+	// Of an app that is off, only kills are told, to those that know what these
+	// are. The others are refused, and try again later.
+	may := func(who Grant, err error) (bool, error) {
+		if err == nil && who.AppOff && !r.GetTakesKills() {
+			err = errAppDisabled
+		}
+		return !who.AppOff, err
+	}
+	if _, err := may(s.Auth.Require(ctx, r.GetAppId(), r.GetEnv())); err != nil {
 		return nil, err
 	}
 	got, err := s.Service.PollRelease(ctx, r.GetAppId(), r.GetEnv(), appflags.Poll{
-		Since: r.GetSinceVersion(), Killed: r.GetKilledFlags(), Wait: time.Duration(r.GetWaitSeconds()) * time.Second,
+		Since: r.GetSinceVersion(), Killed: r.GetKilledFlags(), TakesKills: r.GetTakesKills(), Wait: time.Duration(r.GetWaitSeconds()) * time.Second,
 		Allowed: func() (bool, error) {
-			who, err := s.Auth.Still(ctx, r.GetAppId(), r.GetEnv())
-			return !who.AppOff, err
+			return may(s.Auth.Still(ctx, r.GetAppId(), r.GetEnv()))
 		},
 	})
 	if err != nil {
@@ -234,6 +241,7 @@ func (s *Flags) ReportInstance(ctx context.Context, r *mastv1.ReportInstanceRequ
 		RejectedVersion: r.GetRejectedVersion(),
 		RejectReason:    r.GetRejectReason(),
 		SDKVersion:      r.GetSdkVersion(),
+		TakesKills:      r.GetTakesKills(),
 	})
 	if err != nil {
 		return nil, err
@@ -651,10 +659,15 @@ func draftToPB(d flagdomain.Draft) *mastv1.Draft {
 		Revision:     d.Revision,
 		UpdatedBy:    d.UpdatedBy,
 		UpdatedAt:    ts(d.UpdatedAt),
+		Unreadable:   d.Unreadable,
 	}
 }
 
 func releaseToPB(r flagdomain.Release) *mastv1.Release {
+	flags := make([]*mastv1.ReleasedFlag, 0, len(r.Flags))
+	for _, f := range r.Flags {
+		flags = append(flags, &mastv1.ReleasedFlag{Key: f.Key, Killed: f.Killed})
+	}
 	return &mastv1.Release{
 		AppId:        r.AppID,
 		Env:          r.Env,
@@ -665,6 +678,8 @@ func releaseToPB(r flagdomain.Release) *mastv1.Release {
 		PublishedBy:  r.PublishedBy,
 		PublishedAt:  ts(r.PublishedAt),
 		Unreadable:   r.Unreadable,
+		KilledBeside: r.KilledBeside,
+		Flags:        flags,
 	}
 }
 
@@ -678,6 +693,7 @@ func instanceToPB(st flagdomain.InstanceStatus) *mastv1.InstanceStatus {
 		RejectedVersion: st.RejectedVersion,
 		RejectReason:    st.RejectReason,
 		SdkVersion:      st.SDKVersion,
+		TakesKills:      st.TakesKills,
 		LastSeenAt:      ts(st.LastSeenAt),
 	}
 }

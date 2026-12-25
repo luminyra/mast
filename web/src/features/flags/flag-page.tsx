@@ -129,6 +129,11 @@ function OneFlag({ name, w }: { name: string; w: Workspace }) {
           [t("flags.variants"), Object.keys(variantsOf((flag ?? live)!)).join(", ")],
         ]}
       />
+      {w.killedBeside.includes(name) && (
+        <Note tone="warning" className="mb-6">
+          {t(w.unreadable ? "flags.olderLost" : "flags.older", { version: w.active.version })}
+        </Note>
+      )}
       {!flag && (
         <Note
           tone="warning"

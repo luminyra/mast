@@ -3,6 +3,7 @@
 package mast
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -12,7 +13,9 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -408,6 +411,93 @@ func TestUnreadableReleaseIsTold(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventually(t, "the metric to end", func() bool { return metric("mast_flags_unreadable") == "0\n" })
+}
+
+// oldBackend runs a backend with the SDK v0.1.0 against r, and returns a function
+// that says how often it has polled, and which release and value of pay it has.
+func oldBackend(t *testing.T, r *replica) func() (int, string) {
+	t.Helper()
+	program := filepath.Join(t.TempDir(), "oldsdk")
+	build := exec.CommandContext(t.Context(), "go", "build", "-o", program, ".")
+	build.Dir, build.Env = filepath.Join("testdata", "oldsdk"), append(os.Environ(), "GOWORK=off", "GOFLAGS=-mod=readonly")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	run := exec.CommandContext(t.Context(), program, r.addrs["grpc"].String(), "mk_test")
+	in, err := run.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := run.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := run.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = in.Close(); _ = run.Wait() })
+	lines := bufio.NewScanner(out)
+	return func() (int, string) {
+		t.Helper()
+		if _, err := io.WriteString(in, "\n"); err != nil || !lines.Scan() {
+			t.Fatalf("the backend ended: %v, %v", err, lines.Err())
+		}
+		polls, state, _ := strings.Cut(lines.Text(), " ")
+		n, err := strconv.Atoi(polls)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n, state
+	}
+}
+
+// The first SDK that was released asks again at once when an answer brings
+// nothing. It must not get one because of a kill that it does not know how to
+// take: not beside an unreadable release, not after its repair, and not while the
+// app is off. The next release has the kill for it.
+func TestAnOldBackendDoesNotSpin(t *testing.T) {
+	t.Parallel()
+	database := casktest.URL(t, "MAST_TEST_DATABASE_URL")
+	db := openDatabase(t, database)
+	r, err := start(t, database, 40, shop, operators)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const env = "/v1/apps/shop/envs/prod"
+	done(t, r, "POST", env+"/releases", `{"documentJson":"{\"flags\":{\"pay\":{\"default\":\"on\"},\"chat\":{\"default\":\"on\"}}}"}`, "")
+	ask := oldBackend(t, r)
+	becomes := func(want string) {
+		t.Helper()
+		eventually(t, "the old backend to have "+want, func() bool { _, state := ask(); return state == want })
+	}
+	calm := func(when, want string) {
+		t.Helper()
+		time.Sleep(500 * time.Millisecond) // for the poll that waited
+		before, _ := ask()
+		time.Sleep(4 * time.Second)
+		after, state := ask()
+		if per := float64(after-before) / 4; per > 1 || state != want {
+			t.Errorf("%s: %.1f polls a second, want 1 at most, and %s, want %s", when, per, state, want)
+		}
+	}
+	becomes("v1 true")
+	if _, err := db.Exec(t.Context(), `INSERT INTO flag_releases (app_id, env, version, document_json, sha256, published_at) VALUES ('shop', 'prod', 2, '{"flags":{"pay":{"default":"on","type":"color"}}}', '', now())`); err != nil {
+		t.Fatal(err)
+	}
+	done(t, r, "POST", env+"/flags/pay:kill", `{"killed":true}`, "")
+	calm("killed beside an unreadable release", "v1 true")
+	if _, err := db.Exec(t.Context(), `UPDATE flag_releases SET document_json = '{"flags":{"pay":{"default":"on"},"chat":{"default":"on"}}}' WHERE version = 2`); err != nil {
+		t.Fatal(err)
+	}
+	becomes("v2 false") // who takes the release now gets the kill with it
+	done(t, r, "POST", env+"/flags/pay:kill", `{"killed":true}`, "")
+	becomes("v3 false")
+	done(t, r, "POST", "/v1/admin/apps/shop:disable", "{}", "")
+	done(t, r, "POST", env+"/flags/chat:kill", `{"killed":true}`, "")
+	calm("killed while the app is off", "v3 false")
+	if _, answer := call(t, r, "GET", env+"/instances", "mo_test", ""); !strings.Contains(answer, `"old"`) || !strings.Contains(strings.ReplaceAll(answer, " ", ""), `"takesKills":false`) {
+		t.Errorf("instances = %s", answer)
+	}
 }
 
 // While the latest release cannot be read, a kill at one replica reaches a

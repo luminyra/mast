@@ -9,13 +9,14 @@ import (
 	domain "github.com/luminyra/mast/internal/domain/flags"
 )
 
-// GetDraft returns the current unpublished draft or synthesizes one from the latest release.
+// GetDraft returns the current unpublished draft, Unreadable when it is, or
+// synthesizes one from the latest release.
 func (s *Service) GetDraft(ctx context.Context, appID, env string) (domain.Draft, error) {
 	if err := domain.ValidateEnv(env); err != nil {
 		return domain.Draft{}, err
 	}
-	if d, ok, err := s.store.GetDraft(ctx, appID, env); err != nil {
-		return domain.Draft{}, draftError(err)
+	if d, ok, err := s.store.GetDraft(ctx, appID, env); err != nil && !errors.Is(err, domain.ErrUnreadable) {
+		return domain.Draft{}, err
 	} else if ok {
 		return d, nil
 	}
@@ -113,7 +114,8 @@ func errDraftChanged() error {
 }
 
 // DiscardDraft deletes the unpublished draft for (appID, env), if any. When
-// expectedRevision is not 0, a draft at any other is a conflict.
+// expectedRevision is not 0, a draft at any other is a conflict. It need not be
+// one that can be read.
 func (s *Service) DiscardDraft(ctx context.Context, appID, env string, expectedRevision int64, actor Actor) (bool, error) {
 	if err := domain.ValidateEnv(env); err != nil {
 		return false, err
@@ -122,8 +124,8 @@ func (s *Service) DiscardDraft(ctx context.Context, appID, env string, expectedR
 	var discarded bool
 	err := s.store.Tx(ctx, appID, env, func(ctx context.Context) error {
 		if expectedRevision != 0 {
-			if d, _, err := s.store.GetDraft(ctx, appID, env); err != nil {
-				return draftError(err)
+			if d, _, err := s.store.GetDraft(ctx, appID, env); err != nil && !errors.Is(err, domain.ErrUnreadable) {
+				return err
 			} else if d.Revision != expectedRevision {
 				return errDraftChanged()
 			}

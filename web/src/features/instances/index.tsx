@@ -15,6 +15,7 @@ import { ArrowRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { InstanceBadge } from "@/components/badges";
+import { Note } from "@/components/note";
 import { PageHeader } from "@/components/page-header";
 import { Refusal, RolloutFlow } from "@/features/instances/flow";
 import type { Instance } from "@/lib/api";
@@ -29,6 +30,7 @@ export function Instances() {
   const scope = useScope();
   const list = useQuery(instancesQuery(scope));
   const active = useQuery(workspaceQuery(scope)).data?.active.version ?? 0;
+  const older = list.data?.filter((i) => !i.takesKills) ?? [];
   const col = columns<Instance>();
   const cols = col.columns([
     col.accessor("instanceId", {
@@ -39,6 +41,7 @@ export function Instances() {
           <span className="flex min-w-0 flex-col">
             <span className="font-mono text-[13px] break-all">{i.instanceId}</span>
             {i.sdkVersion && <span className="text-xs font-normal text-muted-foreground">SDK {i.sdkVersion}</span>}
+            {!i.takesKills && <span className="text-xs font-normal text-warning">{t("instances.older")}</span>}
           </span>
         </span>
       ),
@@ -60,6 +63,11 @@ export function Instances() {
   return (
     <>
       <PageHeader title={t("nav.pages.instances")} description={t("instances.description")} />
+      {older.length > 0 && (
+        <Note className="mb-6">
+          {t("instances.olderNote", { count: older.length })} <span className="font-mono text-[13px] break-words">{older.map((i) => i.instanceId).join(", ")}</span>
+        </Note>
+      )}
       <Section flush title={active ? t("rollout.title", { version: active }) : t("rollout.titleNone")} description={t("rollout.description")}>
         <ErrorAlert error={list.error} className="m-4 w-auto sm:m-5" />
         {list.isPending && <Skeleton className="m-4 h-64 sm:m-5" />}

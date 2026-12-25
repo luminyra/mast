@@ -19,8 +19,9 @@ const axe = await readFile(createRequire(import.meta.url).resolve("axe-core/axe.
 const shop = "01a2a202-8d43-7a49-bd6d-8588e016ad4d/prod";
 const notes = "01a2a202-8d51-76f5-a2d8-edf9261bb394/prod"; // turned off, with settings that cannot be read
 const broken = "01a2a202-8d43-7a49-bd6d-8588e016ad4d/staging"; // whose latest release cannot be read
+const kept = "01a2a202-8d43-7a49-bd6d-8588e016ad4d/dev"; // with a kill that is in no release, and a draft that cannot be read
 const desk = "01a2a202-8d5f-7be0-8d1c-5f0e9a7b3c21/prod"; // whose events alone are taken
-const pages = [shop, `${shop}/flags`, `${shop}/flags/checkout.one-page`, `${shop}/draft`, `${shop}/releases`, `${shop}/evaluate`, `${shop}/experiments`, `${shop}/events`, `${shop}/schemas`, `${shop}/rejected`, `${shop}/instances`, `${shop}/audit`, `${shop}/apps`, `${shop}/settings`, `${notes}/settings`, `${notes}/flags`, `${notes}/draft`, `${desk}/settings`, `${broken}/flags`, `${broken}/draft`, `${broken}/releases`, `${broken}/releases/41`, `${desk}/flags`, `${shop}/apps/01a2a202-0000-7000-8000-000000000001`];
+const pages = [shop, `${shop}/flags`, `${shop}/flags/checkout.one-page`, `${shop}/draft`, `${shop}/releases`, `${shop}/evaluate`, `${shop}/experiments`, `${shop}/events`, `${shop}/schemas`, `${shop}/rejected`, `${shop}/instances`, `${shop}/audit`, `${shop}/apps`, `${shop}/settings`, `${notes}/settings`, `${notes}/flags`, `${notes}/draft`, `${desk}/settings`, `${broken}/flags`, `${broken}/draft`, `${broken}/releases`, `${broken}/releases/41`, `${kept}/flags`, `${kept}/flags/checkout.one-page`, `${kept}/draft`, `${desk}/flags`, `${shop}/apps/01a2a202-0000-7000-8000-000000000001`];
 const looks = [
   { locale: "en-US", colorScheme: "light", viewport: { width: 1440, height: 900 } },
   { locale: "zh-CN", colorScheme: "light", viewport: { width: 1024, height: 768 } },
@@ -221,6 +222,70 @@ describe("setting up an app", { concurrency: 3 }, () => {
     await dialog.getByRole("switch", { name: "Drop the changes of v41" }).click();
     const [sent] = await Promise.all([page.waitForRequest((r) => r.url().endsWith(":rollback")), dialog.getByRole("button", { name: "Roll back to this" }).click()]);
     assert.deepEqual(sent.postDataJSON(), { targetVersion: "40", comment: "", overUnreadableVersion: "41" });
+    await close();
+  });
+
+  test("a flag that only an unreadable release has is killed on its page", async () => {
+    const { page, close } = await open(`${broken}/flags`);
+    await page.getByRole("link", { name: "See and kill the flags of v41" }).click();
+    const row = page.getByRole("listitem").filter({ hasText: "checkout.wallet" });
+    await row.getByRole("button", { name: "Kill" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByText("Backends with an older SDK do not").waitFor();
+    const [sent] = await Promise.all([page.waitForRequest((r) => r.url().endsWith(":kill")), dialog.getByRole("button", { name: "Kill it now" }).click()]);
+    assert.match(sent.url(), /flags\/checkout\.wallet:kill$/);
+    await page.getByText("but not for backends with an older SDK").waitFor();
+    assert.equal(await page.getByRole("listitem").filter({ hasText: "gift-card" }).getByRole("button").count(), 0);
+    await close();
+  });
+
+  test("a kill that is in no release is written into one", async () => {
+    const { page, close } = await open(`${kept}/flags/checkout.one-page`);
+    await page.getByRole("alert").getByText("This kill is not in v41").waitFor();
+    await page.getByRole("button", { name: "Write into a new release" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await dialog.getByText("Every backend gets it").waitFor();
+    assert.deepEqual(await audit(page), []);
+    const [sent] = await Promise.all([page.waitForRequest((r) => r.url().endsWith(":kill")), dialog.getByRole("button", { name: "Write into a new release" }).click()]);
+    assert.match(sent.url(), /envs\/dev\/flags\/checkout\.one-page:kill$/);
+    assert.equal(sent.postDataJSON().killed, true);
+    await close();
+  });
+
+  test("a draft that cannot be read is discarded, and stops no kill", async () => {
+    const { page, close } = await open(`${kept}/flags`);
+    await page.getByRole("alert").getByText("The saved draft cannot be read").waitFor();
+    await page.getByRole("button", { name: /table/i }).click();
+    assert.ok((await page.getByRole("button", { name: "Kill", exact: true }).count()) > 0);
+    assert.equal(await page.getByRole("button", { name: "New flag" }).count(), 0);
+    await page.getByRole("button", { name: "Go to the draft" }).click();
+    assert.equal(await page.getByText("The draft matches what is live").count(), 0);
+    await page.getByRole("button", { name: "Discard draft" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await dialog.getByText("mast cannot show what is in it").waitFor();
+    assert.deepEqual(await audit(page), []);
+    const [sent] = await Promise.all([page.waitForRequest((r) => r.method() === "DELETE"), dialog.getByRole("button", { name: "Discard draft" }).click()]);
+    assert.match(sent.url(), /envs\/dev\/draft\?expectedRevision=9$/);
+    await close();
+  });
+
+  test("a draft made from a release that cannot be read says that it cannot be compared", async () => {
+    const { page, close } = await open(`${shop}/overview`);
+    await page.route("**/envs/prod/draft", async (r) => r.fulfill({ json: { ...(await (await r.fetch()).json()), baseVersion: "39" } }));
+    await page.route("**/envs/prod/releases/39", async (r) => r.fulfill({ json: { ...(await (await r.fetch()).json()), documentJson: "", unreadable: true } }));
+    await page.goto(`${base}/#/${shop}/draft`);
+    await page.reload();
+    await page.getByRole("alert").getByText("made from v39, which cannot be read").waitFor();
+    assert.equal(await page.getByText("changed the same settings").count(), 0);
+    await page.getByRole("button", { name: "Publish", exact: true }).click();
+    await page.getByRole("dialog").getByText("brings back what v39 changed").waitFor();
+    assert.deepEqual(await audit(page), []);
+    await close();
+  });
+
+  test("instances with an older SDK are told apart", async () => {
+    const { page, close } = await open(`${shop}/instances`);
+    await page.getByRole("note").getByText("1 instance has an older SDK").waitFor();
     await close();
   });
 

@@ -43,7 +43,7 @@ export function KillDialog({ flagKey, killed, compact }: { flagKey: string; kill
       title={killed ? t("flags.restoreTitle", { key: flagKey }) : t("flags.killTitle", { key: flagKey })}
       description={beside && !off ? t("flags.killBeside", { version: beside.version, env: scope.env }) : off ? t(killed ? "flags.restoreOff" : "flags.killOff") : t(killed ? "flags.restoreHint" : "flags.killHint", { env: scope.env })}
       submitLabel={killed ? t("flags.restore") : t("flags.killNow")}
-      done={t(killed ? (off ? "flags.restoredOff" : "flags.restoredDone") : off ? "flags.killedOff" : "flags.killedDone")}
+      done={beside ? t(off ? "flags.killedBesideOff" : "flags.killedBeside") : t(killed ? (off ? "flags.restoredOff" : "flags.restoredDone") : off ? "flags.killedOff" : "flags.killedDone")}
       destructive={!killed}
       onSubmit={({ comment }) => api.post(envPath(scope, `/flags/${enc(flagKey)}:kill`), { killed: !killed, comment })}
     >

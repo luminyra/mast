@@ -40,6 +40,9 @@ func (s *Service) Evaluate(ctx context.Context, appID, env, flagKey string, call
 		if err != nil {
 			return EvalResult{}, err
 		}
+		if d.Unreadable {
+			return EvalResult{}, draftError(domain.ErrUnreadable)
+		}
 		if engine, err = vane.New(d.Document, vane.Options{}); err != nil {
 			return EvalResult{}, err
 		}

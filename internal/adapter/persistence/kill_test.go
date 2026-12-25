@@ -118,3 +118,17 @@ func TestKilledWhenLastReleased(t *testing.T) {
 		t.Errorf("KilledWhenLastReleased = %v, %v, want killed alone", got, err)
 	}
 }
+
+// Whether an instance hears of kills beside a release is what it said last.
+func TestInstanceTakesKills(t *testing.T) {
+	store := persistence.NewFlagStore(open(t))
+	st := domain.InstanceStatus{AppID: app, Env: "prod", InstanceID: "a", SDKVersion: "mast-go/0.1.0", LastSeenAt: time.Now()}
+	for _, st.TakesKills = range []bool{true, false, true} {
+		if err := store.UpsertInstance(t.Context(), st); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := store.ListInstances(t.Context(), app, "prod", time.Time{}); err != nil || len(got) != 1 || got[0].TakesKills != st.TakesKills {
+			t.Errorf("instances = %+v, %v, want takes kills = %v", got, err, st.TakesKills)
+		}
+	}
+}
