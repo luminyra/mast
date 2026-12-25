@@ -1,14 +1,16 @@
+import { AppMark } from "@luminyra/console/app-mark";
 import { CommandPalette, PaletteGroup, PaletteRow } from "@luminyra/console/command-palette";
 import type { CommandMenuProps } from "@luminyra/console/shell";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Flag, FlaskConical, Layers, Plus } from "lucide-react";
+import { Flag, FlaskConical, Plus } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useSwitch } from "@/components/layout/app-sidebar";
 import { nav } from "@/components/layout/nav";
 import { useSession } from "@/context/session";
+import { useApps } from "@/lib/apps";
 import { newName } from "@/lib/names";
 import { experimentsQuery, settingsQuery, workspaceQuery } from "@/lib/queries";
 import { useScope } from "@/lib/scope";
@@ -25,7 +27,8 @@ export default function CommandMenu({ open, onOpenChange }: CommandMenuProps) {
   const experiments = useQuery({ ...experimentsQuery(scope), enabled: open }).data ?? [];
   const envs = useQuery({ ...settingsQuery(scope.app), enabled: open }).data?.envs ?? [];
   const scopes = me.apps.flatMap((app) => envs.map((env) => ({ app, env }))).filter((s) => s.app !== scope.app || s.env !== scope.env);
-  const where = `${scope.app} · ${scope.env}`;
+  const describe = useApps();
+  const where = `${describe(scope.app).name} · ${scope.env}`;
   const [query, setQuery] = useState("");
   return (
     <CommandPalette open={open} onOpenChange={onOpenChange} query={query} onQueryChange={setQuery} onSignOut={signOut}>
@@ -55,7 +58,7 @@ export default function CommandMenu({ open, onOpenChange }: CommandMenuProps) {
       {scopes.length > 0 && (
         <PaletteGroup heading={t("finder.switch")}>
           {scopes.map((s) => (
-            <PaletteRow key={`${s.app}/${s.env}`} value={`scope ${s.app} ${s.env}`} keywords={[`${s.app} ${s.env}`]} icon={Layers} title={`${s.app} · ${s.env}`} runs={() => change(s.app, s.env)} />
+            <PaletteRow key={`${s.app}/${s.env}`} value={`scope ${s.app} ${s.env}`} keywords={[`${describe(s.app).name} ${s.app} ${s.env}`]} mark={<AppMark {...describe(s.app)} size="sm" beside />} title={`${describe(s.app).name} · ${s.env}`} runs={() => change(s.app, s.env)} />
           ))}
         </PaletteGroup>
       )}

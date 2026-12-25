@@ -2,6 +2,7 @@ import { DetailHeader as Header } from "@luminyra/console/detail-header";
 import type { ComponentProps } from "react";
 
 import { EnvBadge } from "@/components/page-header";
+import { useApps } from "@/lib/apps";
 import { useScope } from "@/lib/scope";
 
 export { DetailError, DetailHeaderSkeleton } from "@luminyra/console/detail-header";
@@ -10,5 +11,6 @@ export { DetailError, DetailHeaderSkeleton } from "@luminyra/console/detail-head
 // in a page's header.
 export function DetailHeader({ mono, description, status, title, ...props }: Omit<ComponentProps<typeof Header>, "about" | "nameClassName"> & { mono?: boolean }) {
   const { app } = useScope();
-  return <Header {...props} title={`${title ?? props.name} · ${app}`} nameClassName={mono ? "font-mono text-2xl" : undefined} status={<><EnvBadge />{status}</>} about={description} />;
+  const { name } = useApps()(app);
+  return <Header {...props} title={`${title ?? props.name} · ${name}`} nameClassName={mono ? "font-mono text-2xl" : undefined} status={<><EnvBadge />{status}</>} about={description} />;
 }
