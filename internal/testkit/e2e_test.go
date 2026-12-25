@@ -78,7 +78,7 @@ func TestEndToEndFlagsEdgeAndExperiments(t *testing.T) {
 		},
 		PrimaryMetric: &mastv1.MetricDefinition{
 			Name:      "payment_conversion",
-			EventName: "till.payment.succeeded",
+			EventName: "checkout.finished",
 			Kind:      mastv1.MetricKind_METRIC_KIND_CONVERSION,
 		},
 	})
@@ -100,10 +100,10 @@ func TestEndToEndFlagsEdgeAndExperiments(t *testing.T) {
 			map[string]any{"name": "$mast.exposure", "env": "prod", "anonymous_id": treatUser, "properties": map[string]any{"flag": "checkout-v2", "variant": "treatment"}, "occurred_at": now},
 		)
 		if i < 10 {
-			edgeEvents = append(edgeEvents, map[string]any{"name": "till.payment.succeeded", "env": "prod", "anonymous_id": ctrlUser, "value": 19.99, "occurred_at": now.Add(time.Second)})
+			edgeEvents = append(edgeEvents, map[string]any{"name": "checkout.finished", "env": "prod", "anonymous_id": ctrlUser, "value": 19.99, "occurred_at": now.Add(time.Second)})
 		}
 		if i < 30 {
-			edgeEvents = append(edgeEvents, map[string]any{"name": "till.payment.succeeded", "env": "prod", "anonymous_id": treatUser, "value": 19.99, "occurred_at": now.Add(time.Second)})
+			edgeEvents = append(edgeEvents, map[string]any{"name": "checkout.finished", "env": "prod", "anonymous_id": treatUser, "value": 19.99, "occurred_at": now.Add(time.Second)})
 		}
 	}
 	var gzBuf bytes.Buffer

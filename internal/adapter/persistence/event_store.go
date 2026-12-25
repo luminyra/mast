@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/luminyra/cask"
@@ -114,6 +115,15 @@ func (s *EventStore) DeleteSchema(ctx context.Context, appID, name string) (bool
 	n, err := res.RowsAffected()
 	return n > 0, err
 }
+
+// person is whom an event e counts for, with links joined: its user, the one
+// that its anonymous ID was linked to after it arrived, or else that
+// anonymous ID, marked as such so that it is no user's.
+const person = `COALESCE(NULLIF(e.subject_id, ''), a.subject_id, '` + domain.AnonymousPrefix + `' || e.anonymous_id)`
+
+// links joins to events e the link of their anonymous ID. One that came after
+// the link without the user's token is not theirs: anybody could have sent it.
+const links = `LEFT JOIN identity_aliases a ON a.app_id = e.app_id AND a.anonymous_id = e.anonymous_id AND e.received_at <= a.created_at`
 
 // newEvent is an event on its way into the events table.
 type newEvent struct {
@@ -289,16 +299,21 @@ func (r eventRow) toDomain() (domain.Event, error) {
 }
 
 func (s *EventStore) ListRecentEvents(ctx context.Context, appID, env, name, subjectID string, before appevents.Position, limit int) ([]domain.Event, error) {
+	anonymousID, anonymous := strings.CutPrefix(subjectID, domain.AnonymousPrefix)
+	if anonymous = anonymous && anonymousID != ""; anonymous {
+		subjectID = ""
+	}
 	rows, err := s.db.List[eventRow](ctx, `
 		SELECT event_id, app_id, env, name, subject_id, anonymous_id, org_id, source, value, properties_json::text, occurred_at, received_at
 		FROM events
 		WHERE app_id = @app
 		  AND (@env = '' OR env = @env)
 		  AND (@name = '' OR name = @name)
-		  AND (@subj = '' OR subject_id = @subj OR anonymous_id = @subj)
+		  AND (@subj = '' OR subject_id = @subj)
+		  AND (NOT @anonymous OR anonymous_id = @anon)
 		  AND (occurred_at, event_id) < (@at, @id)
 		ORDER BY occurred_at DESC, event_id DESC LIMIT @lim`,
-		cask.Args{"at": before.At, "id": before.ID, "app": appID, "env": env, "name": name, "subj": subjectID, "lim": limit})
+		cask.Args{"at": before.At, "id": before.ID, "app": appID, "env": env, "name": name, "subj": subjectID, "anonymous": anonymous, "anon": anonymousID, "lim": limit})
 	if err != nil {
 		return nil, err
 	}
@@ -463,11 +478,11 @@ func (s *EventStore) rollUpBucket(ctx context.Context, g domain.Granularity, b b
 			FROM (
 				SELECT COUNT(*) AS events, SUM(e.value) AS value
 				FROM events e
-				LEFT JOIN identity_aliases a ON a.app_id = e.app_id AND a.anonymous_id = e.anonymous_id
+				`+links+`
 				WHERE e.app_id = @app AND e.env = @env AND e.name = @name
 				  AND e.occurred_at >= @from AND e.occurred_at < @to
 				  AND NOT EXISTS (SELECT 1 FROM job_progress WHERE job = 'archive' AND done_to > @from)
-				GROUP BY COALESCE(NULLIF(e.subject_id, ''), a.subject_id, e.anonymous_id)
+				GROUP BY `+person+`
 			) p
 			HAVING COUNT(*) > 0
 			ON CONFLICT (app_id, env, event_name, granularity, bucket) DO UPDATE SET
@@ -597,11 +612,11 @@ func (s *EventStore) ListExposures(ctx context.Context, appID, env, flagKey stri
 	}
 	rows, err := s.db.List[expRow](ctx, `
 		SELECT
-			COALESCE(NULLIF(e.subject_id, ''), a.subject_id, e.anonymous_id) AS subject,
+			`+person+` AS subject,
 			COALESCE(e.properties_json->>'variant', '') AS variant,
 			e.occurred_at
 		FROM events e
-		LEFT JOIN identity_aliases a ON a.app_id = e.app_id AND a.anonymous_id = e.anonymous_id
+		`+links+`
 		WHERE e.app_id = @app AND e.env = @env AND e.name = @exp_name
 		  AND e.properties_json->>'flag' = @flag
 		  AND (@has_start = false OR e.occurred_at >= @start)
@@ -641,12 +656,12 @@ func (s *EventStore) ListOutcomes(ctx context.Context, appID, env string, eventN
 	for _, name := range eventNames {
 		rows, err := s.db.List[outRow](ctx, `
 			SELECT
-				COALESCE(NULLIF(e.subject_id, ''), a.subject_id, e.anonymous_id) AS subject,
+				`+person+` AS subject,
 				e.name,
 				e.value,
 				e.occurred_at
 			FROM events e
-			LEFT JOIN identity_aliases a ON a.app_id = e.app_id AND a.anonymous_id = e.anonymous_id
+			`+links+`
 			WHERE e.app_id = @app AND e.env = @env AND e.name = @name
 			  AND (@has_start = false OR e.occurred_at >= @start)
 			  AND (@has_end = false OR e.occurred_at <= @end)

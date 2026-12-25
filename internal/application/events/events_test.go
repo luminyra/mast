@@ -159,7 +159,127 @@ func TestIngestPublishesNewEventsAlone(t *testing.T) {
 // limited lets nothing more through.
 type limited struct{}
 
-func (limited) Allow(context.Context, string, int) (bool, error) { return false, nil }
+func (limited) Allow(context.Context, string, int) (bool, error)       { return false, nil }
+func (limited) AllowClient(context.Context, string, int) (bool, error) { return false, nil }
+
+// budget has so many events left by key, and none of a key it does not have.
+type budget map[string]int
+
+func (b budget) Allow(_ context.Context, key string, n int) (bool, error) {
+	if b[key] < n {
+		return false, nil
+	}
+	b[key] -= n
+	return true, nil
+}
+
+func (b budget) AllowClient(ctx context.Context, key string, n int) (bool, error) {
+	return b.Allow(ctx, key, n)
+}
+
+// What users and visitors report counts towards a limit of each, and then
+// towards one of them all, but never towards the backend's.
+func TestClientsLeaveTheBackendsLimitAlone(t *testing.T) {
+	limits := budget{
+		"ingest:app": 1, "clients:app": 4,
+		"client:app:user:ann": 2, "client:app:user:bob": 9, "client:app:address:192.0.2.1": 1, "client:app:address:192.0.2.2": 9,
+	}
+	svc := appevents.New(memory.NewEvents(), nil, limits, nil, memory.IDs("ev"), nil)
+	ann, bob := appevents.Reporter{SubjectID: "ann", Address: "192.0.2.2"}, appevents.Reporter{SubjectID: "bob"}
+	here, there := appevents.Reporter{Address: "192.0.2.1"}, appevents.Reporter{Address: "192.0.2.2"}
+	for i, step := range []struct {
+		by   appevents.Reporter
+		n    int
+		want bool
+	}{{ann, 2, true}, {ann, 1, false}, {here, 1, true}, {here, 1, false}, {bob, 1, true}, {bob, 1, false}, {there, 1, false}} {
+		_, err := svc.IngestFrom(t.Context(), "app", step.by, slices.Repeat([]domain.Event{{Name: "viewed", AnonymousID: "a"}}, step.n), time.Time{})
+		if (err == nil) != step.want || err != nil && !strings.Contains(err.Error(), "rate limit") {
+			t.Errorf("step %d, %d of %+v = %v, want taken %v", i, step.n, step.by, err, step.want)
+		}
+	}
+	if res, err := svc.IngestBatch(t.Context(), "app", []domain.Event{{Name: "order.paid", SubjectID: "ann"}}, time.Time{}); err != nil || res.Accepted != 1 {
+		t.Errorf("the backend's event = %+v, %v, want it taken", res, err)
+	}
+}
+
+// Neither a user nor a visitor passes their events off as a backend's or the
+// platform's, and an ID they take first does not keep a backend's event out.
+func TestClientsCannotPoseAsTheBackend(t *testing.T) {
+	store, pub := memory.NewEvents(), &published{}
+	svc := appevents.New(store, nil, nil, pub, memory.IDs("ev"), nil)
+	for name, by := range map[string]appevents.Reporter{"ann": {SubjectID: "ann"}, "nobody": {}} {
+		order := domain.Event{EventID: "order-" + name, Name: "order.paid", AnonymousID: "a", Source: "sdk"}
+		forged := func(name string) domain.Event { return domain.Event{Name: name, AnonymousID: "a"} }
+		res, err := svc.IngestFrom(t.Context(), "app", by, []domain.Event{
+			order,
+			order,
+			forged("till.payment.succeeded"), forged(" Ward.user.registered"), forged("l\u200bark.message.sent"),
+			{Name: "viewed", AnonymousID: "a", Source: "platform:till"},
+			{EventID: "till:evt_1", Name: "viewed", AnonymousID: "a"},
+			forged("tiller.done"),
+		}, time.Time{})
+		if err != nil || res.Accepted != 2 || res.Deduplicated != 1 || res.Rejected != 5 || !strings.Contains(res.Errors[0], `name must not start with "till."`) {
+			t.Fatalf("%s: IngestFrom = %+v, %v", name, res, err)
+		}
+		order.SubjectID, order.AnonymousID = "bob", ""
+		if res, err := svc.IngestBatch(t.Context(), "app", []domain.Event{order}, time.Time{}); err != nil || res.Accepted != 1 {
+			t.Errorf("%s: the backend's event = %+v, %v, want it taken", name, res, err)
+		}
+		// Nor can a backend get in the way of theirs by mistake.
+		order.EventID = "client:order-" + name
+		if res, err := svc.IngestBatch(t.Context(), "app", []domain.Event{order}, time.Time{}); err != nil || res.Rejected != 1 {
+			t.Errorf("%s: a backend's event with a client's ID = %+v, %v, want it refused", name, res, err)
+		}
+		if want := []string{"client:order-" + name, "order-" + name}; pub.ids[0] != want[0] || pub.ids[2] != want[1] {
+			t.Errorf("%s: published %v, want %v apart", name, pub.ids, want)
+		}
+		pub.ids = nil
+	}
+	list, _, err := svc.ListRecentEvents(t.Context(), "app", "", "", "", "", 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range list {
+		want := "client"
+		switch {
+		case e.EventID == "client:order-ann" || e.EventID == "client:order-nobody":
+			want = "client:sdk"
+		case !strings.HasPrefix(e.EventID, "client:"):
+			want = "sdk"
+		}
+		if e.Source != want {
+			t.Errorf("%s is from %q, want %q", e.EventID, e.Source, want)
+		}
+	}
+}
+
+// A backend's exposure of a visitor, for whom it evaluated flags as anon:<ID>,
+// is of the same person as what the visitor's own app reports.
+func TestBackendNamesAnonymousVisitors(t *testing.T) {
+	store := memory.NewEvents()
+	svc := appevents.New(store, nil, nil, nil, memory.IDs("ev"), nil)
+	exposed := domain.Event{Name: domain.ExposureEventName, SubjectID: "anon:a-1", Properties: map[string]any{"flag": "pay", "variant": "on"}}
+	if res, err := svc.IngestBatch(t.Context(), "app", []domain.Event{exposed}, time.Time{}); err != nil || res.Accepted != 1 {
+		t.Fatal(res, err)
+	}
+	if exposed.SubjectID != "anon:a-1" {
+		t.Error("the caller's batch was changed")
+	}
+	who := func(want string) {
+		t.Helper()
+		if got, err := store.ListExposures(t.Context(), "app", "prod", "pay", time.Time{}, time.Time{}); err != nil || len(got) != 1 || got[0].SubjectID != want {
+			t.Errorf("exposures = %+v, %v, want one of %s", got, err, want)
+		}
+	}
+	who("anon:a-1")
+	if err := svc.AliasIdentity(t.Context(), "app", "a-1", "ann"); err != nil {
+		t.Fatal(err)
+	}
+	who("ann")
+	if err := svc.AliasIdentity(t.Context(), "app", "a-2", "anon:a-1"); err == nil {
+		t.Error("an anonymous ID is linked to another")
+	}
+}
 
 // An app that used up its limit still has its payments counted.
 func TestPlatformEventsPassTheAppsLimit(t *testing.T) {

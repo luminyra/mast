@@ -38,7 +38,7 @@ func BenchmarkIngest(b *testing.B) {
 			if err := counters.CreateTable(ctx); err != nil {
 				b.Fatal(err)
 			}
-			limiter, err := limits.New(counters, 1_000_000_000, time.Minute, func(err error) { b.Error(err) })
+			limiter, err := limits.New(counters, limits.Config{App: 1_000_000_000, Window: time.Minute}, func(err error) { b.Error(err) })
 			if err != nil {
 				b.Fatal(err)
 			}

@@ -86,6 +86,14 @@ func TestUndeclaredCallsAreRefused(t *testing.T) {
 		if _, err := a.Require(as(p), "shop"); err == nil {
 			t.Errorf("Require lets %s through", name)
 		}
+		for _, role := range []string{"", "Viewer", "admin"} {
+			if _, err := a.Caller(as(p), role); err == nil {
+				t.Errorf("Caller lets %s through for role %q", name, role)
+			}
+			if _, err := a.Check(as(p), Access{Role: role, Own: true, ReadKey: true}, "shop"); err == nil {
+				t.Errorf("Check lets %s through for role %q", name, role)
+			}
+		}
 	}
 	user := as(a.userPrincipal(ward.Identity{UserID: "u-1", AppID: "shop"}))
 	if g, err := a.Check(user, Access{Role: Viewer, Own: true}, "shop"); err != nil || g.Own == nil || g.Own.UserID != "u-1" {

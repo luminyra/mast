@@ -138,9 +138,14 @@ type RetentionConfig struct {
 	RejectedEvents time.Duration `toml:"rejected_events" env:"REJECTED_EVENTS" default:"168h"`
 }
 
-// LimitsConfig caps event ingest throughput per app.
+// LimitsConfig caps event ingest throughput.
 type LimitsConfig struct {
-	IngestPerWindow int           `toml:"ingest_per_window" env:"INGEST_PER_WINDOW" default:"10000"`
+	// IngestPerWindow is how many events an app's backend may report, and
+	// again as many all of its browsers and apps together.
+	IngestPerWindow int `toml:"ingest_per_window" env:"INGEST_PER_WINDOW" default:"10000"`
+	// ClientPerWindow is how many one user may report with their access
+	// token, or one address without any.
+	ClientPerWindow int           `toml:"client_per_window" env:"CLIENT_PER_WINDOW" default:"1000"`
 	Window          time.Duration `toml:"window" env:"WINDOW" default:"1m"`
 }
 

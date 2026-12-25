@@ -585,6 +585,7 @@
     "data": "Data",
     "dataHint": "How fast events may come, and how long they stay.",
     "limit": "Rate limit",
+    "clientLimit": "Per user or address",
     "limitValue": "{{events}} events per {{window}}",
     "noLimit": "None",
     "rollup": "Charts",
@@ -639,7 +640,10 @@
     "nul": "An ID holds a character that is not allowed",
     "badPage": "The list has moved on. Reload the page.",
     "platformID": "IDs that start with {{name}} belong to the platform's own events",
-    "platformSource": "Sources that start with {{name}} belong to the platform's own events"
+    "platformSource": "Sources that start with {{name}} belong to the platform's own events",
+    "platformName": "Only the platform and your backend report events called {{name}}…",
+    "clientID": "IDs that start with {{name}} belong to events of browsers and apps",
+    "notAUser": "An anonymous ID is linked to a user, not to another anonymous ID"
   },
   "ways": {
     "title": "How flags answer",

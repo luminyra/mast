@@ -108,7 +108,7 @@ func Start() (_ *Harness, err error) {
 
 	edgeHandler := &edge.Handler{Flags: h.Flags, Verifier: verifier, AllowedApps: apps, AllowedOrigins: []string{"*"}}
 	edges := http.NewServeMux()
-	edgeHandler.Register(edges, &edge.Ingester{Events: h.Events, Base: edgeHandler})
+	edge.Register(edges, &edge.Ingester{Events: h.Events, Base: edgeHandler})
 	consoles := &console.Handler{
 		Auth:     auth,
 		Login:    &console.Login{Issuer: h.ward.URL, ClientID: ConsoleApp},

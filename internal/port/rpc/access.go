@@ -68,6 +68,10 @@ var Methods = map[string]Access{
 	mastv1.ExperimentService_ConcludeExperiment_FullMethodName:   {Role: Publisher},
 }
 
+// declared reports whether a says who may make the call. Without, nobody may,
+// the holder of an operator's key included.
+func (a Access) declared() bool { return slices.Contains(roles, a.Role) }
+
 // covers reports whether a user with the role have may do what needs need.
 func covers(have, need string) bool {
 	return slices.Contains(roles, need) && slices.Index(roles, have) >= slices.Index(roles, need)

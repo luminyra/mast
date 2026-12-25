@@ -31,7 +31,7 @@ func (s *Service) IngestBatch(ctx context.Context, appID string, batch []domain.
 	if err := s.allow(ctx, appID, len(batch)); err != nil {
 		return IngestResult{}, err
 	}
-	return s.ingest(ctx, appID, batch, nil, clientSentAt, domain.Event.ValidateReported)
+	return s.ingest(ctx, appID, batch, nil, clientSentAt, origin{validate: domain.Event.ValidateReported})
 }
 
 // Reporter is who sends events of their own, from a browser or an app: a user
@@ -40,12 +40,23 @@ func (s *Service) IngestBatch(ctx context.Context, appID string, batch []domain.
 type Reporter struct {
 	SubjectID string
 	OrgID     string
+	// Address is where nobody known sends from, by which they are limited.
+	Address string
+}
+
+// key names r among those whose events are limited one by one.
+func (r Reporter) key() string {
+	if r.SubjectID != "" {
+		return "user:" + r.SubjectID
+	}
+	return "address:" + r.Address
 }
 
 // IngestFrom is IngestBatch for what by reports of themselves. Events get by's
-// subject and organization, and those that name another are rejected.
+// subject and organization, and those that name another are rejected. They
+// count towards limits of their own, so that they leave the backend's alone.
 func (s *Service) IngestFrom(ctx context.Context, appID string, by Reporter, batch []domain.Event, clientSentAt time.Time) (IngestResult, error) {
-	if err := s.allow(ctx, appID, len(batch)); err != nil {
+	if err := s.allowClient(ctx, appID, by, len(batch)); err != nil {
 		return IngestResult{}, err
 	}
 	batch = slices.Clone(batch)
@@ -55,7 +66,7 @@ func (s *Service) IngestFrom(ctx context.Context, appID string, by Reporter, bat
 			refused[i] = err
 		}
 	}
-	return s.ingest(ctx, appID, batch, refused, clientSentAt, domain.Event.ValidateReported)
+	return s.ingest(ctx, appID, batch, refused, clientSentAt, origin{validate: domain.Event.ValidateClient, client: true})
 }
 
 // sign puts r on ev, unless it names another.
@@ -90,16 +101,41 @@ func (s *Service) allow(ctx context.Context, appID string, n int) error {
 	return err
 }
 
+// allowClient counts n events towards the limit of by, and then towards that
+// of all of the app's clients together.
+func (s *Service) allowClient(ctx context.Context, appID string, by Reporter, n int) error {
+	if s.limiter == nil || appID == "" || n == 0 || n > MaxBatchSize {
+		return nil
+	}
+	ok, err := s.limiter.AllowClient(ctx, "client:"+appID+":"+by.key(), n)
+	if err == nil && ok {
+		ok, err = s.limiter.Allow(ctx, "clients:"+appID, n)
+	}
+	if err == nil && !ok {
+		err = fault.RateLimited("event ingest rate limit exceeded")
+	}
+	return err
+}
+
 // IngestPlatform is IngestBatch for the events of the platform's own
 // services. They do not count towards the app's limit, which an app that
 // reports much would use up, and its payments would come late or never.
 func (s *Service) IngestPlatform(ctx context.Context, appID string, batch []domain.Event, clientSentAt time.Time) (IngestResult, error) {
-	return s.ingest(ctx, appID, batch, nil, clientSentAt, domain.Event.Validate)
+	return s.ingest(ctx, appID, batch, nil, clientSentAt, origin{validate: domain.Event.Validate})
+}
+
+// origin is what kind of sender events are from.
+type origin struct {
+	validate func(domain.Event) error
+	// client is set for a browser or an app, which anybody can pose as. An
+	// anonymous ID from it is not taken for the user it is linked to: whoever
+	// knows the ID could report in that user's name.
+	client bool
 }
 
 // ingest takes batch but for the events refused, by index, and those that
-// validate or their schema rejects.
-func (s *Service) ingest(ctx context.Context, appID string, batch []domain.Event, refused map[int]error, clientSentAt time.Time, validate func(domain.Event) error) (IngestResult, error) {
+// from.validate or their schema rejects.
+func (s *Service) ingest(ctx context.Context, appID string, batch []domain.Event, refused map[int]error, clientSentAt time.Time, from origin) (IngestResult, error) {
 	if appID == "" {
 		return IngestResult{}, fault.Invalid("app_id is required", nil)
 	}
@@ -112,10 +148,19 @@ func (s *Service) ingest(ctx context.Context, appID string, batch []domain.Event
 
 	now := s.now()
 	var anonymous []string
-	for _, ev := range batch {
-		// PostgreSQL takes no NUL; such an event is rejected below.
-		if ev.SubjectID == "" && ev.AnonymousID != "" && !strings.ContainsRune(ev.AnonymousID, 0) {
-			anonymous = append(anonymous, ev.AnonymousID)
+	if !from.client {
+		batch = slices.Clone(batch)
+		for i := range batch {
+			ev := &batch[i]
+			// A backend that evaluated a flag for an anonymous visitor reports
+			// the exposure of that same subject.
+			if id, ok := strings.CutPrefix(ev.SubjectID, domain.AnonymousPrefix); ok && id != "" {
+				ev.SubjectID, ev.AnonymousID = "", id
+			}
+			// PostgreSQL takes no NUL; such an event is rejected below.
+			if ev.SubjectID == "" && ev.AnonymousID != "" && !strings.ContainsRune(ev.AnonymousID, 0) {
+				anonymous = append(anonymous, ev.AnonymousID)
+			}
 		}
 	}
 	subjects := map[string]string{}
@@ -155,7 +200,10 @@ func (s *Service) ingest(ctx context.Context, appID string, batch []domain.Event
 
 		err := refused[i]
 		if err == nil {
-			err = validate(ev)
+			err = from.validate(ev)
+		}
+		if from.client {
+			ev = ev.FromClient()
 		}
 		if err != nil {
 			bad = append(bad, s.makeIngestError(appID, ev, err.Error(), now))

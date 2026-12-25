@@ -9,7 +9,8 @@ import (
 	"github.com/luminyra/veto"
 )
 
-// AliasIdentity links a pre-login anonymous_id to an authenticated ward subject_id.
+// AliasIdentity links a pre-login anonymous_id to an authenticated ward
+// subject_id: what arrived under it until the first link counts as theirs.
 func (s *Service) AliasIdentity(ctx context.Context, appID, anonymousID, subjectID string) error {
 	a, err := s.alias(appID, anonymousID, subjectID)
 	if err != nil {
@@ -42,6 +43,9 @@ func (s *Service) alias(appID, anonymousID, subjectID string) (domain.Alias, err
 	}
 	if strings.ContainsRune(anonymousID+subjectID, 0) {
 		return domain.Alias{}, fault.Invalid("identifiers must not contain NUL characters", nil)
+	}
+	if strings.HasPrefix(subjectID, domain.AnonymousPrefix) {
+		return domain.Alias{}, fault.Invalid("subject_id must be a user, not an anonymous ID", nil)
 	}
 	return domain.Alias{
 		AppID:       appID,

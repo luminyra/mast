@@ -122,7 +122,8 @@ func TestReadOnlyKeyStaysInItsEnvironment(t *testing.T) {
 }
 
 // The ID and the source of a platform event are refused at both ways in. The
-// name is not: apps without till's stream report their payments themselves.
+// name is not to a backend: apps without till's stream report their payments
+// themselves.
 func TestNoWayInTakesForgedPlatformEvents(t *testing.T) {
 	h, app, read := start(t)
 	for _, conn := range []*grpc.ClientConn{app, read} {

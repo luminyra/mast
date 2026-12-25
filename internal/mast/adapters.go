@@ -116,7 +116,7 @@ func registerAdapters(c *ioc.Container) {
 	})
 	c.Provide(func(c *ioc.Container) (*limits.Limiter, error) {
 		cfg, logger := c.Need[Config](), c.Need[*slog.Logger]()
-		return limits.New(c.Need[*resil.SQLCounterStore](), cfg.Limits.IngestPerWindow, cfg.Limits.Window, func(err error) {
+		return limits.New(c.Need[*resil.SQLCounterStore](), limits.Config{App: cfg.Limits.IngestPerWindow, Client: cfg.Limits.ClientPerWindow, Window: cfg.Limits.Window}, func(err error) {
 			logger.Warn("ingest rate limit store unavailable", slog.Any("error", err))
 		})
 	})

@@ -91,6 +91,7 @@ func TestConfigRefuses(t *testing.T) {
 		"retention.instances":       func(c *Config) { c.Retention.Instances = 30 * time.Second },
 		"retention.rejected_events": func(c *Config) { c.Retention.RejectedEvents = 0 },
 		"limits.window":             func(c *Config) { c.Limits.Window = 0 },
+		"limits.client_per_window":  func(c *Config) { c.Limits.ClientPerWindow = 499 },
 		"node_id":                   func(c *Config) { c.NodeID = 1024 },
 		"http.addr":                 func(c *Config) { c.HTTP.Addr = "8080" },
 		"grpc.addr":                 func(c *Config) { c.GRPC.Addr = "" },
