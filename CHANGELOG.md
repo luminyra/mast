@@ -134,6 +134,7 @@ All notable changes to mast are documented in this file.
 - Events of ward, till and lark no longer count towards the `limits.ingest_per_window` of their app. An app that reported more than that, or a browser that did it at the edge, held up its own payments, and mast dropped them after an hour of tries.
 - The console takes over a language and a scheme from its address only when they come with the answer to its own sign-in.
 - What the console says about a sign-in at ward that failed is in the language of the page.
+- After a restart of PostgreSQL the first requests no longer fail with an internal error: mast does not use a pooled connection that the server has closed, with the driver of `cask/postgres`, and begins a transaction again when its connection is lost meanwhile.
 
 ## [0.3.0] - 2026-12-23
 

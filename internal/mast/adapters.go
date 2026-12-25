@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"log/slog"
 
-	_ "github.com/jackc/pgx/v5/stdlib" // registers pgx driver
 	"github.com/luminyra/cask"
+	"github.com/luminyra/cask/postgres"
 	"github.com/luminyra/disc"
 	discovery "github.com/luminyra/disc/consul"
 	dovenats "github.com/luminyra/dove/nats"
@@ -83,7 +83,7 @@ func registerAdapters(c *ioc.Container) {
 		return otelresil.New(c.Need[*telemetry.Instruments]()), nil
 	})
 	c.Provide(func(c *ioc.Container) (*cask.DB, error) {
-		db, err := cask.Open("pgx", c.Need[Config]().Database, cask.Config{
+		db, err := cask.Open(postgres.Driver, c.Need[Config]().Database, cask.Config{
 			Dialect: cask.Postgres,
 			Hook:    otelcask.Hook(c.Need[*telemetry.Instruments]()),
 		})
