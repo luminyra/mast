@@ -20,7 +20,7 @@ const DefaultEnv = "prod"
 // Platforms are the services of the platform whose events mast takes. Such an
 // event has the ID <service>:<its ID there> and the source
 // platform:<service>, which no app can report.
-var Platforms = []string{"lark", "till", "ward"}
+var Platforms = []string{"lark", "murmur", "till", "ward"}
 
 // PlatformSource starts the source of the platform's events.
 const PlatformSource = "platform:"

@@ -12,6 +12,7 @@ import (
 	"github.com/luminyra/dove"
 	lark "github.com/luminyra/lark/event"
 	evdomain "github.com/luminyra/mast/internal/domain/events"
+	murmur "github.com/luminyra/murmur/event"
 	till "github.com/luminyra/till/event"
 	ward "github.com/luminyra/ward/event"
 )
@@ -21,9 +22,10 @@ var sources = map[string]struct {
 	prefix string // of the subjects it publishes on, unless configured
 	decode func(typ string, body []byte) (evdomain.Event, error)
 }{
-	"ward": {ward.DefaultSubjectPrefix, decodeWard},
-	"till": {till.DefaultSubjectPrefix, decodeTill},
-	"lark": {lark.DefaultSubjectPrefix, decodeLark},
+	"ward":   {ward.DefaultSubjectPrefix, decodeWard},
+	"till":   {till.DefaultSubjectPrefix, decodeTill},
+	"lark":   {lark.DefaultSubjectPrefix, decodeLark},
+	"murmur": {murmur.DefaultSubjectPrefix, decodeMurmur},
 }
 
 // Sources names the services whose events mast takes.
@@ -31,7 +33,9 @@ func Sources() []string { return slices.Sorted(maps.Keys(sources)) }
 
 // errUnknownType marks an event of a type that came after this version of
 // mast.
-var errUnknownType = errors.New("unknown event type")
+type errUnknownType string
+
+func (t errUnknownType) Error() string { return fmt.Sprintf("unknown event type %q", string(t)) }
 
 // errNotTaken marks an event of a type that mast leaves out on purpose.
 var errNotTaken = errors.New("event type not taken")
@@ -46,6 +50,9 @@ func Decode(source string, msg dove.Message) (evdomain.Event, error) {
 	}
 	if err := json.Unmarshal(msg.Payload, &head); err != nil {
 		return evdomain.Event{}, err
+	}
+	if head.Type == "" {
+		return evdomain.Event{}, errors.New("no event type")
 	}
 	ev, err := sources[source].decode(head.Type, msg.Payload)
 	if err != nil {
@@ -93,7 +100,7 @@ func decodeWard(typ string, body []byte) (evdomain.Event, error) {
 		ev.OrgID = d.OrganizationID
 		return ev, err
 	}
-	return evdomain.Event{}, errUnknownType
+	return evdomain.Event{}, errUnknownType(typ)
 }
 
 // Amounts are the event's value, in the currency's smallest unit as till has
@@ -112,7 +119,7 @@ func decodeTill(typ string, body []byte) (evdomain.Event, error) {
 		return worth(r.Amount, event(m.Data.AppID, p.CustomerID, m.Timestamp, map[string]any{
 			"refund_id": r.ID, "payment_id": p.ID, "currency": r.Currency, "status": r.Status,
 		})), err
-	case till.SubscriptionCreated, till.SubscriptionUpdated, till.SubscriptionCanceled, till.SubscriptionTrialEnding:
+	case till.SubscriptionCreated, till.SubscriptionUpdated, till.SubscriptionCanceled, till.SubscriptionTrialEnding, till.SubscriptionCancellationNeeded:
 		m, err := read[till.Message[till.SubscriptionData]](body)
 		s := m.Data.Subscription
 		return event(m.Data.AppID, s.CustomerID, m.Timestamp, map[string]any{
@@ -129,7 +136,7 @@ func decodeTill(typ string, body []byte) (evdomain.Event, error) {
 			"invoice_id": i.ID, "subscription_id": s.ID, "plan_id": s.PlanID, "currency": i.Currency, "status": i.Status, "attempt_count": i.AttemptCount,
 		})), err
 	}
-	return evdomain.Event{}, errUnknownType
+	return evdomain.Event{}, errUnknownType(typ)
 }
 
 func decodeLark(typ string, body []byte) (evdomain.Event, error) {
@@ -156,10 +163,54 @@ func decodeLark(typ string, body []byte) (evdomain.Event, error) {
 		m, err := read[lark.Message[lark.ConversationData]](body)
 		d := m.Data
 		return chat(d.Conversation, d.ActorID, m.Timestamp, map[string]any{"member_count": len(d.MemberIDs)}), err
+	case lark.ReportCreated, lark.ReportSettled:
+		// Of the messages' senders it says how many they are, not who.
+		m, err := read[lark.Message[lark.ReportData]](body)
+		d := m.Data
+		return chat(d.Conversation, d.ReporterID, m.Timestamp, map[string]any{
+			"report_id": strconv.FormatInt(d.ReportID, 10), "kind": d.Kind, "message_count": d.MessageCount,
+			"member_count": len(d.UserIDs), "outcome": string(d.Outcome),
+		}), err
 	case lark.MessageReactionAdded, lark.MessageReactionRemoved:
 		return evdomain.Event{}, errNotTaken
 	}
-	return evdomain.Event{}, errUnknownType
+	return evdomain.Event{}, errUnknownType(typ)
+}
+
+// The subject is who posted, commented, reacted or reported, and of
+// report.settled the author of what was reported.
+func decodeMurmur(typ string, body []byte) (evdomain.Event, error) {
+	switch murmur.Type(typ) {
+	case murmur.PostCreated, murmur.PostDeleted:
+		m, err := read[murmur.Message[murmur.PostData]](body)
+		d := m.Data
+		return event(d.AppID, d.AuthorID, m.Timestamp, map[string]any{
+			"post_id": d.PostID, "visibility": d.Visibility, "attachment_count": len(d.Attachments), "deleted_by": string(d.DeletedBy),
+		}), err
+	case murmur.CommentCreated, murmur.CommentDeleted:
+		m, err := read[murmur.Message[murmur.CommentData]](body)
+		d := m.Data
+		return event(d.AppID, d.AuthorID, m.Timestamp, map[string]any{
+			"comment_id": d.CommentID, "post_id": d.PostID, "reply": d.ReplyTo != "", "deleted_by": string(d.DeletedBy),
+		}), err
+	case murmur.ReactionAdded:
+		m, err := read[murmur.Message[murmur.ReactionData]](body)
+		d := m.Data
+		return event(d.AppID, d.UserID, m.Timestamp, map[string]any{"post_id": d.PostID, "reaction": d.Reaction}), err
+	case murmur.ReportCreated:
+		m, err := read[murmur.Message[murmur.ReportData]](body)
+		d := m.Data
+		return event(d.AppID, d.UserID, m.Timestamp, map[string]any{
+			"case_id": d.CaseID, "post_id": d.PostID, "comment_id": d.CommentID, "kind": d.Kind,
+		}), err
+	case murmur.ReportSettled:
+		m, err := read[murmur.Message[murmur.SettledData]](body)
+		d := m.Data
+		return event(d.AppID, d.AuthorID, m.Timestamp, map[string]any{
+			"case_id": d.CaseID, "post_id": d.PostID, "comment_id": d.CommentID, "resolution": string(d.Resolution), "report_count": d.ReportCount,
+		}), err
+	}
+	return evdomain.Event{}, errUnknownType(typ)
 }
 
 func read[M any](body []byte) (M, error) {

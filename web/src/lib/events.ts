@@ -5,5 +5,5 @@ import type { StoredEvent } from "@/lib/api";
 // that a platform service uses too, such as till.payment.succeeded.
 export function origin(e: Pick<StoredEvent, "name" | "source">): "platform" | "app" | undefined {
   if (e.source.startsWith("platform:")) return "platform";
-  return /^(lark|till|ward)\./.test(e.name) ? "app" : undefined;
+  return /^(lark|murmur|till|ward)\./.test(e.name) ? "app" : undefined;
 }

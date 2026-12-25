@@ -211,8 +211,9 @@ func (u Erasure) own(what, id string) string {
 // platformKept are the properties of platform events that say nothing of who
 // the user is, nor name anything that another service could look up.
 var platformKept = []string{
-	"app_version", "attempt_count", "cancel_at_period_end", "conversation_type", "currency", "disabled", "email_verified",
-	"kind", "member_count", "phone_verified", "plan_id", "platform", "provider_count", "reason", "role", "status",
+	"app_version", "attachment_count", "attempt_count", "cancel_at_period_end", "conversation_type", "currency", "deleted_by", "disabled", "email_verified",
+	"kind", "member_count", "message_count", "outcome", "phone_verified", "plan_id", "platform", "provider_count", "reaction", "reason", "reply", "report_count",
+	"resolution", "role", "status", "visibility",
 }
 
 // kept returns the properties of e that stay when its user is deleted. What an
