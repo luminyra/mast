@@ -129,6 +129,7 @@ func (s *Syncer) SyncOnce(ctx context.Context) (bool, error) {
 		SinceVersion: s.version.Load(),
 		WaitSeconds:  s.cfg.PollSeconds,
 		KilledFlags:  s.killed(),
+		TakesKills:   true,
 	})
 	if err != nil {
 		return false, err
@@ -256,5 +257,6 @@ func (s *Syncer) report(ctx context.Context, applied, rejected int64, reason str
 		RejectedVersion: rejected,
 		RejectReason:    reason,
 		SdkVersion:      s.cfg.SDKVersion,
+		TakesKills:      true,
 	})
 }
