@@ -173,7 +173,7 @@ func TestGatewayIdentity(t *testing.T) {
 	if c, err := call("", func(metadata.MD) {}); err != nil || c.ID != "u-1" || c.Role != "editor" || c.Via != "ward" {
 		t.Errorf("signed identity = %+v, %v", c, err)
 	}
-	if c, err := call("Bearer mk_1", func(metadata.MD) {}); err != nil || c.ID != "key:shop" {
+	if c, err := call("Bearer mk_1", func(metadata.MD) {}); err != nil || c.ID != "key:shop/ci" {
 		t.Errorf("a key beside an identity = %+v, %v; want the key", c, err)
 	}
 	if c, err := call("", func(md metadata.MD) { md.Set(pass.HeaderRoles, "publisher") }); err == nil {

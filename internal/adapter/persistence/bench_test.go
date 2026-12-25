@@ -107,8 +107,8 @@ func BenchmarkEvaluate(b *testing.B) {
 func BenchmarkPoll(b *testing.B) {
 	svc, app := releasedFlags(b, 200)
 	for b.Loop() {
-		if _, changed, err := svc.PollRelease(b.Context(), app, "prod", 1, time.Nanosecond, nil); err != nil || changed {
-			b.Fatalf("PollRelease = %v, %v", changed, err)
+		if p, err := svc.PollRelease(b.Context(), app, "prod", appflags.Poll{Since: 1, Wait: time.Nanosecond}); err != nil || p.Changed {
+			b.Fatalf("PollRelease = %v, %v", p.Changed, err)
 		}
 	}
 }

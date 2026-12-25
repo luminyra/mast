@@ -163,12 +163,23 @@ export interface LoginInfo {
 export interface App {
   appId: string;
   enabled?: boolean;
+  // eventsOnly says that mast takes the platform's events of the app, and that
+  // nothing else can be done with it.
+  eventsOnly?: boolean;
+  // staleFlags are the environments whose latest release is not served.
+  staleFlags?: { env: string; since: string; versionInUse?: string; unreadableVersion?: string }[];
   // console says that mast's operators sign in to this app.
   console?: boolean;
   keyCount?: number;
   webhook?: Webhook;
   wardKeyHint?: string;
   wardKeyProblem?: string;
+}
+
+export interface DeletedApp {
+  appId: string;
+  deleteTime: string;
+  deletedBy?: string;
 }
 
 export interface AppKey {
@@ -184,7 +195,8 @@ export interface AppKey {
 
 export interface Webhook {
   enabled?: boolean;
-  url?: string;
+  // urlHint is the host of the address, and its end.
+  urlHint?: string;
   eventTypes?: string[];
   secretHint?: string;
   previousSecretUntil?: string;

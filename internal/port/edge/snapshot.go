@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	appflags "github.com/luminyra/mast/internal/application/flags"
+	"github.com/luminyra/mast/internal/application/settings"
 	evdomain "github.com/luminyra/mast/internal/domain/events"
 	"github.com/luminyra/mast/internal/domain/fault"
 	"github.com/luminyra/mast/internal/port/rpc"
@@ -25,8 +26,8 @@ import (
 
 // Apps are the apps that mast serves now, which operators change.
 type Apps interface {
-	// App reports whether mast serves an app, and whether it is turned on.
-	App(id string) (on, served bool)
+	// App returns what mast does for an app.
+	App(id string) settings.State
 }
 
 // Handler serves /v1/edge/apps/{app_id}/envs/{env}/snapshot and /v1/edge/apps/{app_id}/events.
@@ -85,14 +86,17 @@ func (h *Handler) Snapshot(w http.ResponseWriter, r *http.Request) {
 // serves reports whether mast serves an app, and answers when it does not. A
 // client keeps the flags that it has.
 func (h *Handler) serves(w http.ResponseWriter, appID string) bool {
-	on, served := h.Apps.App(appID)
-	switch {
-	case !served:
+	switch app := h.Apps.App(appID); {
+	case !app.Served:
 		writeError(w, http.StatusNotFound, "unknown app")
-	case !on:
+	case !app.Enabled:
 		writeError(w, http.StatusForbidden, "this app is turned off")
+	case app.EventsOnly:
+		writeError(w, http.StatusForbidden, "this app has only the platform's events taken")
+	default:
+		return true
 	}
-	return on && served
+	return false
 }
 
 // fail answers with the status that err stands for: 429 over the rate limit,

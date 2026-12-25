@@ -30,6 +30,7 @@ var (
 	errReadOnly        = ErrorDomain.Error(trans.PermissionDenied, "MAST_READ_ONLY_KEY", "This key is read-only: it syncs and evaluates published flags and reports events and instances, and does nothing else.")
 	errOtherEnv        = ErrorDomain.Error(trans.PermissionDenied, "MAST_KEY_ENVIRONMENT", "This read-only key belongs to another environment.")
 	errAppDisabled     = ErrorDomain.Error(trans.PermissionDenied, "MAST_APP_DISABLED", "This app is turned off in mast.")
+	errEventsOnly      = ErrorDomain.Error(trans.PermissionDenied, "MAST_EVENTS_ONLY", "mast only takes the platform's events of this app: its flags, experiments and schemas cannot be changed, and its users get and report nothing.")
 	errNoSettings      = ErrorDomain.Error(trans.PermissionDenied, "MAST_NO_SETTINGS_ROLE", "Setting up apps takes one of the roles that auth.settings_roles lists.")
 	errNoRole          = ErrorDomain.Error(trans.PermissionDenied, "MAST_NO_ROLE", "Your ward account has none of the roles that mast takes in its console app.")
 	errOtherUser       = ErrorDomain.Error(trans.PermissionDenied, "MAST_OTHER_USER", "An access token is for its own user alone: leave out whom the request is about. Of the caller, only platform and client_version may be set.")
@@ -111,8 +112,8 @@ type Caller struct {
 
 // Apps are the apps that mast serves now, which operators change.
 type Apps interface {
-	// App reports whether mast serves an app, and whether it is turned on.
-	App(id string) (on, served bool)
+	// App returns what mast does for an app.
+	App(id string) settings.State
 	// IDs lists the apps, those turned off among them.
 	IDs() []string
 	// Key returns the key that has a digest, as settings.Digest makes it.
@@ -232,9 +233,10 @@ func (a *Auth) Authenticate(ctx context.Context, authorization string) (context.
 		if !ok {
 			return ctx, errUnauthenticated
 		}
-		p := Principal{Kind: "app_key", ID: "key:" + k.App, AppID: k.App, digest: digest}
+		// With its name, for the audit log and releases to tell the keys apart.
+		p := Principal{Kind: "app_key", ID: "key:" + k.App + "/" + k.Name, AppID: k.App, digest: digest}
 		if k.Kind != settings.Publish {
-			p.Kind, p.ID, p.Env = "read_key", "read_key:"+k.App+"/"+k.Env, k.Env
+			p.Kind, p.ID, p.Env = "read_key", "read_key:"+k.App+"/"+k.Env+"/"+k.Name, k.Env
 		}
 		return context.WithValue(ctx, principalKey{}, p), nil
 	}
@@ -295,14 +297,13 @@ func (a *Auth) Admit(ctx context.Context) (appflags.Actor, error) {
 
 // Still is Require for a call that has been let through and waits: the key may
 // have been revoked since, or the app turned off.
-func (a *Auth) Still(ctx context.Context, appID string, envs ...string) error {
+func (a *Auth) Still(ctx context.Context, appID string, envs ...string) (Grant, error) {
 	if p, _ := ctx.Value(principalKey{}).(Principal); p.digest != "" {
 		if _, ok := a.Apps.Key(p.digest); !ok {
-			return errUnauthenticated
+			return Grant{}, errUnauthenticated
 		}
 	}
-	_, err := a.Require(ctx, appID, envs...)
-	return err
+	return a.Require(ctx, appID, envs...)
 }
 
 // Grant is a call that Require let through.
@@ -314,6 +315,9 @@ type Grant struct {
 	Own *ward.Identity
 	// ReadKey is set for a read-only key.
 	ReadKey bool
+	// AppOff is set for a key of an app that is turned off, which gets no more
+	// than such an app may have.
+	AppOff bool
 }
 
 // Require checks that the caller may make the RPC of ctx, as Methods says,
@@ -330,13 +334,18 @@ func (a *Auth) Check(ctx context.Context, need Access, appID string, envs ...str
 	if !ok {
 		return Grant{}, errUnauthenticated
 	}
-	on, served := a.Apps.App(appID)
-	if !need.declared() || !served {
+	app := a.Apps.App(appID)
+	mayRead := app.Served || need.Deleted && (p.Operator || p.Settings)
+	if !need.declared() || !mayRead {
 		return Grant{}, errForbidden
 	}
 	// Whoever operates mast goes on with an app that is turned off.
-	if !on && p.AppID == appID && p.Role == "" {
+	off := app.Served && !app.Enabled && p.AppID == appID && p.Role == ""
+	if off && (!need.WhenOff || p.Kind == "user") {
 		return Grant{}, errAppDisabled
+	}
+	if app.EventsOnly && (need.Role != Viewer || p.AppID == appID && p.Role == "") {
+		return Grant{}, errEventsOnly
 	}
 	switch {
 	case p.Operator:
@@ -352,7 +361,7 @@ func (a *Auth) Check(ctx context.Context, need Access, appID string, envs ...str
 		}
 	case p.AppID != appID:
 	case p.Kind == "app_key" && !need.people():
-		return Grant{Actor: appflags.Actor{Kind: "service", ID: p.ID}}, nil
+		return Grant{Actor: appflags.Actor{Kind: "service", ID: p.ID}, AppOff: off}, nil
 	case p.Kind == "read_key":
 		if !need.ReadKey {
 			return Grant{}, errReadOnly
@@ -362,7 +371,7 @@ func (a *Auth) Check(ctx context.Context, need Access, appID string, envs ...str
 				return Grant{}, errOtherEnv
 			}
 		}
-		return Grant{Actor: appflags.Actor{Kind: "service", ID: p.ID}, ReadKey: true}, nil
+		return Grant{Actor: appflags.Actor{Kind: "service", ID: p.ID}, ReadKey: true, AppOff: off}, nil
 	}
 	return Grant{}, errForbidden
 }

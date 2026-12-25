@@ -46,7 +46,7 @@ type snapshot struct {
 }
 
 type app struct {
-	on      bool
+	settings.State
 	webhook *webhook // nil without one, or with one that is turned off
 }
 
@@ -89,7 +89,7 @@ func (s *Settings) next(ctx context.Context, old *snapshot, all settings.Everyth
 	old = cmp.Or(old, none)
 	next := &snapshot{apps: map[string]app{}, keys: map[string]settings.Key{}, envs: map[string][]string{}}
 	for _, a := range all.Apps {
-		next.apps[a.ID] = app{on: a.Enabled}
+		next.apps[a.ID] = app{Served: true, Enabled: a.Enabled, EventsOnly: a.EventsOnly}
 		next.ids = append(next.ids, a.ID)
 	}
 	for _, k := range all.Keys {
@@ -126,11 +126,8 @@ func (s *Settings) open(ctx context.Context, w settings.Webhook, before *webhook
 	return &webhook{stored: w, problem: err}
 }
 
-// App reports whether mast serves an app, and whether it is turned on.
-func (s *Settings) App(id string) (on, served bool) {
-	a, ok := s.current().apps[id]
-	return a.on, ok
-}
+// App returns what mast does for an app.
+func (s *Settings) App(id string) settings.State { return s.current().apps[id].State }
 
 // IDs lists the apps, those turned off among them. Do not change it.
 func (s *Settings) IDs() []string { return s.current().ids }
@@ -157,7 +154,7 @@ func (s *Settings) WebhookProblem(app string) error {
 func (s *Settings) Accepts(app string, t event.Type) bool {
 	a := s.current().apps[app]
 	switch {
-	case !a.on || a.webhook == nil:
+	case !a.Enabled || a.webhook == nil:
 		return false
 	case !a.webhook.usable:
 		return true // Which it takes is not certain; it gets those that it does.
@@ -170,7 +167,7 @@ func (s *Settings) Accepts(app string, t event.Type) bool {
 func (s *Settings) Resolve(_ context.Context, app string) (hail.Endpoint, error) {
 	a := s.current().apps[app]
 	switch {
-	case !a.on || a.webhook == nil:
+	case !a.Enabled || a.webhook == nil:
 		return hail.Endpoint{}, hail.ErrNoEndpoint
 	case !a.webhook.usable:
 		return hail.Endpoint{}, errUnusable

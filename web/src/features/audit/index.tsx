@@ -5,7 +5,7 @@ import { Badge } from "@luminyra/console/ui/badge";
 import { Card } from "@luminyra/console/ui/card";
 import { Hint, When } from "@luminyra/console/when";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useParams } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -31,6 +31,9 @@ const actions = {
   "app.created": "success",
   "app.enabled": "success",
   "app.disabled": "destructive",
+  "app.deleted": "destructive",
+  "app.events_only.on": "outline",
+  "app.events_only.off": "warning",
   "app.key.created": "outline",
   "app.key.revoked": "destructive",
   "app.webhook.saved": "outline",
@@ -74,6 +77,28 @@ const killed = (e: AuditEntry, t: TFunction) => {
 export function Audit() {
   const { t } = useTranslation();
   const { app } = useScope();
+  return (
+    <>
+      <PageHeader wide title={t("nav.pages.audit")} description={t("audit.description")} />
+      <Log app={app} />
+    </>
+  );
+}
+
+// DeletedAudit is the log of an app that was deleted.
+export function DeletedAudit() {
+  const { t } = useTranslation();
+  const { id = "" } = useParams({ strict: false }) as { id?: string };
+  return (
+    <>
+      <PageHeader wide title={t("nav.pages.audit")} description={t("audit.deleted", { id })} />
+      <Log app={id} />
+    </>
+  );
+}
+
+function Log({ app }: { app: string }) {
+  const { t } = useTranslation();
   const [action, setAction] = useState("");
   const log = useInfiniteQuery({
     queryKey: ["audit", app, action],
@@ -104,8 +129,6 @@ export function Audit() {
     col.display({ id: "time", header: t("common.time"), cell: ({ row }) => <When value={row.original.occurredAt} /> }),
   ]);
   return (
-    <>
-      <PageHeader wide title={t("nav.pages.audit")} description={t("audit.description")} />
       <Card className="py-0">
         <DataTable
           key={`${app} ${action}`}
@@ -119,7 +142,6 @@ export function Audit() {
           cursor={{ pages: log.data?.pages.map((p) => p.entries ?? []) ?? [], hasMore: log.hasNextPage, loading: log.isFetchingNextPage, load: log.fetchNextPage }}
         />
       </Card>
-    </>
   );
 }
 

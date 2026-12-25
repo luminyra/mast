@@ -18,7 +18,8 @@ import (
 
 // Endpoint is the settings of a webhook.
 type Endpoint struct {
-	URL string `toml:"url"`
+	// URL is a secret too: many receivers have a token in their address.
+	URL string `toml:"url" secret:"true"`
 	// Events are patterns of event types. None is all.
 	Events []string `toml:"events"`
 	// Secret signs what is posted, and Previous too until PreviousUntil.
@@ -88,14 +89,16 @@ func (w *Webhook) seal(sealer stored.Sealer, e Endpoint) (err error) {
 // NewWebhook is a webhook to save.
 type NewWebhook struct {
 	Enabled bool
-	URL     string
-	Events  []string
+	// URL is empty to keep the one there is.
+	URL    string
+	Events []string
 	// Revision is the one that was read, 0 without a webhook before.
 	Revision int64
 }
 
-// ValidateWebhook checks an address and the patterns of event types.
-func (s *Service) ValidateWebhook(address string, events []string) error {
+// ValidateAddress checks where a webhook is to post to. Its errors do not say
+// the address.
+func (s *Service) ValidateAddress(address string) error {
 	ok, listed := true, false
 	u, err := url.Parse(address)
 	if err == nil && s.Reachable != nil {
@@ -106,11 +109,16 @@ func (s *Service) ValidateWebhook(address string, events []string) error {
 		u.Scheme != "https" && (u.Scheme != "http" || !listed):
 		return fault.Invalid("url must be an https address", nil)
 	case u.User != nil:
-		return fault.Invalid("url must have no user name or password: anybody who may look at mast would see it", nil)
+		return fault.Invalid("url must have no user name or password", nil)
 	case !ok:
 		return fault.Invalid("url leads to an internal network, which mast does not post to unless webhooks.allow_networks lists it, or has an IP address in an unusual form", nil)
 	}
-	for _, pattern := range events {
+	return nil
+}
+
+// ValidateEvents checks patterns of event types.
+func ValidateEvents(patterns []string) error {
+	for _, pattern := range patterns {
 		if !slices.ContainsFunc(event.Types, func(t event.Type) bool { return t.Matches(pattern) }) {
 			return fault.Invalid("event_types has one that matches no event of mast's", nil)
 		}
@@ -139,11 +147,20 @@ func (s *Service) SaveWebhook(ctx context.Context, by appflags.Actor, app string
 		}
 	}
 	w.Events = events
-	if err := s.ValidateWebhook(w.URL, w.Events); err != nil {
+	if err := ValidateEvents(w.Events); err != nil {
 		return "", err
 	}
+	if w.URL != "" {
+		if err := s.ValidateAddress(w.URL); err != nil {
+			return "", err
+		}
+	}
 	err = s.change(ctx, func(ctx context.Context, revision int64) error {
-		if _, err := s.app(ctx, app); err != nil {
+		a, err := s.app(ctx, app)
+		if err == nil && a.EventsOnly {
+			err = errEventsOnly
+		}
+		if err != nil {
 			return err
 		}
 		have, there, err := s.Store.Webhook(ctx, app)
@@ -156,6 +173,12 @@ func (s *Service) SaveWebhook(ctx context.Context, by appflags.Actor, app string
 		old, err := Endpoint{}, error(nil)
 		if there {
 			old, err = have.Open(s.Secrets)
+		}
+		if w.URL == "" {
+			if old.URL == "" {
+				return fault.Invalid("url must be an https address: there is none to keep", nil)
+			}
+			w.URL = old.URL
 		}
 		next := Endpoint{URL: w.URL, Events: w.Events}
 		if there && err == nil && old.URL == next.URL && old.Secret != "" {

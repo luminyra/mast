@@ -1,9 +1,12 @@
 package flags_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -82,7 +85,7 @@ func TestFlagsWorkflowAndLongPoll(t *testing.T) {
 	var pollErr error
 	go func() {
 		defer close(pollDone)
-		polled, changed, pollErr = svc.PollRelease(ctx, "app1", "prod", 1, 5*time.Second, nil)
+		polled, changed, pollErr = poll(ctx, svc, "app1", 1, 5*time.Second)
 	}()
 	time.Sleep(30 * time.Millisecond)
 
@@ -248,7 +251,7 @@ func TestReleasesAreReadOnce(t *testing.T) {
 		if !on() {
 			t.Fatal("pay is off")
 		}
-		if _, changed, err := svc.PollRelease(ctx, "shop", "prod", 1, time.Nanosecond, nil); changed || err != nil {
+		if _, changed, err := poll(ctx, svc, "shop", 1, time.Nanosecond); changed || err != nil {
 			t.Fatalf("PollRelease = %v, %v", changed, err)
 		}
 	}
@@ -261,7 +264,7 @@ func TestReleasesAreReadOnce(t *testing.T) {
 	if on() {
 		t.Error("pay is on once killed")
 	}
-	if rel, changed, err := svc.PollRelease(ctx, "shop", "prod", 1, time.Nanosecond, nil); !changed || err != nil || rel.Version != 2 || !rel.Document.Flags["pay"].Killed {
+	if rel, changed, err := poll(ctx, svc, "shop", 1, time.Nanosecond); !changed || err != nil || rel.Version != 2 || !rel.Document.Flags["pay"].Killed {
 		t.Errorf("PollRelease = %+v, %v, %v", rel, changed, err)
 	}
 }
@@ -328,7 +331,7 @@ func TestPollReleaseAnswersWithinItsDeadline(t *testing.T) {
 		} {
 			ctx, cancel := context.WithTimeout(t.Context(), limit)
 			start := time.Now()
-			_, changed, err := svc.PollRelease(ctx, "shop", "prod", 0, 25*time.Second, nil)
+			_, changed, err := poll(ctx, svc, "shop", 0, 25*time.Second)
 			if took := time.Since(start); changed || err != nil || took != want {
 				t.Errorf("with %s: %v, %v after %s, want no change after %s", limit, changed, err, took, want)
 			}
@@ -342,11 +345,11 @@ func TestEndPollsAnswersThoseThatWait(t *testing.T) {
 		svc := appflags.New(memory.NewFlags(), nil, nil, nil)
 		start := time.Now()
 		time.AfterFunc(time.Second, func() { _ = svc.EndPolls(t.Context()) })
-		_, changed, err := svc.PollRelease(t.Context(), "shop", "prod", 0, 25*time.Second, nil)
+		_, changed, err := poll(t.Context(), svc, "shop", 0, 25*time.Second)
 		if took := time.Since(start); changed || err != nil || took != time.Second {
 			t.Errorf("one that waits: %v, %v after %s, want no change after 1s", changed, err, took)
 		}
-		_, _, err = svc.PollRelease(t.Context(), "shop", "prod", 0, 25*time.Second, nil)
+		_, _, err = poll(t.Context(), svc, "shop", 0, 25*time.Second)
 		if code, _ := errs.Code.From(err); code != fault.CodeUnavailable || time.Since(start) != time.Second {
 			t.Errorf("one after: %v after %s, want it refused at once", err, time.Since(start))
 		}
@@ -356,10 +359,26 @@ func TestEndPollsAnswersThoseThatWait(t *testing.T) {
 // awayStore is a store whose database can be away.
 type awayStore struct {
 	appflags.Store
-	away bool
+	away       bool
+	hangs      bool // when it is asked, until the request ends
+	asked      int
+	unreadable int64 // a version, when it is the latest
+}
+
+func (s *awayStore) GetRelease(ctx context.Context, app, env string, version int64) (domain.Release, bool, error) {
+	if version == s.unreadable {
+		_, _, _, err := domain.ParseDocument("{")
+		return domain.Release{}, false, err
+	}
+	return s.Store.GetRelease(ctx, app, env, version)
 }
 
 func (s *awayStore) LatestVersion(ctx context.Context, app, env string) (int64, error) {
+	s.asked++
+	if s.hangs {
+		<-ctx.Done()
+		return 0, ctx.Err()
+	}
 	if s.away {
 		return 0, errors.New("the database is away")
 	}
@@ -392,7 +411,96 @@ func TestFlagsStayWithoutTheDatabase(t *testing.T) {
 	if got, err := svc.Snapshot(t.Context(), "shop", "dev", vane.Context{Subject: "u"}); err == nil {
 		t.Errorf("dev = %+v, want an error", got)
 	}
-	if _, changed, err := svc.PollRelease(t.Context(), "shop", "prod", 0, time.Nanosecond, nil); err == nil || changed {
+	if _, changed, err := poll(t.Context(), svc, "shop", 0, time.Nanosecond); err == nil || changed {
 		t.Errorf("a poll = %v, %v, want an error", changed, err)
 	}
+}
+
+// poll is a poll of a backend in prod that may have releases.
+func poll(ctx context.Context, svc *appflags.Service, app string, since int64, wait time.Duration) (domain.Release, bool, error) {
+	p, err := svc.PollRelease(ctx, app, "prod", appflags.Poll{Since: since, Wait: wait})
+	return p.Release, p.Changed, err
+}
+
+// A release that cannot be read is told of as long as it is not served, with an
+// error in the log, and no longer once it can be.
+func TestAnUnreadableRelease(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var log bytes.Buffer
+		store := &awayStore{Store: memory.NewFlags()}
+		svc := appflags.New(store, nil, nil, nil)
+		svc.Logger = slog.New(slog.NewTextHandler(&log, nil))
+		publish := func(env string, base int64, def string) {
+			t.Helper()
+			if _, err := svc.PublishRelease(t.Context(), "shop", env, appflags.Publication{BaseVersion: base, DocumentJSON: `{"flags":{"pay":{"default":"` + def + `"}}}`}, appflags.Actor{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		pay := func(env, want string) {
+			t.Helper()
+			r, err := svc.Evaluate(t.Context(), "shop", env, "pay", vane.Context{Subject: "u"}, false)
+			if got := r.ValueJSON; got != want || (err != nil) != (want == "") {
+				t.Errorf("pay in %s = %q, %v, want %q", env, got, err, want)
+			}
+		}
+		publish("prod", 0, "on")
+		pay("prod", "true")
+		publish("prod", 1, "off")
+		publish("dev", 0, "on")
+		publish("dev", 1, "on")
+		store.unreadable = 2
+		pay("prod", "true")
+		pay("dev", "") // It was not served before.
+		time.Sleep(5 * time.Second)
+		pay("prod", "true")
+		got := svc.Stale("shop")
+		if len(got) != 2 || got[1].Env != "prod" || got[1].InUse != 1 || got[1].Unreadable != 2 || time.Since(got[1].Since) != 5*time.Second || got[0].InUse != 0 {
+			t.Errorf("stale = %+v", got)
+		}
+		if n := strings.Count(log.String(), "level=ERROR"); n != 2 {
+			t.Errorf("%d errors in the log: %s", n, &log)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		store.unreadable = 0
+		go func() { _ = svc.CatchUp(ctx) }()
+		time.Sleep(3 * time.Second) // Nobody asks meanwhile.
+		synctest.Wait()
+		if got := svc.Stale(""); len(got) != 0 || !strings.Contains(log.String(), "served again") {
+			t.Errorf("stale = %+v after it can be read", got)
+		}
+		pay("prod", "false")
+	})
+}
+
+// A database that hangs holds up a request now and then, and not each.
+func TestAHangingDatabase(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := &awayStore{Store: memory.NewFlags()}
+		svc := appflags.New(store, nil, nil, nil)
+		if _, err := svc.PublishRelease(t.Context(), "shop", "prod", appflags.Publication{DocumentJSON: `{"flags":{}}`}, appflags.Actor{}); err != nil {
+			t.Fatal(err)
+		}
+		snapshot := func() {
+			t.Helper()
+			if _, err := svc.Snapshot(t.Context(), "shop", "prod", vane.Context{}); err != nil {
+				t.Error(err)
+			}
+		}
+		snapshot()
+		store.hangs, store.asked = true, 0
+		begin := time.Now()
+		snapshot()
+		for range 100 {
+			snapshot()
+		}
+		if took := time.Since(begin); store.asked != 1 || took != 2*time.Second {
+			t.Errorf("101 requests asked %d times and took %s", store.asked, took)
+		}
+		time.Sleep(2 * time.Second)
+		snapshot()
+		if store.asked != 2 {
+			t.Errorf("asked %d times, want again after 2 seconds", store.asked)
+		}
+	})
 }

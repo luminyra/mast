@@ -37,12 +37,22 @@ type App struct {
 	// Enabled says that the app's keys and users may call mast, and that its
 	// events are taken and sent on.
 	Enabled bool
-	// WardKey is one of the app's secret keys at ward, sealed, with which
+	// EventsOnly says that mast takes the platform's events of the app, and
+	// nothing else is done with it: it has no keys and no webhook.
+	EventsOnly bool
+	// WardKey is a secret key of the app at ward that only reads, sealed, with which
 	// "mast user delete" asks who was deleted, and WardKeyHint its end.
 	WardKey, WardKeyHint string
 	// Revision is that of all settings when the app was changed last.
 	Revision               int64
 	CreateTime, UpdateTime time.Time
+}
+
+// State is what mast does for an app.
+type State struct {
+	// Served is false for an app that mast does not know. The others are as in
+	// App.
+	Served, Enabled, EventsOnly bool
 }
 
 // Kind is what the holder of a key may do.
@@ -146,6 +156,15 @@ type Ward interface {
 // Audit records the changes, in the transaction of ctx.
 type Audit interface {
 	Record(ctx context.Context, e appflags.AuditEvent) error
+	// Last returns who did action last and to what, in any app's log, the
+	// latest first.
+	Last(ctx context.Context, action string, limit int) ([]Done, error)
+}
+
+// Done is an entry of an audit log.
+type Done struct {
+	App, By string
+	Time    time.Time
 }
 
 // Service is the use cases.
@@ -195,6 +214,8 @@ const (
 	ActionEnableApp     = "app.enabled"
 	ActionDisableApp    = "app.disabled"
 	ActionDeleteApp     = "app.deleted"
+	ActionEventsOnly    = "app.events_only.on"
+	ActionNotEventsOnly = "app.events_only.off"
 	ActionSetWardKey    = "app.ward_key.set"
 	ActionRemoveWardKey = "app.ward_key.removed"
 	ActionCreateKey     = "app.key.created"

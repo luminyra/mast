@@ -10,7 +10,8 @@
     "user": "User",
     "discard": "Discard changes",
     "removeItem": "Remove {{name}}",
-    "nothingInRange": "Nothing in this range."
+    "nothingInRange": "Nothing in this range.",
+    "key": "Key"
   },
   "roles": {
     "viewer": "Viewer",
@@ -277,7 +278,11 @@
     "windowNote": "Outside these times the default is served. In {{zone}}.",
     "badWindow": "Must be after the start.",
     "saveHint": "Not saved yet. Saving puts the changes in the draft; nothing goes live.",
-    "invalid": "Some fields need another look."
+    "invalid": "Some fields need another look.",
+    "killOff": "This app is off. Backends that sync with a Go SDK that knows of kills while off get this one within seconds; those with an older one, browsers and apps go on as before until the app is on again.",
+    "restoreOff": "This app is off. The flag is restored for everybody once the app is on again, and not before.",
+    "killedOff": "Kill published. Browsers and apps get it once the app is on again.",
+    "restoredOff": "Published. It takes effect once the app is on again."
   },
   "draft": {
     "description": "What the next release would change.",
@@ -304,7 +309,9 @@
     "conflicts": "v{{active}} came out after this draft was started on v{{base}} and changed the same settings. Publishing uses the draft for:",
     "changedMeanwhile": "The draft or the live release changed since you opened this. Reload to see it as it is now, then try again.",
     "notJSON": "This is not valid JSON: {{reason}}",
-    "toFlags": "Go to flags"
+    "toFlags": "Go to flags",
+    "publishOff": "This app is off: nobody gets this release until the app is on again.",
+    "publishedOff": "Published. It goes live once the app is on again."
   },
   "releases": {
     "description": "Every version that went live, newest first. A release never changes.",
@@ -572,14 +579,18 @@
       "app_webhook_secret_rotated": "Signing secret replaced",
       "app_webhook_deleted": "Webhook removed",
       "app_ward_key_set": "Key at ward entered",
-      "app_ward_key_removed": "Key at ward removed"
+      "app_ward_key_removed": "Key at ward removed",
+      "app_deleted": "App deleted",
+      "app_events_only_on": "Limited to events",
+      "app_events_only_off": "Limit lifted"
     },
     "fields": {
       "enabled": "on or off",
       "url": "address",
       "event_types": "events",
       "secret": "signing secret"
-    }
+    },
+    "deleted": "What was done to the deleted app {{id}}, newest first."
   },
   "settings": {
     "description": "How mast is set up for this app. Streams, limits and the archive come from mast's configuration file.",
@@ -670,18 +681,22 @@
     "appBadID": "Enter the app's ID at ward: 1 to 64 letters, digits, dots, underscores and hyphens.",
     "appUsed": "This app has flags, events or other data, so it cannot be deleted. Turn it off instead.",
     "wardAway": "ward does not answer. Try again in a while.",
-    "wardKeyShape": "Enter one of the app's secret keys at ward, which start with sk_ or rk_.",
+    "wardKeyShape": "Enter a key of the app at ward that only reads, which starts with rk_. mast takes no key that can change users.",
     "wardKeyWrong": "ward does not take this as a key of this app.",
     "wardUnset": "mast's configuration names no ward to use the key with.",
     "tooManyKeys": "This app has 50 keys. Revoke one that is no longer used.",
     "keyGone": "This key is gone already.",
     "webhookURL": "Enter an https address.",
-    "webhookUser": "The address must have no user name or password: everybody who may look at mast would see them.",
+    "webhookUser": "The address must have no user name or password.",
     "webhookInternal": "This address is in an internal network, or its IP address is written in an unusual form. mast posts to internal networks only if webhooks.allow_networks in its configuration lists them.",
     "webhookChanged": "Somebody changed the webhook meanwhile. Reload and look at it again.",
     "webhookGone": "The webhook is gone already.",
     "webhookBroken": "The stored settings cannot be used. Check the address and save it again, which makes a new secret.",
-    "noSettings": "Setting up apps takes the role mast.settings."
+    "noSettings": "Setting up apps takes the role mast.settings.",
+    "keyName": "This app has a key of this name. Give it another, so that the audit log tells them apart.",
+    "hasKeys": "Revoke the keys of the app and remove its webhook first.",
+    "eventsOnly": "mast only takes the platform's events of this app.",
+    "noURL": "Enter an address: there is none to keep."
   },
   "ways": {
     "title": "How flags answer",
@@ -856,12 +871,14 @@
     "turnedOn": "App turned on",
     "turnedOff": "App turned off",
     "turnOffTitle": "Turn off {{name}}?",
-    "turnOffConfirm": "Its keys and users are refused within seconds, its events are not taken, and its webhook gets none. Backends go on with the flags they have, so this turns no feature off: kill the flag for that. What the platform tells of the app meanwhile is not made up for later.",
+    "turnOffConfirm": "To turn a feature off, kill its flag first and turn the app off after that. Turning the app off changes no flag: backends go on with those they have, and browsers and apps with their last snapshot. Keys and users are refused within seconds, events are not taken and not made up for later, and the webhook gets none.",
     "delete": "Delete app",
     "deleteHint": "Only an app without flags, events or anything else stored can be deleted. Turn any other off.",
     "deleteTitle": "Delete {{name}}?",
     "deleteConfirm": "Its keys stop working at once, and its webhook is gone.",
-    "deleted": "App deleted"
+    "deleted": "App deleted",
+    "gone": "Deleted apps",
+    "goneHint": "Their audit logs stay."
   },
   "webhook": {
     "title": "Webhook",
@@ -869,7 +886,7 @@
     "none": "No webhook is set up for this app.",
     "unset": "None",
     "url": "Address",
-    "urlHint": "An https address. Internal networks are refused unless mast's configuration allows them.",
+    "urlHint": "An https address. It is kept as a secret: only its host and end are shown. Internal networks are refused unless mast's configuration allows them.",
     "secret": "Signing secret",
     "previous": "Previous secret works until",
     "setUp": "Set up webhook",
@@ -898,19 +915,39 @@
     "remove": "Remove webhook",
     "removeTitle": "Remove the webhook of {{name}}?",
     "removeConfirm": "Events that wait for it are dropped.",
-    "removed": "Webhook removed"
+    "removed": "Webhook removed",
+    "urlKeep": "Leave it empty to keep the current one. A new one must be https and is kept as a secret."
   },
   "wardKey": {
     "title": "Key at ward",
-    "description": "Only for mast user delete, the command that finds users whose deletion mast missed. One that only reads is enough.",
+    "description": "Only for mast user delete, the command that finds users whose deletion mast missed. mast takes keys that only read, rk_, and no other.",
     "none": "None",
     "set": "Enter key",
     "replace": "Replace key",
-    "label": "Secret key of this app at ward",
+    "label": "Read-only key of this app at ward",
     "checked": "mast asks ward whether the key is this app's before it saves it.",
     "problem": "The stored key cannot be opened any more. Enter it again.",
     "remove": "Remove",
     "removeTitle": "Remove the key?",
     "removeConfirm": "mast user delete then cannot ask ward about this app's users."
+  },
+  "notices": {
+    "toSettings": "To settings",
+    "off": "This app is off. Backends keep the flags they have, whatever is published here. Only a kill still reaches them, within seconds, if they sync with a Go SDK that knows of it. Browsers and apps hear of nothing until the app is on again.",
+    "eventsOnly": "mast only takes the platform's events of this app. Its flags, experiments and event schemas can be looked at, not changed.",
+    "unreadable": "Release v{{version}} in the database cannot be read, such as after going back to an older mast. It is not live, and nothing can be published, killed or rolled back here until it is repaired.",
+    "away": "The database does not answer, so a newer release may not be live here.",
+    "inUse": "Flags are answered with v{{version}} since",
+    "none": "Flags of this environment are answered with an error since"
+  },
+  "eventsOnly": {
+    "title": "Events only",
+    "description": "mast takes what the platform tells of the app, and nothing else is done with it: no keys, webhook or changes to flags. For apps that people operate services with.",
+    "limit": "Limit to events",
+    "lift": "Lift the limit",
+    "limitTitle": "Take only events of this app?",
+    "liftTitle": "Lift the limit of this app?",
+    "limitConfirm": "Revoke its keys and remove its webhook first. Flags, experiments and events stay, and can no longer be changed here.",
+    "liftConfirm": "Keys and a webhook can then be made for it, and its flags changed. If people operate services with this app, leave the limit on."
   }
 }

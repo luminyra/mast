@@ -74,6 +74,8 @@ var whoMay = map[string]string{
 	"AdminService/EnableApp":           "settings",
 	"AdminService/DisableApp":          "settings",
 	"AdminService/DeleteApp":           "settings",
+	"AdminService/SetEventsOnly":       "settings",
+	"AdminService/ListDeletedApps":     "settings",
 	"AdminService/SetWardKey":          "settings",
 	"AdminService/CreateAppKey":        "settings",
 	"AdminService/RevokeAppKey":        "settings",

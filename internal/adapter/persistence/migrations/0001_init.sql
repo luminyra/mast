@@ -216,12 +216,14 @@ CREATE TABLE erasure_scans (
     PRIMARY KEY (app_id, stage)
 );
 
--- The apps of ward that mast serves. ward_key is one of the app's secret keys
--- at ward, sealed with the app's ID, and ward_key_hint its end. revision is that
+-- The apps of ward that mast serves. Of one that is events_only it takes the
+-- platform's events and does nothing else. ward_key is a secret key of the app at
+-- ward that only reads, sealed with the app's ID, and ward_key_hint its end. revision is that
 -- of settings_revision when the row was changed last.
 CREATE TABLE apps (
     app_id        TEXT PRIMARY KEY,
     enabled       BOOLEAN NOT NULL DEFAULT true,
+    events_only   BOOLEAN NOT NULL DEFAULT false,
     ward_key      TEXT NOT NULL DEFAULT '',
     ward_key_hint TEXT NOT NULL DEFAULT '',
     revision      BIGINT NOT NULL,
@@ -246,8 +248,8 @@ CREATE TABLE app_keys (
 CREATE INDEX app_keys_app_idx ON app_keys (app_id, created_at, id);
 
 -- Where the events of apps are posted. settings is a JSON object of texts by
--- name. secrets is one sealed text, bound to app_id, revision and settings, so
--- that it opens in no other row and beside no other address; hints says of each
+-- name. secrets is one sealed text with the address and what signs, bound to
+-- app_id, revision and settings, so that it opens in no other row; hints says of each
 -- by name what may be shown of it.
 CREATE TABLE app_webhooks (
     app_id     TEXT PRIMARY KEY REFERENCES apps (app_id) ON DELETE CASCADE,

@@ -57,6 +57,7 @@ func (s *SettingsStore) Everything(ctx context.Context) (settings.Everything, er
 type appRow struct {
 	ID          string    `db:"app_id"`
 	Enabled     bool      `db:"enabled"`
+	EventsOnly  bool      `db:"events_only"`
 	WardKey     string    `db:"ward_key"`
 	WardKeyHint string    `db:"ward_key_hint"`
 	Revision    int64     `db:"revision"`
@@ -64,18 +65,18 @@ type appRow struct {
 	UpdatedAt   time.Time `db:"updated_at"`
 }
 
-const appColumns = "app_id, enabled, ward_key, ward_key_hint, revision, created_at, updated_at"
+const appColumns = "app_id, enabled, events_only, ward_key, ward_key_hint, revision, created_at, updated_at"
 
 func (r appRow) toDomain() settings.App {
 	return settings.App{
-		ID: r.ID, Enabled: r.Enabled, WardKey: r.WardKey, WardKeyHint: r.WardKeyHint, Revision: r.Revision,
+		ID: r.ID, Enabled: r.Enabled, EventsOnly: r.EventsOnly, WardKey: r.WardKey, WardKeyHint: r.WardKeyHint, Revision: r.Revision,
 		CreateTime: r.CreatedAt.UTC(), UpdateTime: r.UpdatedAt.UTC(),
 	}
 }
 
 func appArgs(a settings.App) cask.Args {
 	return cask.Args{
-		"app": a.ID, "enabled": a.Enabled, "key": a.WardKey, "hint": a.WardKeyHint, "revision": a.Revision, "created": a.CreateTime, "updated": a.UpdateTime,
+		"app": a.ID, "enabled": a.Enabled, "events": a.EventsOnly, "key": a.WardKey, "hint": a.WardKeyHint, "revision": a.Revision, "created": a.CreateTime, "updated": a.UpdateTime,
 	}
 }
 
@@ -103,14 +104,14 @@ func (s *SettingsStore) App(ctx context.Context, id string) (settings.App, bool,
 
 // AddApp stores a new app.
 func (s *SettingsStore) AddApp(ctx context.Context, a settings.App) error {
-	_, err := s.db.Exec(ctx, `INSERT INTO apps (`+appColumns+`) VALUES (@app, @enabled, @key, @hint, @revision, @created, @updated)`, appArgs(a))
+	_, err := s.db.Exec(ctx, `INSERT INTO apps (`+appColumns+`) VALUES (@app, @enabled, @events, @key, @hint, @revision, @created, @updated)`, appArgs(a))
 	return err
 }
 
 // SaveApp updates an app.
 func (s *SettingsStore) SaveApp(ctx context.Context, a settings.App) error {
 	_, err := s.db.Exec(ctx, `
-		UPDATE apps SET enabled = @enabled, ward_key = @key, ward_key_hint = @hint, revision = @revision, updated_at = @updated
+		UPDATE apps SET enabled = @enabled, events_only = @events, ward_key = @key, ward_key_hint = @hint, revision = @revision, updated_at = @updated
 		WHERE app_id = @app`, appArgs(a))
 	return err
 }

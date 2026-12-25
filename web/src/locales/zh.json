@@ -10,7 +10,8 @@
     "user": "用户",
     "discard": "放弃修改",
     "removeItem": "移除 {{name}}",
-    "nothingInRange": "这段时间内没有数据。"
+    "nothingInRange": "这段时间内没有数据。",
+    "key": "密钥"
   },
   "roles": {
     "viewer": "查看者",
@@ -277,7 +278,11 @@
     "windowNote": "不在此时间段内时使用默认变体。时区：{{zone}}。",
     "badWindow": "必须晚于开始时间。",
     "saveHint": "改动尚未保存。保存后进入草稿，不会直接上线。",
-    "invalid": "有字段需要修改。"
+    "invalid": "有字段需要修改。",
+    "killOff": "这个应用已停用。后端的 Go SDK 如果支持停用期间的关停，几秒内会收到；使用旧版 SDK 的后端，以及网页和移动客户端，在应用重新启用前不会变化。",
+    "restoreOff": "这个应用已停用。重新启用应用后，开关才会恢复。",
+    "killedOff": "关停已发布。网页和移动客户端要等应用重新启用才能收到。",
+    "restoredOff": "已发布，应用重新启用后生效。"
   },
   "draft": {
     "description": "下一个版本将带来的改动。",
@@ -304,7 +309,9 @@
     "conflicts": "这份草稿基于 v{{base}}，之后发布的 v{{active}} 修改了相同的设置。发布时以下开关将以草稿为准：",
     "changedMeanwhile": "打开此页后，草稿或线上版本有了变化。请重新加载，查看后再试。",
     "notJSON": "不是有效的 JSON：{{reason}}",
-    "toFlags": "前往开关"
+    "toFlags": "前往开关",
+    "publishOff": "这个应用已停用：重新启用前，没有人会收到这个版本。",
+    "publishedOff": "已发布，应用重新启用后生效。"
   },
   "releases": {
     "description": "所有上线过的版本，最新的在前。发布后内容不会改变。",
@@ -572,14 +579,18 @@
       "app_webhook_secret_rotated": "更换签名密钥",
       "app_webhook_deleted": "删除 Webhook",
       "app_ward_key_set": "填写 ward 密钥",
-      "app_ward_key_removed": "移除 ward 密钥"
+      "app_ward_key_removed": "移除 ward 密钥",
+      "app_deleted": "删除应用",
+      "app_events_only_on": "限制为只记事件",
+      "app_events_only_off": "取消只记事件"
     },
     "fields": {
       "enabled": "启用状态",
       "url": "地址",
       "event_types": "事件",
       "secret": "签名密钥"
-    }
+    },
+    "deleted": "已删除的应用 {{id}} 的改动记录，最新的在前。"
   },
   "settings": {
     "description": "mast 为这个应用所做的设置。事件流、限额和归档来自 mast 的配置文件。",
@@ -670,18 +681,22 @@
     "appBadID": "请填写应用在 ward 中的 ID：1 到 64 个字母、数字、点、下划线或连字符。",
     "appUsed": "这个应用已有开关、事件等数据，不能删除，请改为停用。",
     "wardAway": "ward 没有响应，请稍后再试。",
-    "wardKeyShape": "请填写应用在 ward 的密钥，以 sk_ 或 rk_ 开头。",
+    "wardKeyShape": "请填写应用在 ward 的只读密钥，以 rk_ 开头。mast 不接受能修改用户的密钥。",
     "wardKeyWrong": "ward 不认可这是该应用的密钥。",
     "wardUnset": "mast 的配置中没有 ward 的地址，无法使用这个密钥。",
     "tooManyKeys": "这个应用已有 50 个密钥，请先吊销不用的。",
     "keyGone": "这个密钥已不存在。",
     "webhookURL": "请填写 https 地址。",
-    "webhookUser": "地址中不能包含用户名或密码，否则能查看 mast 的人都会看到。",
+    "webhookUser": "地址中不能包含用户名或密码。",
     "webhookInternal": "这个地址属于内网，或 IP 写法不规范。只有在 mast 配置的 webhooks.allow_networks 中列出后，才能发往内网。",
     "webhookChanged": "其他人刚刚改动了 Webhook，请重新加载后再改。",
     "webhookGone": "Webhook 已不存在。",
     "webhookBroken": "已保存的设置无法使用。请核对地址后重新保存，会生成新密钥。",
-    "noSettings": "设置应用需要 mast.settings 角色。"
+    "noSettings": "设置应用需要 mast.settings 角色。",
+    "keyName": "已有同名密钥。请换一个名称，方便在审计日志中区分。",
+    "hasKeys": "请先吊销应用的密钥并删除 Webhook。",
+    "eventsOnly": "这个应用只记录平台事件。",
+    "noURL": "请填写地址，目前没有可以保留的地址。"
   },
   "ways": {
     "title": "开关如何取值",
@@ -856,12 +871,14 @@
     "turnedOn": "应用已启用",
     "turnedOff": "应用已停用",
     "turnOffTitle": "停用 {{name}}？",
-    "turnOffConfirm": "几秒内，它的密钥和用户都会被拒绝，不再接收事件，也不再发送 Webhook。后端会继续使用手里的开关，所以停用应用并不会关掉功能；要关功能请关停对应的开关。停用期间的平台事件，之后不会补上。",
+    "turnOffConfirm": "要关掉某个功能，请先关停对应的开关，再停用应用。停用应用不会改变任何开关：后端继续使用手里的开关，网页和移动客户端继续使用上一次的快照。几秒内，密钥和用户都会被拒绝；事件不再接收，之后也不会补上；Webhook 不再发送。",
     "delete": "删除应用",
     "deleteHint": "只有没有开关、事件等任何数据的应用才能删除，其他应用请停用。",
     "deleteTitle": "删除 {{name}}？",
     "deleteConfirm": "它的密钥会立即失效，Webhook 也会一并删除。",
-    "deleted": "应用已删除"
+    "deleted": "应用已删除",
+    "gone": "已删除的应用",
+    "goneHint": "审计日志仍然保留。"
   },
   "webhook": {
     "title": "Webhook",
@@ -869,7 +886,7 @@
     "none": "这个应用还没有设置 Webhook。",
     "unset": "未设置",
     "url": "地址",
-    "urlHint": "必须是 https 地址。除非 mast 的配置允许，否则不能使用内网地址。",
+    "urlHint": "必须是 https 地址。它会作为密钥保存，只显示主机名和尾号。除非 mast 的配置允许，否则不能使用内网地址。",
     "secret": "签名密钥",
     "previous": "旧密钥有效期至",
     "setUp": "设置 Webhook",
@@ -898,19 +915,39 @@
     "remove": "删除 Webhook",
     "removeTitle": "删除 {{name}} 的 Webhook？",
     "removeConfirm": "等待发送的事件会丢弃。",
-    "removed": "Webhook 已删除"
+    "removed": "Webhook 已删除",
+    "urlKeep": "留空则保持不变。新地址必须是 https，会作为密钥保存。"
   },
   "wardKey": {
     "title": "ward 密钥",
-    "description": "仅供 mast user delete 命令使用，用来找出 mast 漏删的用户。只读密钥就够用。",
+    "description": "仅供 mast user delete 命令使用，用来找出 mast 漏删的用户。只接受只读密钥，以 rk_ 开头。",
     "none": "未设置",
     "set": "填写密钥",
     "replace": "更换密钥",
-    "label": "这个应用在 ward 的密钥",
+    "label": "这个应用在 ward 的只读密钥",
     "checked": "保存前，mast 会向 ward 核对密钥是否属于这个应用。",
     "problem": "已保存的密钥无法解开，请重新填写。",
     "remove": "移除",
     "removeTitle": "移除密钥？",
     "removeConfirm": "之后 mast user delete 无法向 ward 查询这个应用的用户。"
+  },
+  "notices": {
+    "toSettings": "去设置",
+    "off": "这个应用已停用。无论在这里发布什么，后端都继续使用手里的开关。只有紧急关停还能在几秒内送达，前提是后端的 Go SDK 支持。网页和移动客户端要等应用重新启用才能收到。",
+    "eventsOnly": "mast 只记录平台上报的这个应用的事件。它的开关、实验和事件格式只能查看，不能修改。",
+    "unreadable": "数据库中的 v{{version}} 无法读取，例如 mast 退回了旧版本。它没有生效；修复之前，这个环境也不能发布、关停或回滚。",
+    "away": "数据库没有响应，更新的版本可能还没有生效。",
+    "inUse": "仍在使用 v{{version}}，开始于",
+    "none": "这个环境的开关请求会报错，开始于"
+  },
+  "eventsOnly": {
+    "title": "只记事件",
+    "description": "只记录平台上报的事件，不能创建密钥、设置 Webhook 或修改开关。适合各个控制台登录用的应用。",
+    "limit": "限制为只记事件",
+    "lift": "取消限制",
+    "limitTitle": "只记录这个应用的事件？",
+    "liftTitle": "取消这个应用的限制？",
+    "limitConfirm": "请先吊销它的密钥、删除 Webhook。已有的开关、实验和事件会保留，但不能再修改。",
+    "liftConfirm": "之后可以为它创建密钥、设置 Webhook 和修改开关。如果这是控制台登录用的应用，请保留限制。"
   }
 }

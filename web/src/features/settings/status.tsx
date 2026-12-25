@@ -40,7 +40,33 @@ export function Status({ app }: { app: App }) {
               </Button>
             ))}
         </div>
+        {!app.enabled && <Note tone="warning">{t("notices.off")}</Note>}
         {app.console && <Note tone="warning">{t("apps.consoleHint")}</Note>}
+      </div>
+    </Row>
+  );
+}
+
+// EventsOnly limits the app to the events that the platform tells of it.
+export function EventsOnly({ app }: { app: App }) {
+  const { t } = useTranslation();
+  const { me } = useSession();
+  const set = (eventsOnly: boolean) => api.post(adminPath(app.appId, ":setEventsOnly"), { eventsOnly });
+  return (
+    <Row title={t("eventsOnly.title")} description={t("eventsOnly.description")}>
+      <div className="flex flex-wrap items-center gap-3">
+        <StatusPill tone={app.eventsOnly ? "ok" : "off"}>{t(app.eventsOnly ? "settings.on" : "settings.off")}</StatusPill>
+        {me.settings && (
+          <ConfirmDialog
+            tone={app.eventsOnly ? "danger" : "default"}
+            trigger={<Button size="sm" variant="outline">{t(app.eventsOnly ? "eventsOnly.lift" : "eventsOnly.limit")}</Button>}
+            title={t(app.eventsOnly ? "eventsOnly.liftTitle" : "eventsOnly.limitTitle")}
+            description={t(app.eventsOnly ? "eventsOnly.liftConfirm" : "eventsOnly.limitConfirm")}
+            confirmLabel={t(app.eventsOnly ? "eventsOnly.lift" : "eventsOnly.limit")}
+            done={t("common.saved")}
+            onConfirm={() => set(!app.eventsOnly)}
+          />
+        )}
       </div>
     </Row>
   );

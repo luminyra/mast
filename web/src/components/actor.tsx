@@ -19,6 +19,17 @@ export function Actor({ id, kind }: { id: string; kind?: string }) {
       </Hint>
     );
   }
+  // A key is named after its app: key:<app>/<name>, read_key:<app>/<env>/<name>.
+  const key = /^(?:key:[^/]+|read_key:[^/]+\/[^/]+)\/(.+)$/.exec(id);
+  if (key) {
+    return (
+      <Hint content={id}>
+        <span className="break-all">
+          {t("common.key")} <span className="font-medium">{key[1]}</span>
+        </span>
+      </Hint>
+    );
+  }
   return (
     <span className="break-all">
       {kind && kind !== "user" && <span className="text-muted-foreground">{kind} </span>}

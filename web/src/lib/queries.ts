@@ -1,7 +1,7 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import i18next from "i18next";
 
-import { adminPath, api, ApiError, type App, type AppKey, appPath, type Draft, enc, envPath, type Experiment, type IngestError, type Instance, isConflict, type MetricPoint, type Release, type Results, type Schema, type Scope, type Settings, type StoredEvent } from "@/lib/api";
+import { adminPath, api, ApiError, type App, type AppKey, appPath, type DeletedApp, type Draft, enc, envPath, type Experiment, type IngestError, type Instance, isConflict, type MetricPoint, type Release, type Results, type Schema, type Scope, type Settings, type StoredEvent } from "@/lib/api";
 import { type Change, changes, type Doc, docText, keepKilled, parseDoc, rebase, sameDoc } from "@/lib/doc";
 
 // The reads several pages share, cached under one key each. Every
@@ -22,9 +22,15 @@ export const appsQuery = queryOptions({
 
 export const appQuery = (app: string) =>
   queryOptions({
-    queryKey: ["apps", app],
+    queryKey: ["apps", "one", app],
     queryFn: () => api.get<App>(adminPath(app)),
+    refetchInterval: 20_000,
   });
+
+export const deletedAppsQuery = queryOptions({
+  queryKey: ["apps", "deleted"],
+  queryFn: () => api.get<{ apps?: DeletedApp[] }>("/v1/admin/deletedApps").then((r) => r.apps ?? []),
+});
 
 export const appKeysQuery = (app: string) =>
   queryOptions({
