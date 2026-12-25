@@ -212,6 +212,7 @@ The times of events, their names and values, and which variant a user got are ke
 - Who knows the user's ID and about when they were active can guess from the times which events were theirs, the more easily the fewer users were deleted. When they were made is in ward's ID, and first events follow soon after. A record of another system with exact times, such as of a payment, does the same.
 - An experiment's variant follows from a user's ID, so several of them narrow the choice.
 - An app with a single deleted user has all of `erased:` from them.
+- PostgreSQL notes with each row which transaction wrote it last (`xmin`). A user's sign-up is erased in the same transactions as their other events, or in ones close by, so that ties them together although their random values differ.
 - PostgreSQL keeps old versions of rows on disk until it has vacuumed, samples of values until it next analyzes a table, and everything in its WAL and backups until they expire.
 
 **Rules and audiences that name the user are not changed.** A release is what was published, with its checksum, and mast never publishes on its own. mast logs a warning with the flag, the rule and the environment, and `mast user status` lists the rules of the latest release and the draft that name a deleted user. Take the ID out and publish. Older releases keep it, as the record of what was served.

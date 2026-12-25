@@ -88,10 +88,6 @@ type ErasureStore interface {
 	// MeasuredComings returns which events of users who came or went are
 	// measured by an experiment that is under way.
 	MeasuredComings(ctx context.Context, appID string) ([]domain.Measured, error)
-	// MixComings writes the erased events of users who came or went anew, all
-	// of the app, so that the database does not tell with which others they
-	// were erased.
-	MixComings(ctx context.Context, appID string) error
 	// EraseEvents puts what x returns in place of the next limit events after
 	// the ID after, and returns the last ID, empty when there are none.
 	EraseEvents(ctx context.Context, appID, after string, limit int, x *domain.Eraser) (last string, err error)
@@ -326,9 +322,6 @@ func (s *Service) eraseStep(ctx context.Context, app string) (done int, more boo
 		if last != "" {
 			more = true
 			return s.store.MoveScan(ctx, app, StageEvents, Scan{Position: last})
-		}
-		if err := s.store.MixComings(ctx, app); err != nil {
-			return err
 		}
 		done = len(erasures)
 		next := StageStored
