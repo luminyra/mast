@@ -40,8 +40,8 @@ require (
 	github.com/luminyra/veil v0.1.0
 	github.com/luminyra/veto v0.4.0
 	github.com/luminyra/wake v0.3.0
-	github.com/luminyra/ward/event v0.4.1-0.20261225132453-ebb39f879226
-	github.com/luminyra/ward/sdk v0.10.1-0.20261225154106-dd7745d3947e
+	github.com/luminyra/ward/event v0.4.1-0.20261225163116-303e63360695
+	github.com/luminyra/ward/sdk v0.10.1-0.20261225163116-303e63360695
 	github.com/nats-io/nats.go v1.56.0
 	go.opentelemetry.io/otel/metric v1.48.0
 	google.golang.org/genproto/googleapis/api v0.0.0-20261214173527-5f09e1c32006
@@ -64,7 +64,7 @@ require (
 	github.com/luminyra/cask/caskvet v0.2.2 // indirect
 	github.com/luminyra/coll v0.1.2 // indirect
 	github.com/luminyra/conc v0.6.0 // indirect
-	github.com/luminyra/dove/envelope v0.1.1-0.20261225132251-f96718b93dd9 // indirect
+	github.com/luminyra/dove/envelope v0.1.1-0.20261225145438-6a4a9a5d2136 // indirect
 	github.com/luminyra/fp v0.3.0 // indirect
 	github.com/luminyra/memo v0.9.1 // indirect
 	github.com/luminyra/mint v0.2.0 // indirect

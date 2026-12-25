@@ -66,6 +66,7 @@ All notable changes to mast are documented in this file.
 
 ### Added
 
+- `Events.AppID` of the SDK: a receiver that serves one app names it, and events of any other are logged and dropped.
 - **When ward deletes a user, mast deletes what it stores of them**: their anonymous IDs at once, and then, in the background, who they were in stored events, rejected events, queues and the archive. Metric series and experiments keep their numbers. Events of theirs that arrive late or again are not taken, and linking an anonymous ID to them fails with `MAST_CONFLICT`. The README says [what is deleted, replaced and kept, and for how long](README.md#when-a-user-is-deleted). mast stored `user.deleted` as an event and did no more.
 - `mast user delete` finds and deletes users whose deletion mast missed: it asks ward about each that it has something of, with `ward.secret_keys` at `ward.origin`, and only lists them without `-yes`. `mast user status` shows what is under way and which flag rules name a deleted user. mast changes no rule on its own, and logs a warning.
 - `archive.erase_every` (`MAST_ARCHIVE_ERASE_EVERY`), 24 hours by default: how often deleted users are taken out of the archive.
@@ -84,6 +85,7 @@ All notable changes to mast are documented in this file.
 
 ### Changed
 
+- `ward.user.*` events have no `phone_verified`, which ward no longer tells, and `ward.user.deleted` has no properties. Those stored before keep theirs.
 - mast starts without NATS and stays ready while it is away. It went out of service with it, though flags and events need only PostgreSQL, and did not start. Its subscriptions are made when NATS comes, and an account that NATS refuses no longer stops the start: the metric and the log tell.
 - A platform event that mast cannot store, as when PostgreSQL is away, is tried until it can. It was dropped after 50 attempts, about an hour.
 - Events of ward's machines are stored without `owner_user_id`.
