@@ -50,16 +50,23 @@ type FlagServiceClient interface {
 	DiscardDraft(ctx context.Context, in *DiscardDraftRequest, opts ...grpc.CallOption) (*DiscardDraftResponse, error)
 	DiffDraft(ctx context.Context, in *DiffDraftRequest, opts ...grpc.CallOption) (*DiffDraftResponse, error)
 	// PublishRelease publishes a document as the next release. Flags that are
-	// killed stay so, whatever it says.
+	// killed stay so, whatever it says. While the latest release cannot be read it
+	// fails with MAST_FAILED_PRECONDITION: only RollbackRelease gets past that.
 	PublishRelease(ctx context.Context, in *PublishReleaseRequest, opts ...grpc.CallOption) (*Release, error)
 	// RollbackRelease publishes the document of an earlier release again. Flags
-	// that are killed now stay so, whatever they were in it.
+	// that are killed now stay so, whatever they were in it, also those that were
+	// killed while the latest release could not be read, or are in that release.
 	RollbackRelease(ctx context.Context, in *RollbackReleaseRequest, opts ...grpc.CallOption) (*Release, error)
 	// KillFlag throws a flag's kill switch or, with killed false, restores the
 	// flag, which nothing else does. A restored flag serves by its rules in the
 	// latest release. While the app is turned off, a kill still reaches backends
 	// that sync, by PollRelease, and a restored flag does not; browsers and apps
 	// hear of neither until the app is on again.
+	//
+	// While the latest release cannot be read, a kill makes no release: it is
+	// noted beside it, holds at once with the release that is in use, and answers
+	// with that. It stays in force once the latest can be read again, and the next
+	// release has it. A flag cannot be restored meanwhile.
 	KillFlag(ctx context.Context, in *KillFlagRequest, opts ...grpc.CallOption) (*Release, error)
 	GetRelease(ctx context.Context, in *GetReleaseRequest, opts ...grpc.CallOption) (*Release, error)
 	ListReleases(ctx context.Context, in *ListReleasesRequest, opts ...grpc.CallOption) (*ListReleasesResponse, error)
@@ -246,16 +253,23 @@ type FlagServiceServer interface {
 	DiscardDraft(context.Context, *DiscardDraftRequest) (*DiscardDraftResponse, error)
 	DiffDraft(context.Context, *DiffDraftRequest) (*DiffDraftResponse, error)
 	// PublishRelease publishes a document as the next release. Flags that are
-	// killed stay so, whatever it says.
+	// killed stay so, whatever it says. While the latest release cannot be read it
+	// fails with MAST_FAILED_PRECONDITION: only RollbackRelease gets past that.
 	PublishRelease(context.Context, *PublishReleaseRequest) (*Release, error)
 	// RollbackRelease publishes the document of an earlier release again. Flags
-	// that are killed now stay so, whatever they were in it.
+	// that are killed now stay so, whatever they were in it, also those that were
+	// killed while the latest release could not be read, or are in that release.
 	RollbackRelease(context.Context, *RollbackReleaseRequest) (*Release, error)
 	// KillFlag throws a flag's kill switch or, with killed false, restores the
 	// flag, which nothing else does. A restored flag serves by its rules in the
 	// latest release. While the app is turned off, a kill still reaches backends
 	// that sync, by PollRelease, and a restored flag does not; browsers and apps
 	// hear of neither until the app is on again.
+	//
+	// While the latest release cannot be read, a kill makes no release: it is
+	// noted beside it, holds at once with the release that is in use, and answers
+	// with that. It stays in force once the latest can be read again, and the next
+	// release has it. A flag cannot be restored meanwhile.
 	KillFlag(context.Context, *KillFlagRequest) (*Release, error)
 	GetRelease(context.Context, *GetReleaseRequest) (*Release, error)
 	ListReleases(context.Context, *ListReleasesRequest) (*ListReleasesResponse, error)

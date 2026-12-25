@@ -68,7 +68,8 @@ type ReleasePublishedData struct {
 	KilledFlags []string `json:"killedFlags,omitempty"`
 }
 
-// FlagKilledData describes an emergency kill-switch toggle.
+// FlagKilledData describes an emergency kill-switch toggle. Version is 0 for a
+// kill that no release has yet, as mast could not read its latest one.
 type FlagKilledData struct {
 	AppID   string `json:"appId"`
 	Env     string `json:"env"`

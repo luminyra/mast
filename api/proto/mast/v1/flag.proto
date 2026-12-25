@@ -38,7 +38,8 @@ service FlagService {
   }
 
   // PublishRelease publishes a document as the next release. Flags that are
-  // killed stay so, whatever it says.
+  // killed stay so, whatever it says. While the latest release cannot be read it
+  // fails with MAST_FAILED_PRECONDITION: only RollbackRelease gets past that.
   rpc PublishRelease(PublishReleaseRequest) returns (Release) {
     option (google.api.http) = {
       post: "/v1/apps/{app_id}/envs/{env}/releases"
@@ -48,7 +49,8 @@ service FlagService {
   }
 
   // RollbackRelease publishes the document of an earlier release again. Flags
-  // that are killed now stay so, whatever they were in it.
+  // that are killed now stay so, whatever they were in it, also those that were
+  // killed while the latest release could not be read, or are in that release.
   rpc RollbackRelease(RollbackReleaseRequest) returns (Release) {
     option (google.api.http) = {
       post: "/v1/apps/{app_id}/envs/{env}/releases:rollback"
@@ -62,6 +64,11 @@ service FlagService {
   // latest release. While the app is turned off, a kill still reaches backends
   // that sync, by PollRelease, and a restored flag does not; browsers and apps
   // hear of neither until the app is on again.
+  //
+  // While the latest release cannot be read, a kill makes no release: it is
+  // noted beside it, holds at once with the release that is in use, and answers
+  // with that. It stays in force once the latest can be read again, and the next
+  // release has it. A flag cannot be restored meanwhile.
   rpc KillFlag(KillFlagRequest) returns (Release) {
     option (google.api.http) = {
       post: "/v1/apps/{app_id}/envs/{env}/flags/{flag_key}:kill"
@@ -153,6 +160,8 @@ message Release {
   string comment = 6;
   string published_by = 7;
   google.protobuf.Timestamp published_at = 8;
+  // This mast cannot read the document, which is left out.
+  bool unreadable = 9;
 }
 
 message FlagChange {
@@ -232,6 +241,9 @@ message RollbackReleaseRequest {
   string env = 2;
   int64 target_version = 3;
   string comment = 4;
+  // Needed when the latest release cannot be read: its version, for the caller
+  // to say that what it changed may be lost.
+  int64 over_unreadable_version = 5;
 }
 
 message KillFlagRequest {
@@ -245,7 +257,8 @@ message KillFlagRequest {
 message GetReleaseRequest {
   string app_id = 1;
   string env = 2;
-  // 0 returns the latest active release.
+  // 0 returns the release in use: the latest, with the flags killed that were
+  // killed since, or while that cannot be read the last one that can.
   int64 version = 3;
 }
 
@@ -307,7 +320,7 @@ message PollReleaseRequest {
   // Seconds to wait before returning changed=false (capped at 55s).
   int32 wait_seconds = 4;
   // The flags that the backend has as killed, by its release or because a poll
-  // told it so while the app was turned off.
+  // told it so.
   repeated string killed_flags = 5;
 }
 
@@ -317,9 +330,10 @@ message PollReleaseResponse {
   Release release = 2;
   // The app is turned off: the backend goes on with the release that it has.
   bool app_disabled = 3;
-  // Set only with app_disabled: all flags that are killed, when the request
-  // lacks one of them. The backend kills them in the release that it has, whose
-  // version stays, so that it gets the latest once the app is on again.
+  // Without a release: all flags that are killed, when the request lacks one of
+  // them. That is so while the app is turned off, and for flags that were killed
+  // while the latest release could not be read. The backend kills them in the
+  // release that it has, whose version stays, so that it gets the next one.
   repeated string killed_flags = 4;
 }
 
