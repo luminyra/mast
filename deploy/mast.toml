@@ -22,21 +22,26 @@ addr = ":9100"
 # Generated with: mast key -operator
 ops = "mo_change_me"
 
-[[apps]]
-id = "demo"
-# May publish, kill and roll back flags in every environment: for tools that
-# have to. Generated with: mast key
-keys = ["mk_change_me"]
-# For apps: sync and evaluate flags and report events and instances, in the
-# environment named here alone. Generated with: mast key -read-only
-read_keys.prod = ["mr_change_me_to_what_mast_key_read_only_prints"]
+# The apps, with their keys and webhooks, are in the database: set them up in
+# the console, or with an operator's key through /v1/admin/apps.
+
+[secrets]
+# Seals the signing secrets of webhooks and the apps' keys at ward in the
+# database. Generated with: mast keygen. Keep a copy apart from the database's
+# backups: without it, those secrets have to be entered again.
+# key_file = "/etc/mast/secrets.key"
+# key = ""                          # or here, or in MAST_SECRETS_KEY
+# To replace it, move it to previous under its key_id, give the new one another
+# key_id and restart.
+# key_id = "2"
+# previous = { "1" = "" }
 
 [auth]
 # Optional ward OIDC / JWT verification for console and edge clients.
 # issuer = "https://auth.example.com"
 # jwks_url = "https://auth.example.com/.well-known/jwks.json"
-# The ward app that the web console signs in to, none of those above. Its
-# users' roles count in every app above, and no other app's do. See
+# The ward app that the web console signs in to, best none that mast serves. Its
+# users' roles count in every app of mast's, and no other app's do. See
 # web/README.md.
 # console_app = ""
 # The roles in it that make a viewer, an editor or a publisher. The defaults
@@ -45,12 +50,13 @@ read_keys.prod = ["mr_change_me_to_what_mast_key_read_only_prints"]
 # viewer_roles = ["mast.viewer"]
 # editor_roles = ["mast.editor"]
 # publisher_roles = ["mast.publisher"]
+# Who may set up apps, their keys and webhooks. A publisher may not without it.
+# settings_roles = ["mast.settings"]
 
-# For "mast user delete" alone, which asks ward whose deletion mast missed. The
-# address of ward, when it is not auth.issuer, and a secret key of each app.
+# The address of ward, when it is not auth.issuer. mast asks there whether ward
+# has an app that is added, and "mast user delete" whose deletion mast missed.
 # [ward]
 # origin = "https://ward.internal:8443"
-# secret_keys = { demo = "sk_change_me" }
 
 [events]
 enabled = false
@@ -72,6 +78,10 @@ retention = "24h"
 # name = "ward"
 # stream = "WARD_EVENTS"
 # env = "prod"
+
+# [webhooks]
+# Internal networks that the apps' webhooks may reach. None is the default.
+# allow_networks = ["10.1.2.3/32"]
 
 [rollup]
 every = "1m"

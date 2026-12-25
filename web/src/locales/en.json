@@ -48,7 +48,8 @@
       "rejected": "Rejected events",
       "instances": "Instances",
       "audit": "Audit log",
-      "settings": "Settings"
+      "settings": "Settings",
+      "apps": "Apps"
     }
   },
   "finder": {
@@ -96,7 +97,8 @@
   },
   "noApps": {
     "title": "No apps yet",
-    "description": "This mast serves no app. Add one under [[apps]] in its configuration and restart it."
+    "description": "mast serves no app so far. Add one of ward's apps to begin.",
+    "ask": "mast serves no app so far. Ask somebody with the role mast.settings to add one."
   },
   "overview": {
     "active": "Live release",
@@ -542,7 +544,12 @@
       "killed_flags": "still killed: {{value}}",
       "winning_variant": "{{value}} won",
       "field_count_one": "{{count}} property",
-      "field_count_other": "{{count}} properties"
+      "field_count_other": "{{count}} properties",
+      "fields": "changed: {{value}}",
+      "and": ", ",
+      "overlap_one": "the one before works for {{count}} hour",
+      "overlap_other": "the one before works for {{count}} hours",
+      "noOverlap": "the one before stopped at once"
     },
     "actions": {
       "flag_draft_updated": "Draft saved",
@@ -555,11 +562,27 @@
       "experiment_paused": "Experiment paused",
       "experiment_concluded": "Experiment concluded",
       "schema_registered": "Schema saved",
-      "schema_deleted": "Schema deleted"
+      "schema_deleted": "Schema deleted",
+      "app_created": "App added",
+      "app_enabled": "App turned on",
+      "app_disabled": "App turned off",
+      "app_key_created": "Key made",
+      "app_key_revoked": "Key revoked",
+      "app_webhook_saved": "Webhook saved",
+      "app_webhook_secret_rotated": "Signing secret replaced",
+      "app_webhook_deleted": "Webhook removed",
+      "app_ward_key_set": "Key at ward entered",
+      "app_ward_key_removed": "Key at ward removed"
+    },
+    "fields": {
+      "enabled": "on or off",
+      "url": "address",
+      "event_types": "events",
+      "secret": "signing secret"
     }
   },
   "settings": {
-    "description": "How mast is set up for this app. Apart from the appearance, this comes from mast's configuration file.",
+    "description": "How mast is set up for this app. Streams, limits and the archive come from mast's configuration file.",
     "connect": "Connect an app",
     "connectHint": "Backends sync flags with the Go SDK and a read-only key. Web and mobile clients read a snapshot and send events straight to mast.",
     "app": "App ID",
@@ -573,12 +596,7 @@
     "streamHint": "Releases, kills, concluded experiments and events, on NATS for other services.",
     "streamName": "Stream",
     "subjects": "Subjects",
-    "webhook": "Webhook",
-    "webhookHint": "The app's own endpoint for the same notifications, signed as Standard Webhooks.",
-    "noWebhook": "No webhook is configured for this app.",
-    "host": "Host",
     "everyEvent": "Every event",
-    "badSecret": "Unusable secret: nothing is sent",
     "platforms": "Platform events",
     "platformsHint": "Other Luminyra services whose events are taken in, to use as metrics.",
     "noPlatforms": "No platform service is connected.",
@@ -645,7 +663,25 @@
     "platformSource": "Sources that start with {{name}} belong to the platform's own events",
     "platformName": "Only the platform and your backend report events called {{name}}…",
     "clientID": "IDs that start with {{name}} belong to events of browsers and apps",
-    "notAUser": "An anonymous ID is linked to a user, not to another anonymous ID"
+    "notAUser": "An anonymous ID is linked to a user, not to another anonymous ID",
+    "appExists": "mast serves this app already.",
+    "appNotFound": "mast does not serve this app any more.",
+    "appUnknown": "ward has no app with this ID.",
+    "appBadID": "Enter the app's ID at ward: 1 to 64 letters, digits, dots, underscores and hyphens.",
+    "appUsed": "This app has flags, events or other data, so it cannot be deleted. Turn it off instead.",
+    "wardAway": "ward does not answer. Try again in a while.",
+    "wardKeyShape": "Enter one of the app's secret keys at ward, which start with sk_ or rk_.",
+    "wardKeyWrong": "ward does not take this as a key of this app.",
+    "wardUnset": "mast's configuration names no ward to use the key with.",
+    "tooManyKeys": "This app has 50 keys. Revoke one that is no longer used.",
+    "keyGone": "This key is gone already.",
+    "webhookURL": "Enter an https address.",
+    "webhookUser": "The address must have no user name or password: everybody who may look at mast would see them.",
+    "webhookInternal": "This address is in an internal network, or its IP address is written in an unusual form. mast posts to internal networks only if webhooks.allow_networks in its configuration lists them.",
+    "webhookChanged": "Somebody changed the webhook meanwhile. Reload and look at it again.",
+    "webhookGone": "The webhook is gone already.",
+    "webhookBroken": "The stored settings cannot be used. Check the address and save it again, which makes a new secret.",
+    "noSettings": "Setting up apps takes the role mast.settings."
   },
   "ways": {
     "title": "How flags answer",
@@ -780,23 +816,101 @@
   },
   "keys": {
     "title": "App keys",
-    "description": "What backends sign in with. Keys are in mast's configuration file; to revoke one, take it out there and restart mast.",
-    "none": "No key is configured for this app.",
+    "description": "What backends sign in with. A new or revoked key holds within a second or two.",
+    "none": "This app has no key yet.",
     "everyEnv": "Every environment",
     "kinds": {
-      "read": "Read-only",
-      "publish": "Can publish"
+      "APP_KEY_KIND_READ": "Read-only",
+      "APP_KEY_KIND_PUBLISH": "Can publish"
     },
+    "imported": "from the configuration file",
     "new": "New key",
-    "newHint": "The key is made in this browser and not sent to mast. It works once it is in mast's configuration and mast has restarted.",
+    "name": "Name",
+    "nameHint": "What uses the key.",
     "kind": "What it may do",
     "readHint": "Syncs and evaluates flags, and reports events and instances, in one environment. This is all an app needs.",
     "publishHint": "Whoever has this key can publish, kill and roll back the flags of {{app}} in every environment. Make one only for a tool that has to.",
     "make": "Make key",
-    "madeRead": "Read-only key for {{env}}",
-    "madePublish": "Key that can publish",
+    "made": "Key {{name}}",
     "madeHint": "Give it to the app as the key of its mast client.",
-    "paste": "Then add this line to mast's configuration, right under the [[apps]] entry of {{app}}. If it has a {{field}} line already, add the key to that list.",
-    "restart": "The key works once mast has restarted. To revoke it, take it out of the file and restart mast again."
+    "revoke": "Revoke",
+    "revokeTitle": "Revoke {{name}}?",
+    "revokeConfirm": "Whoever uses this key is refused within seconds. Backends go on with the flags they have, but get no new ones and report no events. Give them another key first.",
+    "revoked": "Key revoked"
+  },
+  "apps": {
+    "app": "App",
+    "description": "The apps of ward that mast serves. Names and icons are ward's.",
+    "console": "Console's app",
+    "attention": "Needs attention",
+    "off": "Off",
+    "add": "Add app",
+    "added": "App added",
+    "addHint": "mast then serves its flags and takes its events. Make a key for its backend next.",
+    "id": "App ID",
+    "idHint": "The app's ID at ward. mast asks ward whether it exists.",
+    "statusHint": "An app that is off is closed to its keys and users. What is stored stays.",
+    "consoleHint": "mast's operators sign in to this app. Whoever has one of mast's roles in it has it for every app, so an app of its own for the console is safer.",
+    "turnOn": "Turn on",
+    "turnOff": "Turn off",
+    "turnedOn": "App turned on",
+    "turnedOff": "App turned off",
+    "turnOffTitle": "Turn off {{name}}?",
+    "turnOffConfirm": "Its keys and users are refused within seconds, its events are not taken, and its webhook gets none. Backends go on with the flags they have, so this turns no feature off: kill the flag for that. What the platform tells of the app meanwhile is not made up for later.",
+    "delete": "Delete app",
+    "deleteHint": "Only an app without flags, events or anything else stored can be deleted. Turn any other off.",
+    "deleteTitle": "Delete {{name}}?",
+    "deleteConfirm": "Its keys stop working at once, and its webhook is gone.",
+    "deleted": "App deleted"
+  },
+  "webhook": {
+    "title": "Webhook",
+    "description": "mast posts this app's events to an address of yours, signed as Standard Webhooks.",
+    "none": "No webhook is set up for this app.",
+    "unset": "None",
+    "url": "Address",
+    "urlHint": "An https address. Internal networks are refused unless mast's configuration allows them.",
+    "secret": "Signing secret",
+    "previous": "Previous secret works until",
+    "setUp": "Set up webhook",
+    "edit": "Edit webhook",
+    "enabled": "Send events",
+    "enabledHint": "While this is off, events are dropped and not sent later.",
+    "pickOne": "Pick at least one event.",
+    "newSecret": "Saving makes a new signing secret. The current one stops signing at once.",
+    "problem": "These settings cannot be used: the key that sealed the secret is gone, or something was changed in the database. mast goes on with those from before, or events wait. Check the address and save it again.",
+    "types": {
+      "flag_release_published": "Release published",
+      "flag_killed": "Flag killed or restored",
+      "experiment_concluded": "Experiment concluded",
+      "event_ingested": "Every event taken in"
+    },
+    "rotate": "New signing secret",
+    "rotateConfirm": "The receiver has to know the new secret before the current one ends.",
+    "overlap": "Keep the current secret for",
+    "overlapNone": "No longer",
+    "overlapHours_one": "{{count}} hour",
+    "overlapHours_other": "{{count}} hours",
+    "overlapDays_one": "{{count}} day",
+    "overlapDays_other": "{{count}} days",
+    "made": "Signing secret",
+    "madeHint": "Give it to the receiver, which checks by it that events are mast's.",
+    "remove": "Remove webhook",
+    "removeTitle": "Remove the webhook of {{name}}?",
+    "removeConfirm": "Events that wait for it are dropped.",
+    "removed": "Webhook removed"
+  },
+  "wardKey": {
+    "title": "Key at ward",
+    "description": "Only for mast user delete, the command that finds users whose deletion mast missed. One that only reads is enough.",
+    "none": "None",
+    "set": "Enter key",
+    "replace": "Replace key",
+    "label": "Secret key of this app at ward",
+    "checked": "mast asks ward whether the key is this app's before it saves it.",
+    "problem": "The stored key cannot be opened any more. Enter it again.",
+    "remove": "Remove",
+    "removeTitle": "Remove the key?",
+    "removeConfirm": "mast user delete then cannot ask ward about this app's users."
   }
 }

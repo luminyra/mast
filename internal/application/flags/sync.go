@@ -18,8 +18,10 @@ const (
 
 // PollRelease waits up to wait for a release newer than sinceVersion.
 // One published by this replica is told at once; for those of the others it
-// asks the database for the latest version every 2 seconds.
-func (s *Service) PollRelease(ctx context.Context, appID, env string, sinceVersion int64, wait time.Duration) (domain.Release, bool, error) {
+// asks the database for the latest version every 2 seconds. Each time, and
+// before it answers, it asks still, unless nil, whether the caller may have it,
+// and ends with its error.
+func (s *Service) PollRelease(ctx context.Context, appID, env string, sinceVersion int64, wait time.Duration, still func() error) (domain.Release, bool, error) {
 	if err := domain.ValidateEnv(env); err != nil {
 		return domain.Release{}, false, err
 	}
@@ -53,6 +55,11 @@ func (s *Service) PollRelease(ctx context.Context, appID, env string, sinceVersi
 	defer ticker.Stop()
 
 	for {
+		if still != nil {
+			if err := still(); err != nil {
+				return domain.Release{}, false, err
+			}
+		}
 		version, err := s.store.LatestVersion(ctx, appID, env)
 		if err != nil {
 			return domain.Release{}, false, err

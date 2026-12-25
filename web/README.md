@@ -21,10 +21,10 @@ The console is assembled from the same parts as [ward's](https://github.com/lumi
 - the app and environment are in the address (`/#/<app>/<env>/flags`), so a link opens on the same place, and the switcher in the sidebar changes them;
 - `src/lib/doc.ts` reads and compares [vane](https://github.com/luminyra/vane) documents, and carries a draft over a release that came out after it was started: what the release changed stays, unless the draft changed the same setting, which the draft page points out;
 - `src/lib/flag-form.ts` turns a flag into form values and back, and keeps every key the form has no field for. The same flag can be edited as JSON;
-- the settings page lists the app's keys and makes new ones, read-only unless picked otherwise. A key is made in the browser and shown once, with the line to add to mast's configuration; it is not sent anywhere;
+- the pages Apps and Settings add apps of ward, turn them off, and make and revoke their keys and webhooks, for who has the role `mast.settings`; everybody else sees them without the buttons. mast makes keys and signing secrets, and each is shown once;
 - saving reads the draft again and changes only the flag at hand. Publishing sends the document that was reviewed. A flag that is killed stays killed in the draft and in a rollback, as mast has it, and only its Restore button takes that back. mast refuses either when the draft or the live release changed meanwhile, and the console then offers to reload.
 
-`pnpm look` serves the console over made-up data (`look/mock.ts`), so no mast and no ward have to run: it signs in by itself, and changes are accepted and forgotten.
+`pnpm look` serves the console over made-up data (`look/mock.ts`), so no mast and no ward have to run: it signs in by itself, and changes are accepted and forgotten. `pnpm test:browser` builds that and opens every page in both languages and schemes and at three widths, checks them with axe, and sets up an app; run `pnpm exec playwright install chromium` once before.
 
 `src/features` holds a folder per page, `src/components` the parts pages share, and `src/lib` the API client, ward sign-in and the logic that `pnpm test` covers. Text is in `src/locales/en.json` and `zh.json`, and a test keeps their keys equal.
 
@@ -36,7 +36,7 @@ Register an app for the console in ward, and give it:
 
 - the console's address, such as `https://mast.example.com/`, as a redirect URI and a post-logout redirect URI;
 - the console's origin among its allowed origins, since the browser calls the token endpoint;
-- users with one of the roles `mast.viewer`, `mast.editor` or `mast.publisher`. Viewers read; editors change drafts, schemas and create experiments; publishers also publish, roll back, kill flags and run experiments. The console hides what a role cannot do.
+- users with one of the roles `mast.viewer`, `mast.editor` or `mast.publisher`. Viewers read; editors change drafts, schemas and create experiments; publishers also publish, roll back, kill flags and run experiments. `mast.settings` lets its holder set up apps, their keys and webhooks, whatever other role they have. The console hides what a role cannot do.
 
 Whoever holds one of these roles in it manages the flags of every app mast serves, and the same names in any other app count for nothing at mast. The app may be mast's alone or shared with the consoles of other services; mast also takes the plain names `viewer`, `editor` and `publisher`, which [a shared app must not use](../README.md#the-consoles-app). Then name the app to mast:
 

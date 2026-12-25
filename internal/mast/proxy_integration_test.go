@@ -27,7 +27,7 @@ func TestVisitorsBehindAProxy(t *testing.T) {
 		"not listed": {"10.0.0.0/8", []string{"127.0.0.1"}, 1},
 	} {
 		url := casktest.URL(t, "MAST_TEST_DATABASE_URL")
-		r, err := start(t, url, 23+tt.warns, "[limits]\nwindow = \"1h\"\n[[apps]]\nid = \"shop\"\n", "MAST_HTTP_TRUSTED_PROXIES="+tt.trusted)
+		r, err := start(t, url, 23+tt.warns, shop, "[limits]\nwindow = \"1h\"\n", "MAST_HTTP_TRUSTED_PROXIES="+tt.trusted)
 		if err != nil {
 			t.Fatal(err)
 		}

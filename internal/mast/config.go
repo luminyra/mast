@@ -5,11 +5,11 @@ package mast
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net/netip"
 	"os"
 	"regexp"
-	"slices"
 	"syscall"
 	"time"
 
@@ -18,11 +18,10 @@ import (
 	"github.com/luminyra/conf"
 	discovery "github.com/luminyra/disc/consul"
 	dovenats "github.com/luminyra/dove/nats"
-	"github.com/luminyra/hail"
-	"github.com/luminyra/mast/event"
 	"github.com/luminyra/mast/internal/port/platform"
 	"github.com/luminyra/obs/telemetry"
 	"github.com/luminyra/seal"
+	"github.com/luminyra/seal/safe"
 	"github.com/luminyra/seal/workload"
 	"github.com/luminyra/sl"
 	"github.com/luminyra/srv"
@@ -30,7 +29,8 @@ import (
 
 // Config holds the full mast service configuration.
 type Config struct {
-	Apps      []App                   `toml:"apps" reload:"restart"`
+	// Secrets are the keys that seal what mast keeps of others' secrets.
+	Secrets   safe.Config             `toml:"secrets" env:"SECRETS" reload:"restart"`
 	Operators map[string]string       `toml:"operators" secret:"true" reload:"restart"`
 	Auth      Auth                    `toml:"auth" env:"AUTH" reload:"restart"`
 	Ward      Ward                    `toml:"ward" env:"WARD" reload:"restart"`
@@ -54,21 +54,17 @@ type Config struct {
 	Identity  workload.Config         `toml:"identity" env:"IDENTITY" reload:"restart"`
 }
 
-// App configures one ward application served by mast.
-type App struct {
-	ID string `toml:"id"`
-	// Keys may do all that a publisher does, in every environment.
-	Keys []string `toml:"keys" secret:"true"`
-	// ReadKeys sync, evaluate and report in the environment they are under.
-	ReadKeys map[string][]string `toml:"read_keys" secret:"true"`
-	Webhook  *Webhook            `toml:"webhook"`
-}
+// Scheme starts mast's sealed values: "menc1:<key ID>:<base64url>", the text
+// form of seal/safe under mast's own label.
+const Scheme = "menc1"
 
-// Webhook configures an app's outbound Standard Webhooks endpoint.
-type Webhook struct {
-	URL    string   `toml:"url"`
-	Secret string   `toml:"secret" secret:"true"`
-	Events []string `toml:"events"`
+// keyring returns the keys of [secrets].
+func (c Config) keyring() (*safe.Keyring, error) {
+	keys, err := c.Secrets.Keyring()
+	if err != nil {
+		return nil, fmt.Errorf("secrets.%w", err)
+	}
+	return keys.WithScheme(Scheme), nil
 }
 
 // Auth configures ward JWT verification and optional quay gateway pass headers.
@@ -79,7 +75,7 @@ type Auth struct {
 	Leeway         time.Duration   `toml:"leeway" env:"LEEWAY"`
 	GatewaySecrets []string        `toml:"gateway_secrets" secret:"true"`
 	// ConsoleApp is the ID of the ward app that the web console signs in
-	// to. Its users' roles below count in every app listed here; those of
+	// to. Its users' roles below count in every app that mast serves; those of
 	// other apps do not count. Empty leaves the console without a sign-in.
 	ConsoleApp string `toml:"console_app" env:"CONSOLE_APP"`
 	// ViewerRoles, EditorRoles and PublisherRoles are the roles in that app
@@ -89,16 +85,18 @@ type Auth struct {
 	ViewerRoles    []string `toml:"viewer_roles" env:"VIEWER_ROLES" default:"mast.viewer,viewer"`
 	EditorRoles    []string `toml:"editor_roles" env:"EDITOR_ROLES" default:"mast.editor,editor"`
 	PublisherRoles []string `toml:"publisher_roles" env:"PUBLISHER_ROLES" default:"mast.publisher,publisher,admin,operator"`
+	// SettingsRoles are the roles in that app of people who may set up which
+	// apps mast serves, with their keys and webhooks. A publisher may not
+	// without one, and who has one alone may look at everything besides.
+	SettingsRoles []string `toml:"settings_roles" env:"SETTINGS_ROLES" default:"mast.settings"`
 }
 
-// Ward is how "mast user delete" asks ward who was deleted. The mast that
-// serves does not use it.
+// Ward is where mast asks ward whether it has an app that is added, and "mast
+// user delete" who was deleted, with the app's key.
 type Ward struct {
 	// Origin is ward's HTTP address, such as inside the cluster. Empty means
 	// auth.issuer.
 	Origin string `toml:"origin" env:"ORIGIN"`
-	// SecretKeys are the apps' sk_ secret keys at ward, by app ID.
-	SecretKeys map[string]string `toml:"secret_keys" secret:"true"`
 }
 
 // EventsConfig controls mast's outbound JetStream event publishing.
@@ -114,9 +112,11 @@ type EventsConfig struct {
 
 // WebhooksConfig controls hail outbound webhook delivery.
 type WebhooksConfig struct {
-	Lifetime             time.Duration `toml:"lifetime" env:"LIFETIME" default:"24h"`
-	Timeout              time.Duration `toml:"timeout" env:"TIMEOUT" default:"10s"`
-	AllowPrivateNetworks bool          `toml:"allow_private_networks" env:"ALLOW_PRIVATE_NETWORKS"`
+	Lifetime time.Duration `toml:"lifetime" env:"LIFETIME" default:"24h"`
+	Timeout  time.Duration `toml:"timeout" env:"TIMEOUT" default:"10s"`
+	// AllowNetworks are the internal networks that the apps' webhooks may
+	// reach, such as 10.1.2.3/32. The console cannot change it.
+	AllowNetworks []netip.Prefix `toml:"allow_networks" env:"ALLOW_NETWORKS"`
 }
 
 // ArchiveConfig controls cold event export to silo (S3/R2/MinIO) or a local dir.
@@ -191,70 +191,6 @@ type InternalConfig struct {
 	Disabled bool   `toml:"disabled" env:"DISABLED"`
 }
 
-// AppIDs returns every configured app ID.
-func (c Config) AppIDs() []string {
-	out := make([]string, 0, len(c.Apps))
-	for _, a := range c.Apps {
-		out = append(out, a.ID)
-	}
-	return out
-}
-
-// TokenApps returns the ward apps whose access tokens are accepted: those
-// served, and the web console's.
-func (c Config) TokenApps() []string {
-	out := c.AppIDs()
-	if a := c.Auth.ConsoleApp; a != "" && !slices.Contains(out, a) {
-		out = append(out, a)
-	}
-	return out
-}
-
-// AppKeys maps app ID to its configured mk_ backend keys.
-func (c Config) AppKeys() map[string][]string {
-	out := make(map[string][]string, len(c.Apps))
-	for _, a := range c.Apps {
-		out[a.ID] = a.Keys
-	}
-	return out
-}
-
-// ReadKeys maps app ID and environment to the configured mr_ read-only keys.
-func (c Config) ReadKeys() map[string]map[string][]string {
-	out := make(map[string]map[string][]string, len(c.Apps))
-	for _, a := range c.Apps {
-		out[a.ID] = a.ReadKeys
-	}
-	return out
-}
-
-// WebhookEndpoints returns hail endpoints indexed by app ID.
-func (c Config) WebhookEndpoints() map[string]hail.Endpoint {
-	out := map[string]hail.Endpoint{}
-	for _, a := range c.Apps {
-		if a.Webhook == nil || a.Webhook.URL == "" {
-			continue
-		}
-		sec, err := hail.ParseSecret(a.Webhook.Secret)
-		if err != nil {
-			continue
-		}
-		out[a.ID] = hail.Endpoint{URL: a.Webhook.URL, Secrets: []hail.Secret{sec}, Types: a.Webhook.Events}
-	}
-	return out
-}
-
-// AcceptsWebhook reports whether app subscribes to event type t.
-func (c Config) AcceptsWebhook(app string, t event.Type) bool {
-	for _, a := range c.Apps {
-		if a.ID != app || a.Webhook == nil || a.Webhook.URL == "" {
-			continue
-		}
-		return t.MatchesAny(a.Webhook.Events)
-	}
-	return false
-}
-
 // defaultConfig is the file that mast reads when neither -config nor
 // MAST_CONFIG is there. Empty, they name none.
 const defaultConfig = "deploy/mast.toml"
@@ -278,10 +214,25 @@ func Program(lookup func(string) (string, bool), out io.Writer) conf.Program {
 // misplacedKey finds the keys of mast in an error.
 var misplacedKey = regexp.MustCompile(`\b(m[kor]_)[A-Za-z0-9_-]{12,}`)
 
+// errMoved is for a configuration from before the apps were in the database.
+var errMoved = errors.New("the apps, with their keys and webhooks, and ward.secret_keys are in the database now: move them there with mast import, and use a file without them")
+
+func holdsMoved(data []byte) bool {
+	var file map[string]any
+	if toml.Unmarshal(data, &file) != nil {
+		return false
+	}
+	ward, _ := file["ward"].(map[string]any)
+	return file["apps"] != nil || ward["secret_keys"] != nil
+}
+
 // decode is toml.Unmarshal, whose errors name the setting they are about: with
 // a key where a name belongs, that is the key.
 func decode(data []byte, v any) error {
 	err := toml.Unmarshal(data, v)
+	if err != nil && holdsMoved(data) {
+		return errMoved
+	}
 	if err != nil && misplacedKey.MatchString(err.Error()) {
 		return errors.New(misplacedKey.ReplaceAllString(err.Error(), "$1…"))
 	}

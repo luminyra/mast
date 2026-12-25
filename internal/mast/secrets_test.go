@@ -25,12 +25,7 @@ database.url = "postgres://mast:hunter2@127.0.0.1:1/mast"
 nats.url = "nats://nats:hunter2@127.0.0.1:1"
 events.enabled = true
 operators.ops = "mo_1"
-
-[[apps]]
-id = "shop"
-keys = ["mk_1"]
-read_keys.prod = ["mr_AbCdEfGhIjKlMnOpQrStUvWxYz-_0001"]
-webhook = { url = "https://user:hunter2@shop.test/hook", secret = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw", events = ["flag.*"] }
+secrets.key = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
 `,
 		Run: func(ctx context.Context, args []string, out io.Writer) error {
 			return Run(ctx, args, Options{Log: out, Lookup: noVars})

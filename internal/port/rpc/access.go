@@ -3,13 +3,14 @@ package rpc
 import (
 	"slices"
 
+	adminv1 "github.com/luminyra/mast/api/gen/go/mast/admin/v1"
 	mastv1 "github.com/luminyra/mast/api/gen/go/mast/v1"
 	"github.com/luminyra/vane"
 	ward "github.com/luminyra/ward/sdk"
 )
 
 // Access says who may make a call, besides operators and the mk_ keys of the
-// app it is about, which may make all.
+// app it is about, which may make all but those for people.
 type Access struct {
 	// Role is the least role in mast that lets a ward user make it, for any
 	// app and about anybody: Viewer, Editor or Publisher. A call without one
@@ -19,7 +20,13 @@ type Access struct {
 	ReadKey bool
 	// Own opens it to every user of the app, about themselves alone.
 	Own bool
+	// People closes it to the keys of apps: it is about how mast is set up.
+	// Settings is for calls that change that, and does so too. They take one of
+	// Auth's SettingsRoles besides.
+	People, Settings bool
 }
+
+func (a Access) people() bool { return a.People || a.Settings }
 
 // The roles in mast, which its console app at ward gives, by the names that
 // Auth lists. Each may do what those before it may.
@@ -66,6 +73,20 @@ var Methods = map[string]Access{
 	mastv1.ExperimentService_StartExperiment_FullMethodName:      {Role: Publisher},
 	mastv1.ExperimentService_PauseExperiment_FullMethodName:      {Role: Publisher},
 	mastv1.ExperimentService_ConcludeExperiment_FullMethodName:   {Role: Publisher},
+
+	adminv1.AdminService_ListApps_FullMethodName:            {Role: Viewer, People: true},
+	adminv1.AdminService_GetApp_FullMethodName:              {Role: Viewer, People: true},
+	adminv1.AdminService_ListAppKeys_FullMethodName:         {Role: Viewer, People: true},
+	adminv1.AdminService_CreateApp_FullMethodName:           {Role: Viewer, Settings: true},
+	adminv1.AdminService_EnableApp_FullMethodName:           {Role: Viewer, Settings: true},
+	adminv1.AdminService_DisableApp_FullMethodName:          {Role: Viewer, Settings: true},
+	adminv1.AdminService_DeleteApp_FullMethodName:           {Role: Viewer, Settings: true},
+	adminv1.AdminService_SetWardKey_FullMethodName:          {Role: Viewer, Settings: true},
+	adminv1.AdminService_CreateAppKey_FullMethodName:        {Role: Viewer, Settings: true},
+	adminv1.AdminService_RevokeAppKey_FullMethodName:        {Role: Viewer, Settings: true},
+	adminv1.AdminService_SaveWebhook_FullMethodName:         {Role: Viewer, Settings: true},
+	adminv1.AdminService_RotateWebhookSecret_FullMethodName: {Role: Viewer, Settings: true},
+	adminv1.AdminService_DeleteWebhook_FullMethodName:       {Role: Viewer, Settings: true},
 }
 
 // declared reports whether a says who may make the call. Without, nobody may,

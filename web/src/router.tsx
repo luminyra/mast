@@ -24,7 +24,7 @@ const homeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
   beforeLoad: ({ context }) => {
-    const scope = lastScope(context.session.me.apps);
+    const scope = lastScope(context.session.apps());
     if (scope) throw redirect({ to: "/$app/$env", params: scope, replace: true });
   },
   component: NoApps,
@@ -34,7 +34,7 @@ const scopeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/$app/$env",
   beforeLoad: ({ context, params }) => {
-    if (!context.session.me.apps.includes(params.app)) throw redirect({ to: "/", replace: true });
+    if (!context.session.apps().includes(params.app)) throw redirect({ to: "/", replace: true });
   },
   component: AuthenticatedLayout,
   notFoundComponent: NotFound,
@@ -80,6 +80,7 @@ const routeTree = rootRoute.addChildren([
     page("/rejected", lazyRouteComponent(() => import("@/features/rejected"), "Rejected")),
     page("/instances", lazyRouteComponent(() => import("@/features/instances"), "Instances")),
     page("/audit", lazyRouteComponent(() => import("@/features/audit"), "Audit")),
+    page("/apps", lazyRouteComponent(() => import("@/features/apps"), "Apps")),
     page("/settings", lazyRouteComponent(() => import("@/features/settings"), "SettingsPage")),
   ]),
 ]);

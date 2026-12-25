@@ -45,7 +45,7 @@ func (s *Service) Evaluate(ctx context.Context, appID, env, flagKey string, call
 		}
 		version = d.BaseVersion
 	} else {
-		l, err := s.latest(ctx, appID, env)
+		l, err := s.serving(ctx, appID, env)
 		if err != nil {
 			return EvalResult{}, err
 		}
@@ -67,7 +67,7 @@ func (s *Service) Evaluate(ctx context.Context, appID, env, flagKey string, call
 // Snapshot evaluates every non-server-only, non-killed flag for caller and
 // computes a stable ETag for conditional HTTP GET caching.
 func (s *Service) Snapshot(ctx context.Context, appID, env string, caller vane.Context) (SnapshotResult, error) {
-	l, err := s.latest(ctx, appID, env)
+	l, err := s.serving(ctx, appID, env)
 	if err != nil {
 		return SnapshotResult{}, err
 	}

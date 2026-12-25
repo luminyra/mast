@@ -26,13 +26,6 @@ func (c Config) Warnings(ctx context.Context) []string {
 		return []string{fmt.Sprintf("auth.console_app %q has space around it, so it is no app of ward's: nobody can sign in to the console, and no user has a role in mast", app)}
 	}
 	var out []string
-	if slices.Contains(c.AppIDs(), app) {
-		var roles []string
-		for _, l := range c.Auth.roleLists() {
-			roles = append(roles, l.roles...)
-		}
-		out = append(out, fmt.Sprintf("auth.console_app %q is also served, under apps: whoever has one of the roles %s in that app has it in mast too, for every app; give the console an app of its own", app, strings.Join(roles, ", ")))
-	}
 	out = append(out, c.Auth.plainRoles()...)
 	switch known, err := knownToWard(ctx, c.Auth.Issuer, app); {
 	case err != nil:
@@ -41,6 +34,19 @@ func (c Config) Warnings(ctx context.Context) []string {
 		out = append(out, fmt.Sprintf("auth.console_app %q does not exist at %s: nobody can sign in to the console, and no user has a role in mast", app, c.Auth.Issuer))
 	}
 	return out
+}
+
+// consoleServed warns that mast serves the console's app too, and is empty when
+// it does not.
+func (a Auth) consoleServed(apps []string) string {
+	if a.ConsoleApp == "" || !slices.Contains(apps, a.ConsoleApp) {
+		return ""
+	}
+	roles := slices.Clone(a.SettingsRoles)
+	for _, l := range a.roleLists() {
+		roles = append(roles, l.roles...)
+	}
+	return fmt.Sprintf("mast also serves the app that its operators sign in to, %q: whoever has one of the roles %s in that app has it in mast too, for every app; an app of its own for the console is safer", a.ConsoleApp, strings.Join(roles, ", "))
 }
 
 // plainRoles warns of the lists of roles that still take a name which other

@@ -1,9 +1,9 @@
-import { Activity, CircleX, FileDiff, FlaskConical, Flag, History, LayoutDashboard, type LucideIcon, Radio, ScrollText, Settings, Shapes, TestTubeDiagonal } from "lucide-react";
+import { Activity, CircleX, FileDiff, FlaskConical, Flag, History, LayoutDashboard, LayoutGrid, type LucideIcon, Radio, ScrollText, Settings, Shapes, TestTubeDiagonal } from "lucide-react";
 
 export interface NavItem {
   // page is the page's address within an app and environment.
   page: string;
-  label: "overview" | "flags" | "draft" | "releases" | "evaluate" | "experiments" | "events" | "schemas" | "rejected" | "instances" | "audit" | "settings";
+  label: "overview" | "flags" | "draft" | "releases" | "evaluate" | "experiments" | "events" | "schemas" | "rejected" | "instances" | "audit" | "apps" | "settings";
   icon: LucideIcon;
   // wide marks the pages about the whole app, whatever the environment.
   wide?: boolean;
@@ -41,6 +41,7 @@ export const nav: NavGroup[] = [
     items: [
       { page: "instances", label: "instances", icon: Radio },
       { page: "audit", label: "audit", icon: ScrollText, wide: true },
+      { page: "apps", label: "apps", icon: LayoutGrid, wide: true },
       { page: "settings", label: "settings", icon: Settings, wide: true },
     ],
   },

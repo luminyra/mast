@@ -215,3 +215,54 @@ CREATE TABLE erasure_scans (
     failed   INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (app_id, stage)
 );
+
+-- The apps of ward that mast serves. ward_key is one of the app's secret keys
+-- at ward, sealed with the app's ID, and ward_key_hint its end. revision is that
+-- of settings_revision when the row was changed last.
+CREATE TABLE apps (
+    app_id        TEXT PRIMARY KEY,
+    enabled       BOOLEAN NOT NULL DEFAULT true,
+    ward_key      TEXT NOT NULL DEFAULT '',
+    ward_key_hint TEXT NOT NULL DEFAULT '',
+    revision      BIGINT NOT NULL,
+    created_at    TIMESTAMPTZ NOT NULL,
+    updated_at    TIMESTAMPTZ NOT NULL
+);
+
+-- The keys of apps: read ones are for one environment, publish ones for all.
+-- digest is the SHA-256 of the key, which is not kept, and hint its end.
+CREATE TABLE app_keys (
+    id         TEXT PRIMARY KEY,
+    app_id     TEXT NOT NULL REFERENCES apps (app_id) ON DELETE CASCADE,
+    name       TEXT NOT NULL,
+    kind       TEXT NOT NULL CHECK (kind IN ('read', 'publish')),
+    env        TEXT NOT NULL DEFAULT '',
+    digest     TEXT NOT NULL UNIQUE,
+    hint       TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    created_by TEXT NOT NULL DEFAULT '',
+    CHECK ((kind = 'read') = (env <> ''))
+);
+CREATE INDEX app_keys_app_idx ON app_keys (app_id, created_at, id);
+
+-- Where the events of apps are posted. settings is a JSON object of texts by
+-- name. secrets is one sealed text, bound to app_id, revision and settings, so
+-- that it opens in no other row and beside no other address; hints says of each
+-- by name what may be shown of it.
+CREATE TABLE app_webhooks (
+    app_id     TEXT PRIMARY KEY REFERENCES apps (app_id) ON DELETE CASCADE,
+    enabled    BOOLEAN NOT NULL,
+    settings   JSONB NOT NULL,
+    secrets    TEXT NOT NULL DEFAULT '',
+    hints      JSONB NOT NULL DEFAULT '{}',
+    revision   BIGINT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL
+);
+
+-- One row, which every change of the three tables above counts up, so that the
+-- replicas see that there is one. Its lock lets one change at a time happen.
+CREATE TABLE settings_revision (
+    id       BOOLEAN PRIMARY KEY DEFAULT true CHECK (id),
+    revision BIGINT NOT NULL
+);
+INSERT INTO settings_revision (revision) VALUES (1);

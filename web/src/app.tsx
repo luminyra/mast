@@ -71,7 +71,8 @@ export function App() {
       setSession(null);
     });
   }, []);
-  const me = useQuery({ queryKey: ["me", session?.id_token ?? ""], queryFn: () => api.get<Me>("/v1/me"), enabled: config.isSuccess && !!session, staleTime: Infinity, retry: false });
+  const meKey = ["me", session?.id_token ?? ""];
+  const me = useQuery({ queryKey: meKey, queryFn: () => api.get<Me>("/v1/me"), enabled: config.isSuccess && !!session, staleTime: Infinity, retry: false });
   const ward = login.data?.ward;
   const wardLogin = useMutation({ meta: { inline: true }, mutationFn: () => signIn({ issuer: ward!.issuer, client_id: ward!.clientId }) });
 
@@ -124,6 +125,8 @@ export function App() {
     me: me.data,
     ward: session.issuer,
     can: (role) => allows(me.data.role, role),
+    apps: () => queryClient.getQueryData<Me>(meKey)?.apps ?? me.data.apps,
+    refresh: () => me.refetch(),
     signOut: () => void signOut(),
   };
   return (

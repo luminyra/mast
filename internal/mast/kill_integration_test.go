@@ -30,12 +30,9 @@ func TestRollbackTellsOfKilledFlags(t *testing.T) {
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 36)
 	stream := "KILL_" + suffix
 	t.Cleanup(func() { _ = js.DeleteStream(context.Background(), stream) })
-	mast, err := start(t, casktest.URL(t, "MAST_TEST_DATABASE_URL"), 1, fmt.Sprintf(`
+	mast, err := start(t, casktest.URL(t, "MAST_TEST_DATABASE_URL"), 1, shop, fmt.Sprintf(`
 [operators]
 ops = "mo_test"
-[[apps]]
-id = "shop"
-keys = ["mk_test"]
 [nats]
 url = %q
 [events]

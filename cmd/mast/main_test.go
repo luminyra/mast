@@ -43,11 +43,11 @@ func writeConfigs(t *testing.T) string {
 	if err := os.Mkdir(filepath.Join(dir, "deploy"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	apps := "[[apps]]\nid = \"shop\"\n"
+	secrets := "[secrets]\nkey = \"MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=\"\n"
 	for name, text := range map[string]string{
-		"deploy/mast.toml": apps,
-		"console.toml":     apps + "[database]\nurl = \"postgres://127.0.0.1:1/mast\"\n[auth]\nissuer = \"http://127.0.0.1:1\"\nconsole_app = \"shop\"\n",
-		"prod.toml":        apps + "[database]\nurl = \"postgres://127.0.0.1:1/mast\"\n[internal]\ndisabled = true\n",
+		"deploy/mast.toml": secrets,
+		"console.toml":     secrets + "[database]\nurl = \"postgres://127.0.0.1:1/mast\"\n[auth]\nissuer = \"http://127.0.0.1:1\"\nconsole_app = \"shop\"\n",
+		"prod.toml":        secrets + "[database]\nurl = \"postgres://127.0.0.1:1/mast\"\n[internal]\ndisabled = true\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
 			t.Fatal(err)
@@ -65,7 +65,6 @@ func TestExtraArguments(t *testing.T) {
 		{"-config prod.toml check", "check"},
 		{"check prod.toml", "prod.toml"},
 		{"check -config prod.toml extra", "extra"},
-		{"key operator", "operator"},
 		{"key -operator true", "true"},
 	} {
 		t.Run(tt.args, func(t *testing.T) {
@@ -80,7 +79,7 @@ func TestExtraArguments(t *testing.T) {
 
 func TestCommandLines(t *testing.T) {
 	dir := writeConfigs(t)
-	const ok = "configuration ok: 1 apps"
+	const ok = "configuration ok"
 	for _, tt := range []struct {
 		env, args string
 		code      int
@@ -90,14 +89,14 @@ func TestCommandLines(t *testing.T) {
 		{"", "check --config=prod.toml", 0, ok},
 		{"MAST_CONFIG=prod.toml", "check", 0, ok},
 		// A warning does not fail it.
-		{"", "check -config console.toml", 0, "warning: auth.console_app \"shop\" is also served"},
+		{"", "check -config console.toml", 0, "warning: auth.console_app \"shop\" was not looked up"},
 		{"", "check -config console.toml", 0, ok},
 		{"MAST_CONFIG=nowhere.toml", "check -config prod.toml", 0, ok},
 		// The default file, with and without the environment.
 		{"MAST_DATABASE_URL=postgres://127.0.0.1:1/mast", "check", 0, ok},
 		{"", "check", 2, "database.url"},
-		// Apps are only in the file, and an empty -config names none.
-		{"MAST_DATABASE_URL=postgres://127.0.0.1:1/mast", "check -config=", 2, "apps"},
+		// An empty -config names no file.
+		{"MAST_DATABASE_URL=postgres://127.0.0.1:1/mast", "check -config=", 2, "secrets.key"},
 		{"", "check -config nowhere.toml", 2, "nowhere.toml"},
 		{"", "check -nope", 2, "-nope"},
 		{"", "-h", 0, "-config"},
@@ -105,11 +104,13 @@ func TestCommandLines(t *testing.T) {
 		// Serving gets as far as the database, which is not there.
 		{"", "-config prod.toml", 1, "127.0.0.1:1"},
 		{"MAST_DATABASE_URL=postgres://127.0.0.1:1/mast MAST_INTERNAL_DISABLED=true", "", 1, "127.0.0.1:1"},
-		{"", "key", 0, "mk_"},
+		{"", "key", 2, "in the console"},
+		{"", "keygen", 0, "="},
 		{"", "key -operator", 0, "mo_"},
-		{"", "key -read-only", 0, "mr_"},
-		{"", "key -read-only -operator", 2, "exclude"},
-		{"", "key -nope", 2, "-nope"},
+		{"", "key -read-only", 2, "in the console"},
+		{"", "import", 2, "usage: mast import"},
+		{"", "import nowhere.toml", 2, "nowhere.toml"},
+		{"", "import prod.toml", 2, "nothing to import"},
 		{"", "user", 2, "usage: mast user"},
 		{"", "user remove", 2, "usage: mast user"},
 		{"", "user delete -config prod.toml shop", 2, "usage: mast user"},

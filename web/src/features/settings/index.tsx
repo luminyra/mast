@@ -15,26 +15,32 @@ import { useTranslation } from "react-i18next";
 import { PageHeader } from "@/components/page-header";
 import { useSession } from "@/context/session";
 import { Keys } from "@/features/settings/keys";
+import { Delete, Status } from "@/features/settings/status";
+import { WardKey } from "@/features/settings/ward-key";
+import { Webhook } from "@/features/settings/webhook";
 import { goDuration } from "@/lib/format";
-import { settingsQuery } from "@/lib/queries";
+import { appQuery, settingsQuery } from "@/lib/queries";
 import { useScope } from "@/lib/scope";
 
-// SettingsPage is how mast is set up for the app. All of it but the look
-// of the console comes from mast's configuration file, so it is shown and
-// not edited here.
+// SettingsPage is how mast is set up for the app. The streams, the limits and
+// the archive come from mast's configuration file, so they are shown and not
+// edited here.
 export function SettingsPage() {
   const { t } = useTranslation();
   const scope = useScope();
   const { config } = useSession();
   const s = useQuery(settingsQuery(scope.app));
   const d = s.data;
+  const q = useQuery(appQuery(scope.app));
+  const a = q.data;
+  const { me } = useSession();
   const limit = (events: number, window: string) => (events > 0 ? t("settings.limitValue", { events: events.toLocaleString(), window: goDuration(window) }) : t("settings.noLimit"));
   return (
     <>
       <PageHeader wide title={t("nav.pages.settings")} description={t("settings.description")} />
-      <ErrorAlert error={s.error} className="mb-4" />
+      <ErrorAlert error={s.error ?? q.error} className="mb-4" />
       <Settings>
-        <Appearance />
+        {a && <Status app={a} />}
         <Row title={t("settings.connect")} description={t("settings.connectHint")}>
           <div className="flex flex-col gap-5">
             <Facts
@@ -52,7 +58,9 @@ export function SettingsPage() {
         {s.isPending && <Skeleton className="my-8 h-60 w-full rounded-xl" />}
         {d && (
           <>
-            {d.keys && <Keys keys={d.keys} envs={d.envs} />}
+            <Keys key={scope.app} envs={d.envs} />
+            {a && <Webhook key={`webhook ${scope.app}`} app={a} />}
+            {a && <WardKey key={`ward ${scope.app}`} app={a} />}
             <Row title={t("settings.stream")} description={t("settings.streamHint")}>
               <Facts
                 align="end"
@@ -62,20 +70,6 @@ export function SettingsPage() {
                   d.stream.enabled && [t("settings.subjects"), <Mono>{`${d.stream.subjectPrefix}.>`}</Mono>],
                 ]}
               />
-            </Row>
-            <Row title={t("settings.webhook")} description={t("settings.webhookHint")}>
-              {d.webhook ? (
-                <Facts
-                  align="end"
-                  items={[
-                    [t("settings.status"), d.webhook.usable ? <Badge variant="success">{t("settings.on")}</Badge> : <Badge variant="destructive">{t("settings.badSecret")}</Badge>],
-                    [t("settings.host"), <Mono>{d.webhook.host}</Mono>],
-                    [t("nav.pages.events"), d.webhook.events?.length ? <span className="flex flex-wrap justify-end gap-1.5">{d.webhook.events.map((e) => <Badge key={e} variant="secondary" className="font-mono">{e}</Badge>)}</span> : t("settings.everyEvent")],
-                  ]}
-                />
-              ) : (
-                <p className="text-sm text-muted-foreground">{t("settings.noWebhook")}</p>
-              )}
             </Row>
             <Row title={t("settings.platforms")} description={t("settings.platformsHint")}>
               {d.platforms?.length ? (
@@ -112,6 +106,8 @@ export function SettingsPage() {
             </Row>
           </>
         )}
+        <Appearance />
+        {a && me.settings && <Delete app={a} />}
       </Settings>
     </>
   );

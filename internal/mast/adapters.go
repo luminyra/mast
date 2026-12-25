@@ -18,6 +18,7 @@ import (
 	"github.com/luminyra/mast/internal/adapter/audit"
 	"github.com/luminyra/mast/internal/adapter/ids"
 	"github.com/luminyra/mast/internal/adapter/limits"
+	"github.com/luminyra/mast/internal/adapter/live"
 	"github.com/luminyra/mast/internal/adapter/outbound"
 	"github.com/luminyra/mast/internal/adapter/persistence"
 	appevents "github.com/luminyra/mast/internal/application/events"
@@ -33,7 +34,6 @@ import (
 	"github.com/luminyra/silo"
 	"github.com/luminyra/srv"
 	"github.com/luminyra/wake"
-	wardsdk "github.com/luminyra/ward/sdk"
 	natsgo "github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"go.opentelemetry.io/otel/metric"
@@ -110,6 +110,9 @@ func registerAdapters(c *ioc.Container) {
 	c.Provide(func(c *ioc.Container) (*persistence.ExperimentStore, error) {
 		return persistence.NewExperimentStore(c.Need[*cask.DB]()), nil
 	})
+	c.Provide(func(c *ioc.Container) (*persistence.SettingsStore, error) {
+		return persistence.NewSettingsStore(c.Need[*cask.DB]()), nil
+	})
 	c.Provide(func(c *ioc.Container) (*outbox.Outbox, error) {
 		return outbox.New(c.Need[*cask.DB]().Pool(), outbox.Config{Table: persistence.OutboxTable, Dialect: outbox.Postgres})
 	})
@@ -156,7 +159,7 @@ func registerAdapters(c *ioc.Container) {
 			Outbox:  box,
 			Queue:   c.Need[*hail.Queue](),
 			Prefix:  cfg.Events.SubjectPrefix,
-			Accepts: cfg.AcceptsWebhook,
+			Accepts: c.Need[*live.Settings]().Accepts,
 			IDs:     c.Need[eventIDGen]().Next,
 		}, nil
 	})
@@ -193,28 +196,7 @@ func registerAdapters(c *ioc.Container) {
 		}
 		return membership{discoverer: d, announcer: a, identity: id}, nil
 	})
-	c.Provide(func(c *ioc.Container) (*wardsdk.Verifier, error) {
-		cfg := c.Need[Config]()
-		if cfg.Auth.Issuer == "" && cfg.Auth.JWKSURL == "" {
-			return nil, nil
-		}
-		jwks := cfg.Auth.JWKS
-		if id := c.Need[membership]().identity; id != nil {
-			jwks.Client = id.HTTPClient("ward")
-		}
-		v, err := wardsdk.NewVerifier(wardsdk.VerifierConfig{
-			Issuer:         cfg.Auth.Issuer,
-			Apps:           cfg.TokenApps(),
-			JWKSURL:        cfg.Auth.JWKSURL,
-			JWKS:           jwks,
-			Leeway:         cfg.Auth.Leeway,
-			GatewaySecrets: cfg.Auth.GatewaySecrets,
-		})
-		if err != nil {
-			return nil, srv.UsageError(fmt.Errorf("auth: %w", err))
-		}
-		return v, nil
-	})
+	registerSettings(c)
 	c.Provide(func(c *ioc.Container) (natsConn, error) {
 		// mast serves flags and takes events without NATS: what it publishes
 		// waits in the outbox, and the platform's events in their streams. So

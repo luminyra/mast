@@ -58,38 +58,89 @@ Events that are already stored or archived stay as they are, until [their user i
 ## Quick start
 
 ```sh
-./deploy/dev.sh                    # generates deploy/mast.local.toml with fresh mo_, mk_ and mr_ keys
-go run ./cmd/mast check -config deploy/mast.toml
-make dev                           # starts PostgreSQL, NATS and mast (:8080 HTTP/edge, :9090 gRPC, :9100 internal)
+./deploy/dev.sh      # writes deploy/mast.local.toml with an operator's key, mo_, and a key for [secrets]
+make dev             # starts PostgreSQL, NATS and mast (:8080 HTTP/edge, :9090 gRPC, :9100 internal)
+
+# The app and its key, as the console does it. The answer to the second has the key, this once.
+curl http://localhost:8080/v1/admin/apps -H "Authorization: Bearer $OPERATOR_KEY" -d '{"appId":"demo"}'
+curl http://localhost:8080/v1/admin/apps/demo/keys -H "Authorization: Bearer $OPERATOR_KEY" \
+  -d '{"name":"checkout","kind":"APP_KEY_KIND_READ","env":"prod"}'
 ```
 
-mast reads the file that `-config` or `MAST_CONFIG` names, `deploy/mast.toml` when neither is there, and then the `MAST_` variables, which override it; `mast -h` lists them. `${VAR}` in the file is replaced with the variable `VAR`, and `$${` stands for a literal `${`. Apps, operators and platform streams can only be set in the file. An argument that is not a flag or a subcommand, such as `mast chekc -config prod.toml`, is an error with exit code 2.
+mast reads the file that `-config` or `MAST_CONFIG` names, `deploy/mast.toml` when neither is there, and then the `MAST_` variables, which override it; `mast -h` lists them. `${VAR}` in the file is replaced with the variable `VAR`, and `$${` stands for a literal `${`. Operators and platform streams can only be set in the file. `mast check` validates it. An argument that is not a flag or a subcommand, such as `mast chekc -config prod.toml`, is an error with exit code 2.
 
 Each replica needs a `node_id` of its own, 0 to 1023 (`MAST_NODE_ID`), since the IDs it makes depend on it. A second replica with the same one does not start and says who has it; after a crash the `node_id` is free again within 30 seconds, for which mast waits as it starts. Where an orchestrator starts a new replica before it stops the old one, have it stop the old one first or give them different IDs.
 
-mast takes whatever arrives on a platform stream for an event of that service, for any app and without a limit. Use NATS accounts or permissions so that only ward, till, lark and murmur can publish on `ward.events.>`, `till.events.>`, `lark.events.>` and `murmur.events.>`, or on the subjects that their `subject_prefix` names.
+mast takes whatever arrives on a platform stream for an event of that service, for any app that it serves and without a limit. Events that came before an app was added were passed over; have mast read the stream again for them, by deleting its consumer there: none counts twice. Use NATS accounts or permissions so that only ward, till, lark and murmur can publish on `ward.events.>`, `till.events.>`, `lark.events.>` and `murmur.events.>`, or on the subjects that their `subject_prefix` names.
+
+## Apps
+
+Which apps of ward mast serves, with their keys and webhooks, is in the database. Set them up in the console, on the pages Apps and Settings, or through [`AdminService`](api/proto/mast/admin/v1/admin.proto) under `/v1/admin/apps` with an operator's key. A change holds at the replica that takes it at once, and at the others within about a second, without a restart.
+
+- **An app is added by its ID at ward**, which mast asks whether it has the app. Its name and icon are ward's. Without `auth.issuer` and `ward.origin` there is no ward to ask, and any ID is taken.
+- **Turning an app off** closes it to its keys and its users with `MAST_APP_DISABLED`, at the edge with 403. Its events are not taken, those of the platform included, and are not made up for later; its webhook gets none, and what waits for it is dropped. What is stored stays, and people with a role in mast and operators can still read and change it. Users whom ward deletes are deleted all the same.
+- **It turns no feature off.** Backends go on with the flags that they have. [Kill the flag](#what-happens-when-you-roll-back) for that.
+- **Only an app that nothing is stored of can be deleted.**
+- **Changes take `mast.settings`**, a role apart from those that publish: see [who may do what](#who-may-do-what). Each is in the app's audit log, by the names of what changed and without a value.
+
+| Change | At the replica that takes it | At the others |
+| --- | --- | --- |
+| An app turned off, a key revoked: new calls | at once | within about a second |
+| The same, for a backend that waits for a release | within 2 seconds | within 3 |
+
+**What the Go SDK does when it is refused**, by a revoked key or an app that is off: it goes on with the flags in memory, tries again every 2 seconds and logs `mast flag sync failed`. Restarted, it reads its `CachePath`. Only without that file do flags have the defaults of the code. Clients of `sail` keep their last snapshot too.
+
+**While the database is away**, apps and keys are those from before. Snapshots and evaluations are answered with the release that the replica served last; an environment that it has not served since it started is an error, never one without flags. Backends that sync get an error and go on with what they have.
+
+### Webhooks
+
+mast posts an app's events to its webhook, signed as [Standard Webhooks](https://www.standardwebhooks.com). It makes the signing secret, and shows it once. Another address gets another secret, so that nobody has the one of the receiver before. A rotation keeps the secret before in use for 24 hours, or up to 7 days.
+
+The address must be `https`. mast refuses internal networks, also when a name leads there, unless the configuration lists them, which the console cannot change; those listed may do without TLS:
+
+```toml
+[webhooks]
+allow_networks = ["10.1.2.3/32"]
+```
+
+### The key for secrets
+
+Signing secrets of webhooks and the apps' keys at ward are sealed in the database with the key of `[secrets]`, a webhook's together with its address, so that whoever can only write to the database cannot have it sent elsewhere. `mast keygen` makes one:
+
+```toml
+[secrets]
+key_file = "/etc/mast/secrets.key"
+```
+
+Keep a copy apart from the backups of the database. Without the key, webhooks and keys at ward have to be entered again, and all else works on: apps' own keys are kept as digests alone.
+
+To replace it, name the new one `key_id = "2"`, list the old one under `previous = { "1" = "…" }`, and restart every replica; mast seals everything again as it starts. **Restart one more time when all replicas have the new key**, and take the old one out once the log says `every stored secret is sealed with the current key`: a replica that still had the old key may have saved something meanwhile.
+
+A webhook whose settings cannot be read or opened goes on as it was before, or its events wait when mast has just started. The console says so, the log has an ERROR, and all other apps are as they should be.
+
+### Moving apps out of the configuration file
+
+Until v0.3.0 the apps were in the configuration file, as `[[apps]]` and `ward.secret_keys`. mast does not start with them any more. Move them once, with mast stopped:
+
+```sh
+mast keygen > secrets.key                        # for [secrets] of the new file
+mast import old.toml -config mast.toml           # says what it would move
+mast import old.toml -yes -config mast.toml
+```
+
+`old.toml` is the file as it was, and `mast.toml` the same without `[[apps]]` and `ward.secret_keys` and with `[secrets]`. All goes in or nothing. The keys go on working; since mast has only their digests, the file from before is the last place that has them.
 
 ## Keys
 
-Keys are in the configuration file and change with a restart. To revoke one, take it out of the file and restart mast.
+Make and revoke keys in the console, on an app's settings page. A key is shown once, when it is made; after that, its name, what it may do and its last four characters. An app may have 50.
 
-| Key | Under `[[apps]]` | What its holder can do |
-| --- | --- | --- |
-| Read-only, `mr_` | `read_keys.<env>` | Sync and evaluate published flags, report events and instances, and link an anonymous ID to a user, in that app and environment. Any other call fails with `MAST_READ_ONLY_KEY`, another environment with `MAST_KEY_ENVIRONMENT`, and another app with `MAST_FORBIDDEN`. |
-| App, `mk_` | `keys` | The same, and all that a publisher does: publish, kill, roll back, and change drafts, schemas and experiments, in every environment of the app. |
-| Operator, `mo_` | `[operators]`, not `[[apps]]` | Everything, in every app. |
+| Key | What its holder can do |
+| --- | --- |
+| Read-only, `mr_`, of one environment | Sync and evaluate published flags, report events and instances, and link an anonymous ID to a user, in that app and environment. Any other call fails with `MAST_READ_ONLY_KEY`, another environment with `MAST_KEY_ENVIRONMENT`, and another app with `MAST_FORBIDDEN`. |
+| Publishing, `mk_` | The same, and all that a publisher does: publish, kill, roll back, and change drafts, schemas and experiments, in every environment of the app. It makes no keys and sets up nothing else. |
+| Operator, `mo_` | Everything, in every app. It is in the configuration file, under `[operators]`, and changes with a restart; `mast key -operator` makes one. |
 
-```toml
-[[apps]]
-id = "shop"
-keys = ["mk_…"]             # optional
-read_keys.prod = ["mr_…"]   # several while you replace one
-read_keys.staging = ["mr_…"]
-```
-
-Give apps a read-only key: the Go SDK needs no more. `mast key -read-only` makes one, and so does New key on the console's settings page, in the browser and without sending it to mast. That page also lists the keys of an app, by what they may do and their last four characters.
-
-A read-only key has `mr_` and at least 32 letters, digits, `-` and `_`.
+Give apps a read-only key: the Go SDK needs no more. To replace one, make the new one, give it to the app, and then revoke the old one.
 
 What an app reports is not kept apart by environment in three ways, so a read-only key of one can affect the others:
 
@@ -102,7 +153,8 @@ What an app reports is not kept apart by environment in three ways, so a read-on
 Besides the holders of [keys](#keys), people call mast with an access token of ward's, or behind a gateway that signs who they are. What they may do depends on the ward app the token is of:
 
 - **Roles in mast** are `viewer`, `editor` and `publisher`. A user gets one by a role in the ward app that `auth.console_app` names: `mast.viewer`, `mast.editor` or `mast.publisher`, or [others that you list](#the-consoles-app). They count in every app mast serves.
-- **Roles of any other app are that app's own.** A `viewer` or `publisher` of your shop is nobody in particular to mast, in the shop's flags too, though rules may of course ask for the role. So give the console an app of its own in ward, not one of those under `[[apps]]`.
+- **`mast.settings`** lets its holder set up [apps](#apps), their keys and webhooks, and see everything besides. It publishes nothing by itself, and a publisher sets up nothing without it; whoever has to do both needs both. Give it with care: its holder can make an `mk_` key, and publish with that.
+- **Roles of any other app are that app's own.** A `viewer` or `publisher` of your shop is nobody in particular to mast, in the shop's flags too, though rules may of course ask for the role. So give the console an app of its own in ward, not one of those that mast serves.
 - **Everybody else** with a token of an app is a user of that app, and does what is theirs alone.
 
 | Call | User of the app | `mr_` key | Role in mast, at least |
@@ -116,8 +168,10 @@ Besides the holders of [keys](#keys), people call mast with an access token of w
 | `GetDraft`, `DiffDraft`, `GetRelease`, `ListReleases`, `ListInstances`, `ListAudit`, `ListSchemas`, `ListRecentEvents`, `ListIngestErrors`, `QueryMetricSeries`, `GetExperiment`, `ListExperiments`, `GetExperimentResults`; the console's `/v1/me` and `…/settings` | no | no | `viewer` |
 | `PutDraft`, `DiscardDraft`, `RegisterSchema`, `DeleteSchema`, `CreateExperiment` | no | no | `editor` |
 | `PublishRelease`, `RollbackRelease`, `KillFlag`, `StartExperiment`, `PauseExperiment`, `ConcludeExperiment` | no | no | `publisher` |
+| `AdminService`: `ListApps`, `GetApp`, `ListAppKeys` | no | no | `viewer` |
+| `AdminService`: everything else | no | no | `mast.settings` |
 
-An app's `mk_` key may do all of it for its app, and an operator's for every app. `GET /v1/login`, which says where the console signs in, is open to everybody. The same holds over gRPC and HTTP. It is declared in [`access.go`](internal/port/rpc/access.go) and with the endpoints of the console and the edge, and a call that is not declared is refused to everybody, operators included.
+An app's `mk_` key may do all of it for its app but for `AdminService`, which is closed to the keys of apps. An operator's may do all of it for every app. `GET /v1/login`, which says where the console signs in, is open to everybody. The same holds over gRPC and HTTP. It is declared in [`access.go`](internal/port/rpc/access.go) and with the endpoints of the console and the edge, and a call that is not declared is refused to everybody, operators included.
 
 What is a user's own:
 
@@ -136,6 +190,7 @@ What is a user's own:
 | `auth.viewer_roles` | `["mast.viewer", "viewer"]` | `viewer` |
 | `auth.editor_roles` | `["mast.editor", "editor"]` | `editor` |
 | `auth.publisher_roles` | `["mast.publisher", "publisher", "admin", "operator"]` | `publisher` |
+| `auth.settings_roles` | `["mast.settings"]` | `viewer` who may [set up apps](#apps) |
 
 Of several, the strongest counts. `/v1/me` answers `viewer`, `editor` or `publisher`, whatever the name in ward.
 
@@ -156,7 +211,7 @@ publisher_roles = ["mast.publisher"]
 
 Or set `MAST_AUTH_VIEWER_ROLES`, `MAST_AUTH_EDITOR_ROLES` and `MAST_AUTH_PUBLISHER_ROLES`, each a list with commas. An empty list in the file gives nobody the role.
 
-`mast check` warns when `auth.console_app` is unset, has space around it, is served under `[[apps]]` too, or is unknown to ward, which it asks at `auth.issuer`. It follows no redirect there, and says where one leads. It also warns when some of the lists take only names of mast's own while another still takes a plain one. With the defaults it says nothing, since it cannot tell whether the app is shared.
+`mast check` warns when `auth.console_app` is unset, has space around it, or is unknown to ward, which it asks at `auth.issuer`. It follows no redirect there, and says where one leads. It also warns when some of the lists take only names of mast's own while another still takes a plain one. With the defaults it says nothing, since it cannot tell whether the app is shared. That mast serves the console's app too, it logs when it starts, and the console says.
 
 ### Anonymous visitors
 
@@ -259,12 +314,7 @@ mast user status APP [-config FILE]
 
 `mast user delete shop` lists them, with how much is stored of each, and changes nothing. With `-yes` it asks ward again and deletes them, and returns when nothing in PostgreSQL has them; the archive follows with its job. The mast that serves can go on meanwhile. Without IDs it goes through every user that mast has something of. With IDs it looks at those alone, by the same rules; one who was deleted before is gone through again, which does no harm.
 
-It asks ward with a secret key of the app, at `ward.origin`, or at `auth.issuer` when that is not set:
-
-```toml
-[ward]
-secret_keys = { shop = "sk_…" }
-```
+It asks ward with a secret key of the app, at `ward.origin`, or at `auth.issuer` when that is not set. Enter the key on the app's settings page in the console; one that only reads, `rk_`, is enough.
 
 It deletes only whom ward clearly says it does not have, by ward's own kind of ID, and nobody when the key is not the app's or when ward knows none of the app's users, which looks like the wrong ward. Without IDs it also stops when somebody whom ward does not have was made after everyone whom it has, which looks like a ward on old data: it lists them with when they were made, for you to compare and to name. It ends with 0 when all is done or listed, 1 when some could not be settled or it stopped, and 2 for a mistake in the command or the configuration. Machines are left alone: what mast has of them says nothing of a person.
 

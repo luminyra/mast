@@ -1,7 +1,6 @@
 package mast
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -15,10 +14,12 @@ import (
 
 	"github.com/luminyra/cask"
 	"github.com/luminyra/ioc"
+	"github.com/luminyra/mast/internal/adapter/persistence"
 	appevents "github.com/luminyra/mast/internal/application/events"
 	appflags "github.com/luminyra/mast/internal/application/flags"
 	domain "github.com/luminyra/mast/internal/domain/events"
 	"github.com/luminyra/mast/internal/port/platform"
+	"github.com/luminyra/seal/safe"
 	"github.com/luminyra/seal/workload"
 	"github.com/luminyra/srv"
 	"github.com/luminyra/ward/sdk/leavers"
@@ -67,9 +68,13 @@ func EraseUsers(ctx context.Context, args []string, o Options, app string, ids [
 		if err != nil {
 			return err
 		}
-		key, origin := cfg.Ward.SecretKeys[app], cmp.Or(cfg.Ward.Origin, cfg.Auth.Issuer)
-		if key == "" || origin == "" {
-			return srv.UsageError(fmt.Errorf("asking ward takes ward.secret_keys of %q, and ward.origin or auth.issuer", app))
+		origin := cfg.wardOrigin()
+		if origin == "" {
+			return srv.UsageError(errors.New("asking ward takes ward.origin or auth.issuer in the configuration"))
+		}
+		key, err := wardKeyOf(ctx, c, app)
+		if err != nil {
+			return err
 		}
 		link, err := workload.New(cfg.Identity, "mast", slog.Default())
 		if err != nil {
@@ -108,6 +113,30 @@ func EraseUsers(ctx context.Context, args []string, o Options, app string, ids [
 		}
 		return err
 	})
+}
+
+// wardKeyOf returns the key of app at ward.
+func wardKeyOf(ctx context.Context, c *ioc.Container, app string) (string, error) {
+	store, err := c.Resolve[*persistence.SettingsStore]()
+	if err != nil {
+		return "", err
+	}
+	keys, err := c.Resolve[*safe.Keyring]()
+	if err != nil {
+		return "", err
+	}
+	a, _, err := store.App(ctx, app)
+	if err != nil {
+		return "", err
+	}
+	key, err := a.OpenWardKey(keys)
+	if err != nil {
+		return "", srv.UsageError(fmt.Errorf("the key of %q at ward cannot be opened with the keys of [secrets]: enter it again in the console", app))
+	}
+	if key == "" {
+		return "", srv.UsageError(fmt.Errorf("asking ward takes a secret key of %q at ward: enter one in the app's settings in the console", app))
+	}
+	return key, nil
 }
 
 // stored tells what mast has of the users of an app.
@@ -255,20 +284,20 @@ func status(ctx context.Context, events *appevents.Service, flags *appflags.Serv
 // Nothing listens, and no job runs.
 func offline(ctx context.Context, args []string, o Options, app string, fn func(*ioc.Container, *appevents.Service, *appflags.Service) error) error {
 	return assemble(ctx, args, o, func(c *ioc.Container) error {
-		cfg, err := c.Resolve[Config]()
-		if err != nil {
-			return err
-		}
-		if !slices.Contains(cfg.AppIDs(), app) {
-			return srv.UsageError(fmt.Errorf("app %q is not in the configuration", app))
-		}
 		db, err := c.Resolve[*cask.DB]()
 		if err != nil {
 			return err
 		}
 		// The tables are the serving mast's to make.
-		if _, err := db.Get[int](ctx, `SELECT count(*) FROM erasure_key`, cask.Args{}); err != nil {
+		if _, err := db.Get[int](ctx, `SELECT count(*) FROM settings_revision`, cask.Args{}); err != nil {
 			return fmt.Errorf("this version of mast has not started on the database: %w", err)
+		}
+		// An app that is turned off is served here: its users are deleted too.
+		switch _, there, err := persistence.NewSettingsStore(db).App(ctx, app); {
+		case err != nil:
+			return err
+		case !there:
+			return srv.UsageError(fmt.Errorf("mast does not serve an app %q", app))
 		}
 		events, err := c.Resolve[*appevents.Service]()
 		if err != nil {

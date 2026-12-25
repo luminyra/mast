@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/netip"
-	"slices"
 	"time"
 
 	appevents "github.com/luminyra/mast/internal/application/events"
@@ -52,8 +51,7 @@ func (ig *Ingester) Ingest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	appID := r.PathValue("app_id")
-	if len(ig.Base.AllowedApps) > 0 && !slices.Contains(ig.Base.AllowedApps, appID) {
-		writeError(w, http.StatusNotFound, "unknown app")
+	if !ig.Base.serves(w, appID) {
 		return
 	}
 

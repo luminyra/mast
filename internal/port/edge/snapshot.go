@@ -23,11 +23,17 @@ import (
 	wardsdk "github.com/luminyra/ward/sdk"
 )
 
+// Apps are the apps that mast serves now, which operators change.
+type Apps interface {
+	// App reports whether mast serves an app, and whether it is turned on.
+	App(id string) (on, served bool)
+}
+
 // Handler serves /v1/edge/apps/{app_id}/envs/{env}/snapshot and /v1/edge/apps/{app_id}/events.
 type Handler struct {
 	Flags          *appflags.Service
-	Verifier       *wardsdk.Verifier
-	AllowedApps    []string
+	Verifier       rpc.Verifier // nil without ward
+	Apps           Apps
 	AllowedOrigins []string
 	Logger         *slog.Logger
 }
@@ -44,8 +50,7 @@ func (h *Handler) Snapshot(w http.ResponseWriter, r *http.Request) {
 	if env == "" {
 		env = "prod"
 	}
-	if len(h.AllowedApps) > 0 && !slices.Contains(h.AllowedApps, appID) {
-		writeError(w, http.StatusNotFound, "unknown app")
+	if !h.serves(w, appID) {
 		return
 	}
 
@@ -75,6 +80,19 @@ func (h *Handler) Snapshot(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(body)
+}
+
+// serves reports whether mast serves an app, and answers when it does not. A
+// client keeps the flags that it has.
+func (h *Handler) serves(w http.ResponseWriter, appID string) bool {
+	on, served := h.Apps.App(appID)
+	switch {
+	case !served:
+		writeError(w, http.StatusNotFound, "unknown app")
+	case !on:
+		writeError(w, http.StatusForbidden, "this app is turned off")
+	}
+	return on && served
 }
 
 // fail answers with the status that err stands for: 429 over the rate limit,

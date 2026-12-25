@@ -10,6 +10,7 @@ const (
 	CodeConflict        = "MAST_CONFLICT"
 	CodeRateLimited     = "MAST_RATE_LIMITED"
 	CodeUnavailable     = "MAST_UNAVAILABLE"
+	CodePrecondition    = "MAST_FAILED_PRECONDITION"
 )
 
 // NotFound reports that what the caller names does not exist.
@@ -24,6 +25,9 @@ func RateLimited(msg string) error { return coded(CodeRateLimited, msg) }
 
 // Unavailable reports that the caller has to try again later.
 func Unavailable(msg string) error { return coded(CodeUnavailable, msg) }
+
+// Precondition reports that what the caller names is not in a state for it.
+func Precondition(msg string) error { return coded(CodePrecondition, msg) }
 
 // Invalid reports a request that cannot be taken. err, which may be nil, is
 // the cause, for the log.

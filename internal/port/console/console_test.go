@@ -12,6 +12,7 @@ import (
 
 	"github.com/luminyra/mast/internal/port/console"
 	"github.com/luminyra/mast/internal/port/rpc"
+	"github.com/luminyra/mast/internal/testkit/static"
 )
 
 func get(t *testing.T, h http.Handler, path, token string, into any) int {
@@ -33,11 +34,10 @@ func get(t *testing.T, h http.Handler, path, token string, into any) int {
 func TestHandler(t *testing.T) {
 	envs := func(context.Context, string) ([]string, error) { return []string{"canary", "prod", "Bad!"}, nil }
 	h := &console.Handler{
-		Auth:     rpc.NewAuth([]string{"shop", "blog"}, map[string][]string{"shop": {"mk_shop"}}, map[string]map[string][]string{"shop": {"prod": {"mr_shop"}}}, map[string]string{"ops": "mo_ops"}, nil),
-		Login:    &console.Login{Issuer: "https://auth.example.com", ClientID: "console"},
-		Settings: func(string) console.Settings { return console.Settings{} },
-		Envs:     func(ctx context.Context, app string) ([]string, error) { return envs(ctx, app) },
-		Logger:   slog.New(slog.DiscardHandler),
+		Auth:   rpc.NewAuth(static.New("shop", "blog").Publish("shop", "mk_shop").Read("shop", "prod", "mr_shop"), map[string]string{"ops": "mo_ops"}, nil),
+		Login:  &console.Login{Issuer: "https://auth.example.com", ClientID: "console"},
+		Envs:   func(ctx context.Context, app string) ([]string, error) { return envs(ctx, app) },
+		Logger: slog.New(slog.DiscardHandler),
 	}
 	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
 	srv := h.Wrap(next)
@@ -50,7 +50,7 @@ func TestHandler(t *testing.T) {
 		t.Errorf("me without a token = %d, want 401", code)
 	}
 	var me console.Me
-	if code := get(t, srv, "/v1/me", "mo_ops", &me); code != http.StatusOK || me.Role != "publisher" || !slices.Equal(me.Apps, []string{"shop", "blog"}) {
+	if code := get(t, srv, "/v1/me", "mo_ops", &me); code != http.StatusOK || me.Role != "publisher" || !me.Settings || !slices.Equal(me.Apps, []string{"shop", "blog"}) {
 		t.Errorf("me = %d, %+v", code, me)
 	}
 	var settings console.Settings
@@ -82,7 +82,7 @@ func TestUndeclaredRoutesAreRefused(t *testing.T) {
 		t.Cleanup(func() { delete(console.Routes, pattern) })
 	}
 	h := &console.Handler{
-		Auth:   rpc.NewAuth([]string{"shop"}, map[string][]string{"shop": {"mk_shop"}}, map[string]map[string][]string{"shop": {"prod": {"mr_shop"}}}, map[string]string{"ops": "mo_ops"}, nil),
+		Auth:   rpc.NewAuth(static.New("shop").Publish("shop", "mk_shop").Read("shop", "prod", "mr_shop"), map[string]string{"ops": "mo_ops"}, nil),
 		Logger: slog.New(slog.DiscardHandler),
 	}
 	srv := h.Wrap(http.NotFoundHandler())

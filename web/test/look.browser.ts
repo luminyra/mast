@@ -1,0 +1,195 @@
+/*
+ * Builds the console and opens it on the made-up data of look/, under the
+ * policy it is served with: every page in both languages and schemes, at three
+ * widths, through axe; its other states; what it says of them; and a walk
+ * by the keyboard.
+ *
+ *   pnpm exec playwright install chromium && pnpm test:browser
+ */
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { after, before, describe, test } from "node:test";
+import { type Browser, type BrowserContextOptions, chromium, type Page } from "playwright";
+import { build, preview, type PreviewServer } from "vite";
+
+const axe = await readFile(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
+const shop = "01a2a202-8d43-7a49-bd6d-8588e016ad4d/prod";
+const notes = "01a2a202-8d51-76f5-a2d8-edf9261bb394/prod"; // turned off, with settings that cannot be read
+const pages = [shop, `${shop}/flags`, `${shop}/flags/checkout.one-page`, `${shop}/draft`, `${shop}/releases`, `${shop}/evaluate`, `${shop}/experiments`, `${shop}/events`, `${shop}/schemas`, `${shop}/rejected`, `${shop}/instances`, `${shop}/audit`, `${shop}/apps`, `${shop}/settings`, `${notes}/settings`];
+const looks = [
+  { locale: "en-US", colorScheme: "light", viewport: { width: 1440, height: 900 } },
+  { locale: "zh-CN", colorScheme: "light", viewport: { width: 1024, height: 768 } },
+  { locale: "zh-CN", colorScheme: "dark", viewport: { width: 390, height: 844 } },
+  { locale: "en-US", colorScheme: "dark", viewport: { width: 1440, height: 900 } },
+] satisfies BrowserContextOptions[];
+
+let browser: Browser;
+let server: PreviewServer;
+let base: string;
+let dist: string;
+before(async () => {
+  const configFile = path.join(import.meta.dirname, "../look/vite.config.ts");
+  dist = await mkdtemp(path.join(tmpdir(), "mast-look-"));
+  const options = { configFile, logLevel: "error", build: { outDir: dist, emptyOutDir: true, reportCompressedSize: false } } as const;
+  await build(options);
+  [browser, server] = await Promise.all([chromium.launch(), preview({ ...options, preview: { port: 0 } })]);
+  base = `http://127.0.0.1:${(server.httpServer.address() as { port: number }).port}`;
+});
+after(async () => {
+  await browser.close();
+  await server.close();
+  await rm(dist, { recursive: true });
+});
+
+// open is a new browser at a page of the console, signed in, with what went wrong.
+async function open(address: string, look: BrowserContextOptions = {}, state = "") {
+  const context = await browser.newContext({ locale: "en-US", reducedMotion: "reduce", ...look });
+  if (state) await context.addCookies([{ name: "look", value: state, url: base }]);
+  const page = await context.newPage();
+  const problems: string[] = [];
+  page.on("console", (m) => m.type() === "error" && !/status of [45]/.test(m.text()) && problems.push(m.text()));
+  page.on("pageerror", (e) => problems.push(e.message));
+  await page.addInitScript(() => sessionStorage.setItem("mast.session", JSON.stringify({ access_token: "look", id_token: "a.b.c", expires_at: Date.now() + 8e7, issuer: location.origin, client_id: "look" })));
+  await page.goto(`${base}/#/${address}`);
+  // The heading of the page itself: what stands in for it while it loads is a status.
+  await page.locator(state === "slow" ? "[data-slot=sidebar-wrapper] h1" : "h1:not([role=status] *)").first().waitFor({ state: "attached" });
+  return { page, problems, close: () => context.close() };
+}
+
+async function audit(page: Page): Promise<string[]> {
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity));
+  // Through the debugger, as the page's policy lets no other script in.
+  await page.evaluate(axe);
+  return page.evaluate(async () => {
+    // @ts-expect-error axe is a global of the script above.
+    const { violations } = await axe.run(document, {
+      runOnly: ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa", "best-practice"],
+      // The addresses of pages are in the hash, which axe takes for skip links.
+      rules: { "target-size": { enabled: false }, "skip-link": { enabled: false }, region: { enabled: !document.querySelector("[role=menu],[role=listbox],[data-sonner-toast]") } },
+    });
+    return violations.flatMap((v: { id: string; nodes: { target: string[]; failureSummary: string }[] }) => v.nodes.map((n) => `${v.id} ${n.target}: ${n.failureSummary.split("\n")[1]}`));
+  });
+}
+
+async function sound({ page, problems }: { page: Page; problems: string[] }) {
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "nothing runs off the side");
+  assert.equal(await page.locator("h1").count(), 1, "one h1");
+  assert.deepEqual(await audit(page), []);
+  assert.deepEqual(problems, []);
+}
+
+for (const look of looks) {
+  describe(`${look.locale} ${look.colorScheme} ${look.viewport.width}`, { concurrency: 3 }, () => {
+    for (const address of pages) {
+      test(`/${address}`, async () => {
+        const opened = await open(address, look);
+        await opened.page.waitForLoadState("networkidle");
+        await sound(opened);
+        await opened.close();
+      });
+    }
+    for (const state of ["empty", "error", "slow", "fresh", "none", "viewer"]) {
+      test(`when the API is ${state}`, async () => {
+        for (const address of state === "none" ? [""] : [`${shop}/apps`, `${shop}/settings`]) {
+          const opened = await open(address, look, state);
+          if (state !== "slow") await opened.page.waitForLoadState("networkidle");
+          await sound(opened);
+          await opened.close();
+        }
+      });
+    }
+  });
+}
+
+describe("setting up an app", { concurrency: 3 }, () => {
+  const sent = async (page: Page, method: string, act: () => Promise<unknown>) => (await Promise.all([page.waitForRequest((r) => r.method() === method && r.url().includes("/v1/admin/")), act()]))[0];
+
+  test("an app is added, and its settings open", async () => {
+    const { page, close } = await open("", {}, "none");
+    await page.getByRole("button", { name: "Add app" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("App ID").fill(" 01a2a202-8d43-7a49-bd6d-8588e016ad4d ");
+    assert.deepEqual(await audit(page), []);
+    // From here on mast serves it.
+    await page.route("**/v1/me", async (r) => r.fulfill({ json: { ...(await (await r.fetch()).json()), apps: ["01a2a202-8d43-7a49-bd6d-8588e016ad4d"] } }));
+    const made = await sent(page, "POST", () => dialog.getByRole("button", { name: "Add app" }).click());
+    assert.deepEqual(made.postDataJSON(), { appId: "01a2a202-8d43-7a49-bd6d-8588e016ad4d" });
+    await page.waitForURL(`**/#/${shop}/settings`);
+    await page.getByRole("heading", { name: "Settings" }).waitFor();
+    await close();
+  });
+
+  test("a new key is shown once", async () => {
+    const { page, close } = await open(`${shop}/settings`);
+    await page.getByRole("button", { name: "New key" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Make key" }).click();
+    assert.equal(await dialog.getByLabel("Name").getAttribute("aria-invalid"), "true");
+    await dialog.getByLabel("Name").fill("search");
+    const made = await sent(page, "POST", () => dialog.getByRole("button", { name: "Make key" }).click());
+    assert.deepEqual(made.postDataJSON(), { name: "search", kind: "APP_KEY_KIND_READ", env: "prod" });
+    await page.getByText("mr_look").waitFor();
+    assert.deepEqual(await audit(page), []);
+    await page.getByRole("button", { name: "I've saved it" }).click();
+    await page.getByText("mr_look").waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "New key" }).click();
+    await dialog.getByLabel("Name").fill("release tool");
+    await dialog.getByRole("button", { name: "Can publish" }).click();
+    await dialog.getByText("publish, kill and roll back").waitFor();
+    assert.deepEqual(await audit(page), []);
+    const tool = await sent(page, "POST", () => dialog.getByRole("button", { name: "Make key" }).click());
+    assert.deepEqual(tool.postDataJSON(), { name: "release tool", kind: "APP_KEY_KIND_PUBLISH", env: "" });
+    await close();
+  });
+
+  test("revoking a key and turning the app off say what follows first", async () => {
+    const { page, close } = await open(`${shop}/settings`);
+    await page.getByRole("button", { name: "Revoke checkout" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await dialog.getByText("go on with the flags they have").waitFor();
+    assert.deepEqual(await audit(page), []);
+    const gone = await sent(page, "DELETE", () => dialog.getByRole("button", { name: "Revoke" }).click());
+    assert.match(gone.url(), /\/keys\/k1$/);
+    await dialog.waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "Turn off" }).click();
+    await dialog.getByText("kill the flag for that").waitFor();
+    const off = await sent(page, "POST", () => dialog.getByRole("button", { name: "Turn off" }).click());
+    assert.match(off.url(), /:disable$/);
+    await close();
+  });
+
+  test("a webhook keeps its secret unless its address changes", async () => {
+    const { page, close } = await open(`${shop}/settings`);
+    const dialog = page.getByRole("dialog");
+    await page.getByRole("button", { name: "Edit webhook" }).click();
+    await dialog.getByText("Every event taken in").click();
+    assert.equal(await dialog.getByText("Saving makes a new signing secret").count(), 0);
+    const same = await sent(page, "PUT", () => dialog.getByRole("button", { name: "Save" }).click());
+    assert.deepEqual(same.postDataJSON(), { enabled: true, url: "https://api.bookshop.example.com/hooks/mast", eventTypes: ["flag.release.published", "flag.killed", "event.ingested"], revision: "31" });
+    await dialog.waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "Edit webhook" }).click();
+    await dialog.getByLabel("Address").fill("https://elsewhere.example.com");
+    await dialog.getByText("Saving makes a new signing secret").waitFor();
+    assert.deepEqual(await audit(page), []);
+    await sent(page, "PUT", () => dialog.getByRole("button", { name: "Save" }).click());
+    await page.getByText("whsec_look").waitFor();
+    await page.getByRole("button", { name: "I've saved it" }).click();
+    await page.getByRole("button", { name: "New signing secret" }).click();
+    assert.deepEqual(await audit(page), []);
+    const rotated = await sent(page, "POST", () => page.getByRole("alertdialog").getByRole("button", { name: "New signing secret" }).click());
+    assert.deepEqual(rotated.postDataJSON(), { overlapHours: 24 });
+    await close();
+  });
+
+  test("someone who may not set up apps is offered no change", async () => {
+    for (const address of [`${shop}/apps`, `${shop}/settings`]) {
+      const { page, close } = await open(address, {}, "viewer");
+      await page.waitForLoadState("networkidle");
+      assert.equal(await page.getByRole("main").getByRole("button", { name: /add|turn|revoke|new key|webhook|secret|delete|remove|enter|replace/i }).count(), 0, address);
+      await close();
+    }
+  });
+});

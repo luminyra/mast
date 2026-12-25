@@ -57,21 +57,75 @@ All notable changes to mast are documented in this file.
   COMMIT;
   ```
 
+  Then, and for a database of main from before the apps were in it, whose checksum is `0c07a323…`:
+
+  ```sql
+  BEGIN;
+  CREATE TABLE apps (
+      app_id        TEXT PRIMARY KEY,
+      enabled       BOOLEAN NOT NULL DEFAULT true,
+      ward_key      TEXT NOT NULL DEFAULT '',
+      ward_key_hint TEXT NOT NULL DEFAULT '',
+      revision      BIGINT NOT NULL,
+      created_at    TIMESTAMPTZ NOT NULL,
+      updated_at    TIMESTAMPTZ NOT NULL
+  );
+
+  CREATE TABLE app_keys (
+      id         TEXT PRIMARY KEY,
+      app_id     TEXT NOT NULL REFERENCES apps (app_id) ON DELETE CASCADE,
+      name       TEXT NOT NULL,
+      kind       TEXT NOT NULL CHECK (kind IN ('read', 'publish')),
+      env        TEXT NOT NULL DEFAULT '',
+      digest     TEXT NOT NULL UNIQUE,
+      hint       TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL,
+      created_by TEXT NOT NULL DEFAULT '',
+      CHECK ((kind = 'read') = (env <> ''))
+  );
+  CREATE INDEX app_keys_app_idx ON app_keys (app_id, created_at, id);
+
+  CREATE TABLE app_webhooks (
+      app_id     TEXT PRIMARY KEY REFERENCES apps (app_id) ON DELETE CASCADE,
+      enabled    BOOLEAN NOT NULL,
+      settings   JSONB NOT NULL,
+      secrets    TEXT NOT NULL DEFAULT '',
+      hints      JSONB NOT NULL DEFAULT '{}',
+      revision   BIGINT NOT NULL,
+      updated_at TIMESTAMPTZ NOT NULL
+  );
+
+  CREATE TABLE settings_revision (
+      id       BOOLEAN PRIMARY KEY DEFAULT true CHECK (id),
+      revision BIGINT NOT NULL
+  );
+  INSERT INTO settings_revision (revision) VALUES (1);
+  UPDATE cask_migrations SET checksum = '64119e6a89dcf682c8bdc704fd93a1b14ac25aeb8d24f95fdc2d5fd07a379ff3' WHERE version = 1;
+  COMMIT;
+  ```
+
   An older mast does not start on it: go back with the backup. What was deleted meanwhile is then there again, until mast reads ward's events again or [an operator deletes it](README.md#deletions-that-mast-missed).
+- **Move the apps into the database.** mast refuses `[[apps]]`, `ward.secret_keys` and `webhooks.allow_private_networks` in its configuration. After the SQL, and before mast starts, write the new file without them and with `[secrets]`, and run `mast import old.toml -yes -config mast.toml`: see [the README](README.md#moving-apps-out-of-the-configuration-file). Keys, flags, experiments and events stay as they are. To go back, put the file from before back with the backup of the database.
+- Give those who are to set up apps the role `mast.settings` in the console's app. Until somebody has it, an operator's key can.
 - Replace till and mast together, as said under Changed: stop till, let mast take what waits in till's stream, and start both anew. ward, lark and bell can go before or after.
-- The upgrade deletes nobody whom ward deleted before it. Once mast runs, [have `mast user delete` find them](README.md#deletions-that-mast-missed), which takes a secret key of each app from ward, `ward.secret_keys`.
+- The upgrade deletes nobody whom ward deleted before it. Once mast runs, [have `mast user delete` find them](README.md#deletions-that-mast-missed), which takes a secret key of each app from ward, entered in the console.
 - With the archive in S3, let its key list the bucket and get objects besides putting them. In a bucket that keeps old versions, have those expire.
 - Alert on `messaging_client_connected`, since `/readyz` no longer tells that NATS is away, and with the archive on `mast_archive_objects_unreadable_total`.
 - No setting has to change. `archive.erase_every` and `[ward]` are new; take them out before going back to an older mast, which refuses them.
 
 ### Added
 
+- **Apps, their keys and webhooks are set up in the console**, and hold within about a second, without a restart. They are in the database, and `mast.admin.v1.AdminService` under `/v1/admin/apps` changes them. Keys are made by mast, shown once and kept as digests. An app can be turned off, which is `MAST_APP_DISABLED` to its keys and users. See [Apps](README.md#apps).
+- The role `mast.settings` (`auth.settings_roles`, `MAST_AUTH_SETTINGS_ROLES`), which it takes to set up apps. A publisher may not without it. `/v1/me` says `settings`.
+- `mast import` moves the apps out of a configuration file from before, once, and `mast keygen` makes the key of `[secrets]`, which seals what mast keeps of others' secrets.
+- Webhooks have signing secrets that mast makes, and that can be rotated while the one before still signs for up to 7 days.
+- Flags are answered while the database is away: snapshots and evaluations have the release that the replica served last. They failed before.
 - `auth.viewer_roles`, `auth.editor_roles` and `auth.publisher_roles` name the roles in the ward app of `auth.console_app` that make somebody a viewer, an editor or a publisher in mast. The defaults take `mast.viewer`, `mast.editor` and `mast.publisher` besides the names of before, so nothing changes until you set them. In an app that several services share, give people only the new names, and [stop taking the plain ones](README.md#the-consoles-app): a `publisher` there could publish in every service. An older mast refuses the three settings: take them out before going back.
 - mast takes every type of event that till and lark send today: `till.subscription.cancellation_needed`, `lark.report.created` and `lark.report.settled` are new. It takes murmur's too, posts, comments, reactions and reports, with a `[[platform]]` named `murmur`. They leave out what anyone wrote.
 - `mast check` warns when one of these lists still takes a plain name while another takes only mast's own.
 - `Events.AppID` of the SDK: a receiver that serves one app names it, and events of any other are logged and dropped.
 - **When ward deletes a user, mast deletes what it stores of them**: their anonymous IDs at once, and then, in the background, who they were in stored events, rejected events, queues and the archive. Metric series and experiments keep their numbers. Events of theirs that arrive late or again are not taken, and linking an anonymous ID to them fails with `MAST_CONFLICT`. The README says [what is deleted, replaced and kept, and for how long](README.md#when-a-user-is-deleted). mast stored `user.deleted` as an event and did no more.
-- `mast user delete` finds and deletes users whose deletion mast missed: it asks ward about each that it has something of, with `ward.secret_keys` at `ward.origin`, and only lists them without `-yes`. `mast user status` shows what is under way and which flag rules name a deleted user. mast changes no rule on its own, and logs a warning.
+- `mast user delete` finds and deletes users whose deletion mast missed: it asks ward about each that it has something of, with the app's key at `ward.origin`, and only lists them without `-yes`. `mast user status` shows what is under way and which flag rules name a deleted user. mast changes no rule on its own, and logs a warning.
 - `archive.erase_every` (`MAST_ARCHIVE_ERASE_EVERY`), 24 hours by default: how often deleted users are taken out of the archive.
 - `mast_archive_objects_unreadable_total`: objects of the archive that deleted users could not be taken out of, since they could not be read or written. The log has their keys.
 - `NewConsumer`, `Subjects` and `Events.Dove` in the SDK receive mast's events over NATS, with the same functions as the webhook.
@@ -89,6 +143,11 @@ All notable changes to mast are documented in this file.
 
 ### Changed
 
+- `[[apps]]` and `ward.secret_keys` are gone from the configuration, and `webhooks.allow_networks`, a list of networks, takes the place of `webhooks.allow_private_networks`. A webhook's address must be https, unless it is in one of them.
+- `mast key` makes operator keys alone, with `-operator`; `mast check` no longer counts apps.
+- Platform streams take the events of the apps in the database, as they are when an event comes.
+- `/v1/apps/{app_id}/settings` no longer has `keys` and `webhook`: `AdminService` has them.
+- A backend that waits for a release is refused within seconds when its key is revoked.
 - `ward.user.*` events have no `phone_verified`, which ward no longer tells, and `ward.user.deleted` has no properties. Those stored before keep theirs.
 - mast starts without NATS and stays ready while it is away. It went out of service with it, though flags and events need only PostgreSQL, and did not start. Its subscriptions are made when NATS comes, and an account that NATS refuses no longer stops the start: the metric and the log tell.
 - A platform event that mast cannot store, as when PostgreSQL is away, is tried until it can. It was dropped after 50 attempts, about an hour.

@@ -33,27 +33,19 @@ type Me struct {
 	Role    string   `json:"role"`
 	Via     string   `json:"via"` // "ward" or "key"
 	Apps    []string `json:"apps"`
+	// Settings says that they may set up apps, through AdminService.
+	Settings bool `json:"settings"`
 }
 
-// Settings is how the service is set up for one app, read from its
-// configuration. Durations are written as Go writes them, such as "1m0s".
+// Settings is how the service is set up, read from its configuration, and the
+// environments of one app. What else is the app's, AdminService has. Durations are written as Go writes them, such as "1m0s".
 type Settings struct {
 	Envs      []string   `json:"envs"`
-	Keys      []Key      `json:"keys"`
 	Stream    Stream     `json:"stream"`
-	Webhook   *Webhook   `json:"webhook,omitempty"`
 	Platforms []Platform `json:"platforms"`
 	Archive   Archive    `json:"archive"`
 	Rollup    Rollup     `json:"rollup"`
 	Limits    Limits     `json:"limits"`
-}
-
-// Key is an app key of the configuration, by which its holder may be asked
-// to replace it, but not the key itself.
-type Key struct {
-	Kind string `json:"kind"`          // "read" or "publish"
-	Env  string `json:"env,omitempty"` // the only one of a read-only key
-	End  string `json:"end,omitempty"` // its last 4 characters, unless it is short
 }
 
 // Stream is where mast publishes its own events.
@@ -61,14 +53,6 @@ type Stream struct {
 	Enabled       bool   `json:"enabled"`
 	Name          string `json:"name"`
 	SubjectPrefix string `json:"subjectPrefix"`
-}
-
-// Webhook is the app's endpoint. Usable is false when its secret cannot be
-// read, in which case nothing is delivered.
-type Webhook struct {
-	Host   string   `json:"host"`
-	Events []string `json:"events"`
-	Usable bool     `json:"usable"`
 }
 
 // Platform is a stream of another Luminyra service whose events mast takes.
@@ -109,9 +93,10 @@ type Handler struct {
 	Auth *rpc.Auth
 	// Login is nil when no ward signs people in.
 	Login *Login
-	// Settings describes one app; its Envs are filled in by the handler.
-	Settings func(app string) Settings
-	// Envs lists the environments an app has data in.
+	// Settings is how the service is set up; its Envs are filled in by the
+	// handler.
+	Settings Settings
+	// Envs lists the environments an app has data in or keys for.
 	Envs   func(ctx context.Context, app string) ([]string, error)
 	Logger *slog.Logger
 }
@@ -157,7 +142,7 @@ func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	h.write(w, Me{Subject: caller.ID, Name: caller.Name, Role: caller.Role, Via: caller.Via, Apps: caller.Apps})
+	h.write(w, Me{Subject: caller.ID, Name: caller.Name, Role: caller.Role, Via: caller.Via, Apps: caller.Apps, Settings: caller.Settings})
 }
 
 func (h *Handler) settings(w http.ResponseWriter, r *http.Request) {
@@ -167,7 +152,7 @@ func (h *Handler) settings(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	out := h.Settings(app)
+	out := h.Settings
 	out.Envs = slices.Clone(DefaultEnvs)
 	for _, env := range used {
 		if flagdomain.ValidateEnv(env) == nil && !slices.Contains(out.Envs, env) {
