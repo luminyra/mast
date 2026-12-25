@@ -24,7 +24,7 @@ The console is assembled from the same parts as [ward's](https://github.com/lumi
 - the settings page lists the app's keys and makes new ones, read-only unless picked otherwise. A key is made in the browser and shown once, with the line to add to mast's configuration; it is not sent anywhere;
 - saving reads the draft again and changes only the flag at hand. Publishing sends the document that was reviewed. A flag that is killed stays killed in the draft and in a rollback, as mast has it, and only its Restore button takes that back. mast refuses either when the draft or the live release changed meanwhile, and the console then offers to reload.
 
-`pnpm look` serves the console over made-up data (`look/mock.ts`), so no mast has to run; changes are accepted and forgotten.
+`pnpm look` serves the console over made-up data (`look/mock.ts`), so no mast and no ward have to run: it signs in by itself, and changes are accepted and forgotten.
 
 `src/features` holds a folder per page, `src/components` the parts pages share, and `src/lib` the API client, ward sign-in and the logic that `pnpm test` covers. Text is in `src/locales/en.json` and `zh.json`, and a test keeps their keys equal.
 
