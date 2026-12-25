@@ -3,6 +3,7 @@ import { Badge } from "@luminyra/console/ui/badge";
 import type { ComponentProps, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
+import { useApps } from "@/lib/apps";
 import { useScope } from "@/lib/scope";
 
 // EnvBadge is the environment a page is about, or that it is about them all.
@@ -21,5 +22,6 @@ export function EnvBadge({ wide }: { wide?: boolean }) {
 // production thinking it is staging; a page about the whole app is wide.
 export function PageHeader({ wide, mono, badges, ...props }: Pick<ComponentProps<typeof Header>, "title" | "description" | "actions"> & { wide?: boolean; mono?: boolean; badges?: ReactNode }) {
   const { app } = useScope();
-  return <Header {...props} documentTitle={`${props.title} · ${app}`} titleClassName={mono ? "font-mono text-2xl" : undefined} badges={<><EnvBadge wide={wide} />{badges}</>} />;
+  const { name } = useApps()(app);
+  return <Header {...props} documentTitle={`${props.title} · ${name}`} titleClassName={mono ? "font-mono text-2xl" : undefined} badges={<><EnvBadge wide={wide} />{badges}</>} />;
 }

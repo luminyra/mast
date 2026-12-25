@@ -8,6 +8,8 @@ import type { WardTokens } from "@/lib/ward";
 export interface Session {
   config: ConsoleConfig;
   me: Me;
+  // ward is the issuer of the ward they signed in at.
+  ward: string;
   can: (role: Role) => boolean;
   signOut: () => void;
 }

@@ -122,6 +122,7 @@ export function App() {
   const value: Session = {
     config: config.data,
     me: me.data,
+    ward: session.issuer,
     can: (role) => allows(me.data.role, role),
     signOut: () => void signOut(),
   };
