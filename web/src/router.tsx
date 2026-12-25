@@ -1,16 +1,20 @@
 import { NotFound } from "@luminyra/console/not-found";
+import { type RouterPlace, useHost } from "@luminyra/console/embed";
 import type { QueryClient } from "@tanstack/react-query";
-import { createHashHistory, createRootRouteWithContext, createRoute, createRouter, lazyRouteComponent, redirect } from "@tanstack/react-router";
+import { createRootRouteWithContext, createRoute, createRouter, lazyRouteComponent, redirect } from "@tanstack/react-router";
 import { z } from "zod";
 
 import { AuthenticatedLayout } from "@/components/layout/authenticated-layout";
 import type { Session } from "@/context/session";
+import { Start } from "@/features/embed/start";
 import { NoApps } from "@/features/errors/no-apps";
 import { lastScope } from "@/lib/scope";
 
 interface RouterContext {
   session: Session;
   queryClient: QueryClient;
+  // embedded says that the console stands in another page, which picks the app.
+  embedded?: boolean;
 }
 
 // Routes live in the URL's hash, so any static host serves one file for
@@ -20,21 +24,29 @@ interface RouterContext {
 
 const rootRoute = createRootRouteWithContext<RouterContext>()({ notFoundComponent: NotFound });
 
+// Home is where an address without an app leads.
+function Home() {
+  return useHost() ? <Start /> : <NoApps />;
+}
+
 const homeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
   beforeLoad: ({ context }) => {
+    if (context.embedded) return;
     const scope = lastScope(context.session.apps());
     if (scope) throw redirect({ to: "/$app/$env", params: scope, replace: true });
   },
-  component: NoApps,
+  component: Home,
 });
 
 const scopeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/$app/$env",
   beforeLoad: ({ context, params }) => {
-    if (!context.session.apps().includes(params.app)) throw redirect({ to: "/", replace: true });
+    // The links on the first page of a unified console have no session: they
+    // load pages ahead, and show none.
+    if (context.session && !context.session.apps().includes(params.app)) throw redirect({ to: "/", replace: true });
   },
   component: AuthenticatedLayout,
   notFoundComponent: NotFound,
@@ -86,16 +98,21 @@ const routeTree = rootRoute.addChildren([
   ]),
 ]);
 
-export const router = createRouter({
+// makeRouter makes the router of these pages, for a history and the part of the
+// address before them.
+export const makeRouter = (at: RouterPlace) => createRouter({
   routeTree,
-  history: createHashHistory(),
+  ...at,
+  // Whoever renders the router passes the session and query client.
   context: { session: undefined!, queryClient: undefined! },
   defaultPreload: "intent",
   scrollRestoration: true,
 });
 
+export type Router = ReturnType<typeof makeRouter>;
+
 declare module "@tanstack/react-router" {
   interface Register {
-    router: typeof router;
+    router: Router;
   }
 }

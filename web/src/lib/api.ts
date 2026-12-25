@@ -1,7 +1,9 @@
+import type { Connection } from "@luminyra/console/embed";
 import { shareLook } from "@luminyra/console/lib/look";
 import { serverURL } from "@luminyra/console/lib/server";
-import i18next from "i18next";
+import { SessionOver } from "@luminyra/console/lib/ward";
 
+import { i18n } from "@/lib/text";
 import { failureInWords } from "@/lib/words";
 
 // The console is deployed apart from mast. config.json, beside
@@ -36,6 +38,24 @@ let rejected: () => void = () => {};
 export function setBearer(get: () => Promise<string>, onRejected: () => void = () => {}) {
   bearer = get;
   rejected = onRejected;
+}
+
+// connected is the page that this console is embedded in, and what connects
+// it to mast.
+let connected: Connection | null = null;
+
+// connect takes the place of config.json and of signing in at ward, in a page
+// that this console is embedded in.
+export function connect(to: Connection) {
+  connected = to;
+  root = new URL(to.server);
+  setBearer(to.bearer, to.expired);
+}
+
+// connection is where the console was connected to.
+export function connection(): Connection {
+  if (!connected) throw new Error("mast's console is not connected");
+  return connected;
 }
 
 // config reads config.json and points the API at its server.
@@ -77,10 +97,11 @@ export async function request<T>(method: string, path: string, opts: Options = {
   const token =
     opts.token ??
     (await bearer().catch((e: unknown) => {
-      rejected();
-      throw e;
+      const error = e instanceof SessionOver ? new ApiError(401, e.message) : e;
+      if (error instanceof ApiError && error.status === 401) rejected();
+      throw error;
     }));
-  const headers: Record<string, string> = { "Accept-Language": i18next.resolvedLanguage === "zh" ? "zh-CN" : "en" };
+  const headers: Record<string, string> = { "Accept-Language": i18n.resolvedLanguage === "zh" ? "zh-CN" : "en" };
   if (token) headers.Authorization = `Bearer ${token}`;
   if (opts.body !== undefined) headers["Content-Type"] = "application/json";
   const res = await fetch(url(path, opts.query), {
@@ -153,6 +174,9 @@ export interface Me {
   // settings says that they may set up apps.
   settings: boolean;
 }
+
+// whoami is who signed in, what they may do, and the apps mast serves.
+export const whoami = () => api.get<Me>("/v1/me");
 
 export interface LoginInfo {
   ward: { issuer: string; clientId: string } | null;

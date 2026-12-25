@@ -1,5 +1,6 @@
 import { AppMark } from "@luminyra/console/app-mark";
 import { CommandPalette, PaletteGroup, PaletteRow } from "@luminyra/console/command-palette";
+import { useHost } from "@luminyra/console/embed";
 import type { CommandMenuProps } from "@luminyra/console/shell";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -26,7 +27,9 @@ export default function CommandMenu({ open, onOpenChange }: CommandMenuProps) {
   const flags = Object.keys(useQuery({ ...workspaceQuery(scope), enabled: open }).data?.doc.flags ?? {}).sort();
   const experiments = useQuery({ ...experimentsQuery(scope), enabled: open }).data ?? [];
   const envs = useQuery({ ...settingsQuery(scope.app), enabled: open }).data?.envs ?? [];
-  const scopes = me.apps.flatMap((app) => envs.map((env) => ({ app, env }))).filter((s) => s.app !== scope.app || s.env !== scope.env);
+  // The page that this console is embedded in finds the apps itself.
+  const apps = useHost() ? [scope.app] : me.apps;
+  const scopes = apps.flatMap((app) => envs.map((env) => ({ app, env }))).filter((s) => s.app !== scope.app || s.env !== scope.env);
   const describe = useApps();
   const where = `${describe(scope.app).name} · ${scope.env}`;
   const [query, setQuery] = useState("");

@@ -1,9 +1,10 @@
+import type { ServerResponse } from "node:http";
 import type { Connect, Plugin } from "vite";
 
 // mock answers as mast does, with made-up data, for looking at the console
 // without a mast. A saved draft is kept until the server stops; other changes are accepted and
 // forgotten. The cookie "look" shows the console's other states: empty, error,
-// slow, viewer or fresh (nothing published, nothing connected).
+// slow, viewer, denied or fresh (nothing published, nothing connected).
 
 const hour = 3_600_000;
 const day = 24 * hour;
@@ -179,7 +180,6 @@ interface Asked {
 
 function answer(method: string, url: URL, body: Asked, fresh: boolean): unknown {
   const p = decodeURIComponent(url.pathname).replace(/^\/v1/, "");
-  if (p === "/login") return { ward: { issuer: url.origin, clientId: "look" } };
   if (p === "/me") return me;
   if (p === "/admin/deletedApps") return { apps: fresh ? [] : [{ appId: "01a2a202-0000-7000-8000-000000000001", deleteTime: at(3), deletedBy: uid(2) }] };
   const [, id, more = ""] = /^\/admin\/apps(?:\/([^/:]+))?(.*)$/.exec(p) ?? [];
@@ -236,28 +236,50 @@ const empty = (v: unknown) => (v && typeof v === "object" ? Object.fromEntries(O
 
 const b64 = (v: object) => Buffer.from(JSON.stringify(v)).toString("base64url");
 
+const json = (res: ServerResponse, v: unknown, status = 200) => {
+  res.statusCode = status;
+  res.setHeader("Content-Type", "application/json");
+  res.end(JSON.stringify(v));
+};
+
+// api is mast's API alone. A state other than the usual is in the address, as
+// /look-error/v1/me. bridge's preview has it too.
+export const api: Connect.NextHandleFunction = async (req, res, next) => {
+  const url = new URL(req.url ?? "/", "http://look");
+  const [, state, rest] = /^(?:\/look-(\w+))?(\/v1\/.*)$/.exec(url.pathname) ?? [];
+  if (!rest) return next();
+  url.pathname = rest;
+  let text = "";
+  for await (const chunk of req) text += chunk;
+  if (rest === "/v1/login") return json(res, { ward: { issuer: `http://${req.headers.host}`, clientId: "look" } });
+  if (state === "denied") return json(res, { title: "Forbidden", status: 403, detail: "no role in mast" }, 403);
+  const starts = /^\/v1\/(me|apps\/[^/]+\/settings)$/.test(rest);
+  if (state === "slow" && !starts) return;
+  if (state === "error" && !starts) return json(res, { title: "Service Unavailable", status: 503, detail: "database: connection refused" }, 503);
+  const found = answer(req.method ?? "GET", url, text ? JSON.parse(text) : {}, state === "fresh" || state === "empty");
+  if (found === undefined) return json(res, { title: "Not Found", status: 404, detail: "release not found" }, 404);
+  if (state === "viewer" && rest === "/v1/me") return json(res, { ...me, role: "viewer", settings: false });
+  if (state === "none" && rest === "/v1/me") return json(res, { ...me, apps: [] });
+  json(res, state === "empty" ? empty(found) : found);
+};
+
 export function mock(): Plugin {
   const handle: Connect.NextHandleFunction = async (req, res, next) => {
     const url = new URL(req.url ?? "/", `http://${req.headers.host}`);
-    const json = (v: unknown, status = 200) => {
-      res.statusCode = status;
-      res.setHeader("Content-Type", "application/json");
-      res.end(JSON.stringify(v));
-    };
     // The API's requests carry no cookies: the state goes in their address.
     const picked = /(?:^|; )look=(\w+)/.exec(req.headers.cookie ?? "")?.[1];
-    if (url.pathname === "/oauth2/apps") return json(wardApps(url));
+    if (url.pathname === "/oauth2/apps") return json(res, wardApps(url));
     if (url.pathname.startsWith(`/oauth2/apps/${shop}/icon/`)) return void res.writeHead(200, { "Content-Type": "image/svg+xml" }).end(wardIcon);
     if (url.pathname.startsWith("/oauth2/apps/")) return void res.writeHead(404).end();
-    if (url.pathname === "/config.json") return json({ server: picked ? `/look-${picked}/` : "/" });
+    if (url.pathname === "/config.json") return json(res, { server: picked ? `/look-${picked}/` : "/" });
     // A ward that lets everyone in at once: the nonce comes back in the code.
     const there = (p: string) => `${url.origin}/oauth2/${p}`;
-    if (url.pathname === "/.well-known/openid-configuration") return json({ issuer: url.origin, authorization_endpoint: there("authorize"), token_endpoint: there("token"), end_session_endpoint: there("logout") });
+    if (url.pathname === "/.well-known/openid-configuration") return json(res, { issuer: url.origin, authorization_endpoint: there("authorize"), token_endpoint: there("token"), end_session_endpoint: there("logout") });
     if (url.pathname === "/oauth2/token") {
       let form = "";
       for await (const chunk of req) form += chunk;
       const nonce = Buffer.from(new URLSearchParams(form).get("code") ?? "", "base64url").toString();
-      return json({ access_token: "look", token_type: "Bearer", expires_in: 86_400, id_token: `${b64({ alg: "none" })}.${b64({ iss: url.origin, aud: "look", nonce, sub: "look", exp: Math.floor(Date.now() / 1000) + 86_400 })}.` });
+      return json(res, { access_token: "look", token_type: "Bearer", expires_in: 86_400, id_token: `${b64({ alg: "none" })}.${b64({ iss: url.origin, aud: "look", nonce, sub: "look", exp: Math.floor(Date.now() / 1000) + 86_400 })}.` });
     }
     if (url.pathname === "/oauth2/authorize" || url.pathname === "/oauth2/logout") {
       const to = new URL(url.searchParams.get("redirect_uri") ?? url.searchParams.get("post_logout_redirect_uri") ?? "/", url.origin);
@@ -265,19 +287,7 @@ export function mock(): Plugin {
       if (url.searchParams.has("state")) to.searchParams.set("state", url.searchParams.get("state")!);
       return void res.writeHead(302, { Location: to.href }).end();
     }
-    const [, state, rest] = /^(?:\/look-(\w+))?(\/v1\/.*)$/.exec(url.pathname) ?? [];
-    if (!rest) return next();
-    url.pathname = rest;
-    let text = "";
-    for await (const chunk of req) text += chunk;
-    const starts = /^\/v1\/(login|me|apps\/[^/]+\/settings)$/.test(rest);
-    if (state === "slow" && !starts) return;
-    if (state === "error" && !starts) return json({ title: "Service Unavailable", status: 503, detail: "database: connection refused" }, 503);
-    const found = answer(req.method ?? "GET", url, text ? JSON.parse(text) : {}, state === "fresh" || state === "empty");
-    if (found === undefined) return json({ title: "Not Found", status: 404, detail: "release not found" }, 404);
-    if (state === "viewer" && rest === "/v1/me") return json({ ...me, role: "viewer", settings: false });
-    if (state === "none" && rest === "/v1/me") return json({ ...me, apps: [] });
-    json(state === "empty" ? empty(found) : found);
+    api(req, res, next);
   };
   return {
     name: "mast-mock",

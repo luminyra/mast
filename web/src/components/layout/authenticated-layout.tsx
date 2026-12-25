@@ -1,11 +1,12 @@
+import { useHost, useHostApp } from "@luminyra/console/embed";
 import { NotFound } from "@luminyra/console/not-found";
 import { Shell } from "@luminyra/console/shell";
 import { useQuery } from "@tanstack/react-query";
-import { Outlet, useLocation } from "@tanstack/react-router";
+import { Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import { lazy, useEffect, useMemo } from "react";
 
 import { AppNotices } from "@/components/app-notices";
-import { AppSidebar } from "@/components/layout/app-sidebar";
+import { AppSidebar, usePlace } from "@/components/layout/app-sidebar";
 import { pageOf } from "@/components/layout/nav";
 import { NavUser } from "@/components/layout/nav-user";
 import { PageCrumbs } from "@/components/layout/page-crumbs";
@@ -18,11 +19,17 @@ import { rememberScope, useScope } from "@/lib/scope";
 const CommandMenu = lazy(() => import("@/components/layout/command-menu"));
 
 // AuthenticatedLayout is the signed-in console, about one app and
-// environment.
+// environment. In a unified console the app is the one picked there; one that
+// mast does not serve has no pages, which / says. While none is picked the page
+// is that of its address: ward may not know the app, which then cannot be.
 export function AuthenticatedLayout() {
   const { app, env } = useScope();
   const envs = useQuery(settingsQuery(app)).data?.envs;
   const session = useSession();
+  const navigate = useNavigate();
+  const place = usePlace();
+  const everyApp = useHost()?.app === "";
+  const agreed = useHostApp(app, (next) => void navigate({ to: session.apps().includes(next) ? place(next, env) : "/", replace: true }), true);
   const mast = useQuery(appQuery(app)).data;
   // Of an app whose events alone are taken, nobody changes anything.
   const page = pageOf(useLocation({ select: (l) => l.pathname }));
@@ -41,7 +48,7 @@ export function AuthenticatedLayout() {
   }, [app, env, envs]);
   return (
     <Shell sidebar={<AppSidebar />} menu={CommandMenu} user={<NavUser />}>
-      {unknown ? (
+      {!agreed && !everyApp ? null : unknown ? (
         <NotFound />
       ) : (
         <>
