@@ -18,9 +18,10 @@ jobs:
     uses: luminyra/.github/.github/workflows/go.yml@main
 
   web:
-    # The web console in web/: lint, type check, unit tests and build.
+    # The web console in web/: lint, type check, unit and browser tests, and
+    # the build.
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,3 +35,7 @@ jobs:
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
       - run: make web-check
+      - run: pnpm exec playwright install --with-deps chromium
+        working-directory: web
+      - run: pnpm test:browser
+        working-directory: web

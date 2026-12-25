@@ -70,7 +70,7 @@
   },
   "noRole": {
     "title": "No access to mast",
-    "description": "You are signed in at ward, but your account has none of the roles viewer, editor and publisher in mast's app. Ask an administrator to give you one, then sign in again.",
+    "description": "You are signed in at ward, but your account has none of the roles that mast is configured with, such as mast.viewer, mast.editor and mast.publisher. Ask an administrator to give you one, then sign in again.",
     "signOut": "Sign out of ward"
   },
   "diff": {
@@ -87,7 +87,7 @@
   },
   "login": {
     "title": "Sign in to mast",
-    "wardHint": "Sign in with your ward account. Your role in mast's app decides what you can do.",
+    "wardHint": "Sign in with your ward account. What you can do depends on your role there, one of those that mast is configured with, such as mast.viewer.",
     "withWard": "Sign in with ward",
     "unconfigured": "Signing in happens at ward, and this mast does not name one. Register the console as an app at ward, then set these in mast's configuration and restart it:",
     "rejected": "mast did not accept the sign-in. Its configuration may name another ward or app.",
@@ -99,7 +99,7 @@
   "noApps": {
     "title": "No apps yet",
     "description": "mast serves no app so far. Add one of ward's apps to begin.",
-    "ask": "mast serves no app so far. Ask somebody with the role mast.settings to add one."
+    "ask": "mast serves no app so far. Ask somebody with a role that mast is configured with for it, such as mast.settings, to add one."
   },
   "overview": {
     "active": "Live release",
@@ -113,6 +113,15 @@
     "allReleases": "All releases",
     "noComment": "No comment",
     "killedHint": "Its kill switch is on: apps use the default in their code.",
+    "killedFlags_one": "{{count}} flag is killed",
+    "killedFlags_other": "{{count}} flags are killed",
+    "killedHints": "Their kill switches are on: apps use the defaults in their code.",
+    "seeFlags": "See the flags",
+    "lost": "Release v{{version}} cannot be read",
+    "lostHint": "It is not in effect. Roll back to an earlier one, or kill its flags.",
+    "seeRelease": "See the release",
+    "badDraft": "The saved draft cannot be read",
+    "badDraftHint": "Discard it to change flags again.",
     "running": "Experiments under way",
     "allExperiments": "All experiments",
     "noneRunning": "No experiment is running.",
@@ -148,6 +157,16 @@
     "join": ", ",
     "draftClean": "The draft is as live",
     "whichInstances": "See which"
+  },
+  "embedded": {
+    "apps": "Apps",
+    "running": "Running experiments",
+    "openApp": "Open the flags of {{name}}",
+    "more_one": "And {{count}} more: pick it at the top of the list of pages.",
+    "more_other": "And {{count}} more: pick one at the top of the list of pages."
+  },
+  "embed": {
+    "unservedHint": "Pick another app at the top of the list of pages. Whoever may set up apps at mast can add this one here."
   },
   "flags": {
     "description": "What each flag serves now, and what the draft would change.",
@@ -310,7 +329,7 @@
     "publishHint_other": "{{count}} flags change. Apps take them within seconds.",
     "published": "Published",
     "commentPlaceholder": "Roll the new checkout out to 25%",
-    "needPublisher": "Someone with the publisher role has to publish these changes.",
+    "needPublisher": "Someone with a role that mast is configured to let publish, such as mast.publisher, has to publish these changes.",
     "stale": "v{{active}} came out after this draft was started on v{{base}}. Its changes are included, and stay when you publish.",
     "conflicts": "v{{active}} came out after this draft was started on v{{base}} and changed the same settings. Publishing uses the draft for:",
     "changedMeanwhile": "The draft or the live release changed since you opened this. Reload to see it as it is now, then try again.",
@@ -654,7 +673,7 @@
     "network": "mast cannot be reached. Check the connection, then try again.",
     "server": "mast ran into a problem of its own. Try again in a moment; if it stays, look in mast's log.",
     "signedOut": "The sign-in has expired. Sign in again.",
-    "forbidden": "Your role does not allow this. Ask someone with the publisher role, or an administrator.",
+    "forbidden": "Your role does not allow this. It takes a role that mast is configured with for it, such as mast.publisher: ask someone who has it, or an administrator.",
     "notFound": "It is no longer there. Reload the page to see what is.",
     "conflict": "It has changed since this page read it. Reload, look again, then retry.",
     "tooMany": "Too many requests at once. Wait a moment, then try again.",
@@ -715,7 +734,7 @@
     "webhookChanged": "Somebody changed the webhook meanwhile. Reload and look at it again.",
     "webhookGone": "The webhook is gone already.",
     "webhookBroken": "The stored settings cannot be used. Check the address and save it again, which makes a new secret.",
-    "noSettings": "Setting up apps takes the role mast.settings.",
+    "noSettings": "Setting up apps takes a role that mast is configured with for it, such as mast.settings.",
     "keyName": "This app has a key of this name. Give it another, so that the audit log tells them apart.",
     "hasKeys": "Revoke the keys of the app and remove its webhook first.",
     "eventsOnly": "mast only takes the platform's events of this app.",

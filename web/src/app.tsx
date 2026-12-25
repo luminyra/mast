@@ -4,15 +4,17 @@ import { needsRefresh } from "@luminyra/console/lib/oidc";
 import { entryButton, EntryPage } from "@luminyra/console/entry-page";
 import { Button } from "@luminyra/console/ui/button";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { RouterProvider } from "@tanstack/react-router";
+import { createHashHistory, RouterProvider } from "@tanstack/react-router";
 import { LogOut } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { allows, forgetTokens, savedTokens, saveTokens, type Session, SessionContext, signedOut } from "@/context/session";
-import { api, ApiError, config as loadConfig, type LoginInfo, type Me, request, setBearer } from "@/lib/api";
+import { ApiError, config as loadConfig, type LoginInfo, type Me, request, setBearer, whoami } from "@/lib/api";
 import { callback, finish, refresh, signIn, signOutURL, type WardTokens } from "@/lib/ward";
-import { router } from "@/router";
+import { makeRouter } from "@/router";
+
+const router = makeRouter({ history: createHashHistory() });
 
 // The sign-in page is its own chunk; a saved session never loads it.
 const Login = lazy(() => import("@/features/auth/login").then((m) => ({ default: m.Login })));
@@ -72,7 +74,7 @@ export function App() {
     });
   }, []);
   const meKey = ["me", session?.id_token ?? ""];
-  const me = useQuery({ queryKey: meKey, queryFn: () => api.get<Me>("/v1/me"), enabled: config.isSuccess && !!session, staleTime: Infinity, retry: false });
+  const me = useQuery({ queryKey: meKey, queryFn: whoami, enabled: config.isSuccess && !!session, staleTime: Infinity, retry: false });
   const ward = login.data?.ward;
   const wardLogin = useMutation({ meta: { inline: true }, mutationFn: () => signIn({ issuer: ward!.issuer, client_id: ward!.clientId }) });
 

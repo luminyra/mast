@@ -70,7 +70,7 @@
   },
   "noRole": {
     "title": "无权访问 mast",
-    "description": "你已登录 ward，但你的账号在 mast 的应用中没有 viewer、editor 或 publisher 中的任何角色。请管理员为你分配一个角色后重新登录。",
+    "description": "你已登录 ward，但你的账号没有 mast 配置的任何角色，例如 mast.viewer、mast.editor 或 mast.publisher。请管理员为你分配一个角色后重新登录。",
     "signOut": "退出 ward"
   },
   "diff": {
@@ -87,7 +87,7 @@
   },
   "login": {
     "title": "登录 mast",
-    "wardHint": "用 ward 账号登录。你在 mast 应用中的角色决定了你能做什么。",
+    "wardHint": "用 ward 账号登录。你能做什么取决于你在 ward 中的角色，也就是 mast 配置的角色，例如 mast.viewer。",
     "withWard": "用 ward 登录",
     "unconfigured": "登录由 ward 完成，但这个 mast 还没有指定 ward。请先在 ward 中登记控制台应用，再在 mast 的配置中填写以下内容并重启：",
     "rejected": "mast 没有接受这次登录，它的配置可能指向了另一个 ward 或应用。",
@@ -99,7 +99,7 @@
   "noApps": {
     "title": "还没有应用",
     "description": "mast 还没有接入任何应用。添加一个 ward 中的应用即可开始。",
-    "ask": "mast 还没有接入任何应用。请有 mast.settings 角色的人添加。"
+    "ask": "mast 还没有接入任何应用。请拥有 mast 为此配置的角色（例如 mast.settings）的人添加。"
   },
   "overview": {
     "active": "线上版本",
@@ -113,6 +113,15 @@
     "allReleases": "全部发布记录",
     "noComment": "无备注",
     "killedHint": "已紧急关停，应用使用代码中的默认值。",
+    "killedFlags_one": "{{count}} 个开关已紧急关停",
+    "killedFlags_other": "{{count}} 个开关已紧急关停",
+    "killedHints": "应用使用代码中的默认值。",
+    "seeFlags": "查看开关",
+    "lost": "发布版本 v{{version}} 无法读取",
+    "lostHint": "它没有生效。请回滚到更早的版本，或关停其中的开关。",
+    "seeRelease": "查看版本",
+    "badDraft": "保存的草稿无法读取",
+    "badDraftHint": "放弃它之后才能继续修改开关。",
     "running": "进行中的实验",
     "allExperiments": "全部实验",
     "noneRunning": "没有正在进行的实验。",
@@ -148,6 +157,16 @@
     "join": "，",
     "draftClean": "草稿与线上一致",
     "whichInstances": "查看是哪些"
+  },
+  "embedded": {
+    "apps": "应用",
+    "running": "运行中的实验",
+    "openApp": "打开{{name}}的开关",
+    "more_one": "还有 {{count}} 个，可在页面列表上方选择。",
+    "more_other": "还有 {{count}} 个，可在页面列表上方选择。"
+  },
+  "embed": {
+    "unservedHint": "请在页面列表上方换一个应用。可以在 mast 中设置应用的人，能在这里添加它。"
   },
   "flags": {
     "description": "查看每个开关当前的取值，以及草稿将带来的改动。",
@@ -310,7 +329,7 @@
     "publishHint_other": "将改动 {{count}} 个开关，应用会在数秒内更新。",
     "published": "已发布",
     "commentPlaceholder": "新结账流程放量到 25%",
-    "needPublisher": "这些改动需要由拥有发布者角色的人发布。",
+    "needPublisher": "这些改动需要由拥有 mast 配置的发布角色（例如 mast.publisher）的人发布。",
     "stale": "这份草稿基于 v{{base}}，之后又发布了 v{{active}}。新版本的改动已合并进来，发布时会保留。",
     "conflicts": "这份草稿基于 v{{base}}，之后发布的 v{{active}} 修改了相同的设置。发布时以下开关将以草稿为准：",
     "changedMeanwhile": "打开此页后，草稿或线上版本有了变化。请重新加载，查看后再试。",
@@ -654,7 +673,7 @@
     "network": "连不上 mast。请检查网络后重试。",
     "server": "mast 出了内部问题。请稍后重试；如果一直这样，请查看 mast 的日志。",
     "signedOut": "登录已过期，请重新登录。",
-    "forbidden": "你的角色不能执行此操作，请联系有发布者角色的人或管理员。",
+    "forbidden": "你的角色不能执行此操作，需要 mast 为此配置的角色，例如 mast.publisher。请联系拥有该角色的人或管理员。",
     "notFound": "它已经不存在了。请刷新页面查看最新内容。",
     "conflict": "打开此页后内容有了变化。请重新加载，查看后再试。",
     "tooMany": "请求太频繁，请稍等片刻再试。",
@@ -715,7 +734,7 @@
     "webhookChanged": "其他人刚刚改动了 Webhook，请重新加载后再改。",
     "webhookGone": "Webhook 已不存在。",
     "webhookBroken": "已保存的设置无法使用。请核对地址后重新保存，会生成新密钥。",
-    "noSettings": "设置应用需要 mast.settings 角色。",
+    "noSettings": "设置应用需要 mast 为此配置的角色，例如 mast.settings。",
     "keyName": "已有同名密钥。请换一个名称，方便在审计日志中区分。",
     "hasKeys": "请先吊销应用的密钥并删除 Webhook。",
     "eventsOnly": "这个应用只记录平台事件。",

@@ -24,9 +24,13 @@ The console is assembled from the same parts as [ward's](https://github.com/lumi
 - the pages Apps and Settings add apps of ward, turn them off, and make and revoke their keys and webhooks, for who has the role `mast.settings`; everybody else sees them without the buttons. mast makes keys and signing secrets, and each is shown once;
 - saving reads the draft again and changes only the flag at hand. Publishing sends the document that was reviewed. A flag that is killed stays killed in the draft and in a rollback, as mast has it, and only its Restore button takes that back. mast refuses either when the draft or the live release changed meanwhile, and the console then offers to reload.
 
-`pnpm look` serves the console over made-up data (`look/mock.ts`), so no mast and no ward have to run: it signs in by itself, and changes are accepted and forgotten. `pnpm test:browser` builds that and opens every page in both languages and schemes and at three widths, checks them with axe, and sets up an app; run `pnpm exec playwright install chromium` once before.
+`pnpm look` serves the console over made-up data (`look/mock.ts`), so no mast and no ward have to run: it signs in by itself, and changes are accepted and forgotten. `pnpm test:browser` builds that and opens every page and its states, in both languages and schemes and at three widths, under the policy of `deploy/nginx.conf.template`, checks them with [axe](https://github.com/dequelabs/axe-core) and by the keyboard, signs in and out, and sets up an app; run `pnpm exec playwright install chromium` once before. CI runs it.
 
 `src/features` holds a folder per page, `src/components` the parts pages share, and `src/lib` the API client, ward sign-in and the logic that `pnpm test` covers. Text is in `src/locales/en.json` and `zh.json`, and a test keeps their keys equal.
+
+## In bridge
+
+[bridge](https://github.com/luminyra/bridge), the console of all services, shows these pages too. It installs this directory from git as `mast-console` and imports `mast-console/embed` (`src/embed.tsx`): the whole console without its frame, and a card for its first page (`src/features/embed`). bridge signs the operator in and picks the app, which has to be an ID of ward's; the environment is picked here, over the list of pages. [Embedding a console](https://github.com/luminyra/theme/blob/main/console/README.md#embedding-a-console) says how the two fit together. `src/app.tsx` and `src/main.tsx` are of the console that stands alone.
 
 ## Sign in
 

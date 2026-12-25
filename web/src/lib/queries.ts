@@ -1,11 +1,11 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
-import i18next from "i18next";
 
 import { adminPath, api, ApiError, type App, type AppKey, appPath, type DeletedApp, type Draft, enc, envPath, type Experiment, type IngestError, type Instance, isConflict, type MetricPoint, type Release, type Results, type Schema, type Scope, type Settings, type StoredEvent } from "@/lib/api";
 import { type Change, changes, type Doc, docText, keepKilled, parseDoc, rebase, sameDoc } from "@/lib/doc";
+import { i18n } from "@/lib/text";
 
 // The reads several pages share, cached under one key each. Every
-// successful change invalidates the cache (see main.tsx), so they are
+// successful change invalidates the cache (see own.ts), so they are
 // fresh after any edit.
 
 export const settingsQuery = (app: string) =>
@@ -150,7 +150,7 @@ export const workspaceQuery = (scope: Scope) =>
 // current one; checked puts that in the console's words.
 async function checked<T>(write: Promise<T>): Promise<T> {
   return write.catch((e: unknown) => {
-    throw isConflict(e) ? new ApiError(e.status, i18next.t("draft.changedMeanwhile"), e.code, e.raw) : e;
+    throw isConflict(e) ? new ApiError(e.status, i18n.t("draft.changedMeanwhile"), e.code, e.raw) : e;
   });
 }
 
