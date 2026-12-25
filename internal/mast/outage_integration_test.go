@@ -203,7 +203,8 @@ subject_prefix = "ward_%s"
 			t.Fatalf("reporting %s = %d %s", name, status, answer)
 		}
 	}
-	// Those of different users come in any order.
+	// Those of different users come in any order. The first is of a user who is
+	// deleted as soon as NATS is there, and may go with them.
 	hear := func(names ...string) {
 		t.Helper()
 		late := time.After(40 * time.Second)
@@ -211,6 +212,9 @@ subject_prefix = "ward_%s"
 			select {
 			case got := <-heard:
 				i := slices.Index(names, got)
+				if i < 0 && got == "first" {
+					continue
+				}
 				if i < 0 {
 					t.Fatalf("heard of %s, want %v", got, names)
 				}
@@ -259,8 +263,7 @@ subject_prefix = "ward_%s"
 
 	way.open(t)
 	r.connected(t, "1")
-	// The first user's event goes with them if the deletion is quicker.
-	hear("first", "second", "ward.user.deleted")
+	hear("second", "ward.user.deleted")
 	gone("user_01JONE0000")
 
 	way.cut()

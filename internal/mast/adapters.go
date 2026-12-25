@@ -2,6 +2,7 @@ package mast
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 
@@ -131,9 +132,7 @@ func registerAdapters(c *ioc.Container) {
 			Visitors: cfg.Limits.VisitorsPerWindow,
 			Client:   cfg.Limits.ClientPerWindow,
 			Window:   cfg.Limits.Window,
-		}, func(err error) {
-			logger.Warn("ingest rate limit store unavailable", slog.Any("error", err))
-		})
+		}, warnOfLimits(logger))
 	})
 	c.Provide(func(c *ioc.Container) (*ids.Node, error) {
 		return &ids.Node{DB: c.Need[*cask.DB](), ID: c.Need[Config]().NodeID, Logger: c.Need[*slog.Logger]()}, nil
@@ -277,4 +276,16 @@ func registerAdapters(c *ioc.Container) {
 			c.Need[expIDGen](),
 		), nil
 	})
+}
+
+// warnOfLimits logs that events could not be counted, and why, but not whose:
+// what wraps the reason names the counter, which has a visitor's address or a
+// user's ID in it.
+func warnOfLimits(logger *slog.Logger) func(error) {
+	return func(err error) {
+		for inner := err; inner != nil; inner = errors.Unwrap(inner) {
+			err = inner
+		}
+		logger.Warn("ingest rate limit store unavailable", slog.Any("error", err))
+	}
 }
