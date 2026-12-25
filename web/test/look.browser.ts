@@ -18,8 +18,9 @@ import { build, preview, type PreviewServer } from "vite";
 const axe = await readFile(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
 const shop = "01a2a202-8d43-7a49-bd6d-8588e016ad4d/prod";
 const notes = "01a2a202-8d51-76f5-a2d8-edf9261bb394/prod"; // turned off, with settings that cannot be read
+const broken = "01a2a202-8d43-7a49-bd6d-8588e016ad4d/staging"; // whose latest release cannot be read
 const desk = "01a2a202-8d5f-7be0-8d1c-5f0e9a7b3c21/prod"; // whose events alone are taken
-const pages = [shop, `${shop}/flags`, `${shop}/flags/checkout.one-page`, `${shop}/draft`, `${shop}/releases`, `${shop}/evaluate`, `${shop}/experiments`, `${shop}/events`, `${shop}/schemas`, `${shop}/rejected`, `${shop}/instances`, `${shop}/audit`, `${shop}/apps`, `${shop}/settings`, `${notes}/settings`, `${notes}/flags`, `${notes}/draft`, `${desk}/settings`, `${desk}/flags`, `${shop}/apps/01a2a202-0000-7000-8000-000000000001`];
+const pages = [shop, `${shop}/flags`, `${shop}/flags/checkout.one-page`, `${shop}/draft`, `${shop}/releases`, `${shop}/evaluate`, `${shop}/experiments`, `${shop}/events`, `${shop}/schemas`, `${shop}/rejected`, `${shop}/instances`, `${shop}/audit`, `${shop}/apps`, `${shop}/settings`, `${notes}/settings`, `${notes}/flags`, `${notes}/draft`, `${desk}/settings`, `${broken}/flags`, `${broken}/draft`, `${broken}/releases`, `${broken}/releases/41`, `${desk}/flags`, `${shop}/apps/01a2a202-0000-7000-8000-000000000001`];
 const looks = [
   { locale: "en-US", colorScheme: "light", viewport: { width: 1440, height: 900 } },
   { locale: "zh-CN", colorScheme: "light", viewport: { width: 1024, height: 768 } },
@@ -188,7 +189,6 @@ describe("setting up an app", { concurrency: 3 }, () => {
   test("a flag killed in an app that is off is not said to be off everywhere", async () => {
     const { page, close } = await open(`${notes}/flags/checkout.one-page`);
     await page.getByRole("alert").getByText("Backends keep the flags they have").waitFor();
-    await page.getByRole("alert").getByText("Release v41 in the database cannot be read").waitFor();
     await page.getByRole("button", { name: "Kill", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByText("browsers and apps go on as before until the app is on again").waitFor();
@@ -197,6 +197,30 @@ describe("setting up an app", { concurrency: 3 }, () => {
     await dialog.getByRole("button", { name: "Kill it now" }).click();
     await page.getByText("Browsers and apps get it once the app is on again").waitFor();
     assert.equal(await page.getByText("The flag is killed", { exact: true }).count(), 0);
+    await close();
+  });
+
+  test("a flag is killed and a release rolled back past one that cannot be read", async () => {
+    const { page, close } = await open(`${broken}/flags/checkout.one-page`);
+    await page.getByRole("alert").getByText("Release v41 cannot be read by this mast").waitFor();
+    await page.getByRole("button", { name: "Kill", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByText("so this makes no release").waitFor();
+    assert.deepEqual(await audit(page), []);
+    await dialog.getByRole("button", { name: "Kill it now" }).click();
+    await dialog.waitFor({ state: "detached" });
+    assert.equal(await page.getByRole("button", { name: /^save|restore/i }).count(), 0);
+    let posts = 0;
+    page.on("request", (r) => r.url().endsWith(":rollback") && posts++);
+    await page.getByRole("button", { name: "Roll back to v40" }).click();
+    await dialog.getByText("What v41 changed will not be in the new release").waitFor();
+    await dialog.getByRole("button", { name: "Roll back to this" }).click();
+    await dialog.getByText("Confirm that these changes may go").waitFor();
+    assert.equal(posts, 0);
+    assert.deepEqual(await audit(page), []);
+    await dialog.getByRole("switch", { name: "Drop the changes of v41" }).click();
+    const [sent] = await Promise.all([page.waitForRequest((r) => r.url().endsWith(":rollback")), dialog.getByRole("button", { name: "Roll back to this" }).click()]);
+    assert.deepEqual(sent.postDataJSON(), { targetVersion: "40", comment: "", overUnreadableVersion: "41" });
     await close();
   });
 

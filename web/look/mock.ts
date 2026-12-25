@@ -162,8 +162,8 @@ const keys = [
   { keyId: "k3", name: "发布脚本", kind: "APP_KEY_KIND_PUBLISH", env: "", hint: "••••Qx7d", createTime: at(12), createdBy: uid(3) },
 ];
 const apps = [
-  { appId: shop, enabled: true, keyCount: 3, webhook: { enabled: true, urlHint: "https://api.bookshop.example.com/••••mast", eventTypes: ["flag.killed", "flag.release.published"], secretHint: "••••pQ8=", previousSecretUntil: at(-0.6), revision: "31", updateTime: at(2) }, wardKeyHint: "••••w9Kd", revision: "31", createTime: at(60), updateTime: at(2) },
-  { appId: notes, enabled: false, staleFlags: [{ env: "prod", since: at(0, 0.4), versionInUse: "40", unreadableVersion: "41" }], console: true, keyCount: 0, webhook: { enabled: true, urlHint: "https://fieldnotes.example.com/••••", secretHint: "••••Zk1=", revision: "20", problem: "The stored secret cannot be opened: the key that sealed it is gone, or what is beside it was changed in the database.", updateTime: at(9) }, wardKeyProblem: "The stored secret cannot be opened.", wardKeyHint: "••••1aBc", revision: "20", createTime: at(50), updateTime: at(9) },
+  { appId: shop, enabled: true, staleFlags: [{ env: "staging", since: at(0, 0.4), versionInUse: "40", unreadableVersion: "41" }], keyCount: 3, webhook: { enabled: true, urlHint: "https://api.bookshop.example.com/••••mast", eventTypes: ["flag.killed", "flag.release.published"], secretHint: "••••pQ8=", previousSecretUntil: at(-0.6), revision: "31", updateTime: at(2) }, wardKeyHint: "••••w9Kd", revision: "31", createTime: at(60), updateTime: at(2) },
+  { appId: notes, enabled: false, console: true, keyCount: 0, webhook: { enabled: true, urlHint: "https://fieldnotes.example.com/••••", secretHint: "••••Zk1=", revision: "20", problem: "The stored secret cannot be opened: the key that sealed it is gone, or what is beside it was changed in the database.", updateTime: at(9) }, wardKeyProblem: "The stored secret cannot be opened.", wardKeyHint: "••••1aBc", revision: "20", createTime: at(50), updateTime: at(9) },
   { appId: desk, enabled: true, eventsOnly: true, revision: "33", createTime: at(5), updateTime: at(5) },
 ];
 
@@ -208,6 +208,11 @@ function answer(method: string, url: URL, body: Asked, fresh: boolean): unknown 
   }
   const none = { version: "0", documentJson: '{"flags":{}}', sha256: "", comment: "", publishedBy: "", publishedAt: null };
   if (env === "/draft") return fresh || !saved ? { documentJson: fresh ? none.documentJson : releases[0].documentJson, baseVersion: fresh ? "0" : String(top), revision: "0", updatedBy: "", updatedAt: null } : { documentJson: saved.documentJson, baseVersion: String(top), revision: String(saved.revision), updatedBy: me.subject, updatedAt: at(0, 1.2) };
+  if (/\/envs\/staging\//.test(rest) && !fresh) { // whose latest release cannot be read
+    if (env === "/releases") return { releases: [{ ...releases[0], documentJson: "", unreadable: true }, ...releases.slice(1)].slice(0, Number(q.get("limit")) || 100), nextPageToken: "" };
+    if (env === "/releases/0") return releases[1];
+    if (env === `/releases/${top}`) return { ...releases[0], documentJson: "", unreadable: true };
+  }
   if (env === "/releases") return method === "GET" ? { releases: fresh ? [] : releases, nextPageToken: "" } : { ...releases[0], version: String(top) };
   const v = /^\/releases\/(\d+)$/.exec(env)?.[1];
   if (v) return fresh ? none : v === "0" ? releases[0] : releases.find((r) => r.version === v);

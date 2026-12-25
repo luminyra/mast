@@ -36,7 +36,7 @@ func TestKillDuringRollback(t *testing.T) {
 		var wg sync.WaitGroup
 		wg.Go(func() {
 			<-ready
-			if _, err := replicas[0].RollbackRelease(ctx, app, env, 1, "", appflags.Actor{}); err != nil {
+			if _, err := replicas[0].RollbackRelease(ctx, app, env, 1, 0, "", appflags.Actor{}); err != nil {
 				t.Error(err)
 			}
 		})
@@ -74,7 +74,7 @@ func TestRollbackWaitsForKill(t *testing.T) {
 	// waiting for its lock.
 	if err := store.Tx(ctx, app, "prod", func(tx context.Context) error {
 		go func() {
-			_, err := svc.RollbackRelease(ctx, app, "prod", 1, "", appflags.Actor{})
+			_, err := svc.RollbackRelease(ctx, app, "prod", 1, 0, "", appflags.Actor{})
 			rolledBack <- err
 		}()
 		if !waitsForLock(ctx, t, db, rolledBack) {

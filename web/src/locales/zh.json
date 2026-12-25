@@ -282,7 +282,9 @@
     "killOff": "这个应用已停用。后端的 Go SDK 如果支持停用期间的关停，几秒内会收到；使用旧版 SDK 的后端，以及网页和移动客户端，在应用重新启用前不会变化。",
     "restoreOff": "这个应用已停用。重新启用应用后，开关才会恢复。",
     "killedOff": "关停已发布。网页和移动客户端要等应用重新启用才能收到。",
-    "restoredOff": "已发布，应用重新启用后生效。"
+    "restoredOff": "已发布，应用重新启用后生效。",
+    "killBeside": "v{{version}} 无法读取，所以这次关停不会生成新版本。几秒内会在 {{env}} 生效，包括网页，以及 Go SDK 支持的后端；有人恢复开关之前一直有效。",
+    "commentAudit": "会显示在审计日志中。"
   },
   "draft": {
     "description": "下一个版本将带来的改动。",
@@ -311,7 +313,8 @@
     "notJSON": "不是有效的 JSON：{{reason}}",
     "toFlags": "前往开关",
     "publishOff": "这个应用已停用：重新启用前，没有人会收到这个版本。",
-    "publishedOff": "已发布，应用重新启用后生效。"
+    "publishedOff": "已发布，应用重新启用后生效。",
+    "unreadable": "最新版本无法读取，暂时不能编辑草稿或发布。之前保存的草稿仍然保留，之后会重新显示。"
   },
   "releases": {
     "description": "所有上线过的版本，最新的在前。发布后内容不会改变。",
@@ -335,7 +338,14 @@
     "staysKilled": "以下开关已紧急关停，回滚后仍保持关闭，需要单独恢复：",
     "rolledBack": "已回滚",
     "changed": "改动的开关",
-    "unchanged": "无"
+    "unchanged": "无",
+    "unreadable": "无法读取",
+    "unreadableHint": "这个版本的 mast 读不出这个发布版本，无法显示内容。换成能读取它的 mast 就能看到。",
+    "beforeUnreadable": "前一个版本 v{{version}} 无法读取，无法比较。",
+    "rollbackPast": "这会跳过读不出来的 v{{active}}，把 v{{version}} 的内容重新发布为 v{{next}}。",
+    "lost": "新版本不包含 v{{version}} 的改动，而且 mast 无法显示具体是哪些。v{{version}} 仍保留在发布记录里。",
+    "sure": "放弃 v{{version}} 的改动",
+    "confirmLost": "请确认可以放弃这些改动。"
   },
   "evaluate": {
     "description": "查看某个调用方会得到什么取值以及原因，不会产生任何记录。",
@@ -556,7 +566,8 @@
       "and": "、",
       "overlap_one": "旧密钥继续有效 {{count}} 小时",
       "overlap_other": "旧密钥继续有效 {{count}} 小时",
-      "noOverlap": "旧密钥立即失效"
+      "noOverlap": "旧密钥立即失效",
+      "unreadable_version": "当时 v{{value}} 无法读取"
     },
     "actions": {
       "flag_draft_updated": "保存草稿",
@@ -696,7 +707,11 @@
     "keyName": "已有同名密钥。请换一个名称，方便在审计日志中区分。",
     "hasKeys": "请先吊销应用的密钥并删除 Webhook。",
     "eventsOnly": "这个应用只记录平台事件。",
-    "noURL": "请填写地址，目前没有可以保留的地址。"
+    "noURL": "请填写地址，目前没有可以保留的地址。",
+    "unreadableRoll": "这个版本的 mast 读不出 v{{version}}。请先回滚到 v{{name}}，或换成能读取它的 mast。",
+    "unreadableNone": "这个版本的 mast 读不出 v{{version}} 和之前的所有版本。请换成能读取它们的 mast。",
+    "unreadableTarget": "这个版本的 mast 读不出 v{{version}}，不能回滚到它。",
+    "unreadableDraft": "这个版本的 mast 读不出已保存的草稿。请放弃草稿，或换成能读取它的 mast。"
   },
   "ways": {
     "title": "开关如何取值",
@@ -935,10 +950,13 @@
     "toSettings": "去设置",
     "off": "这个应用已停用。无论在这里发布什么，后端都继续使用手里的开关。只有紧急关停还能在几秒内送达，前提是后端的 Go SDK 支持。网页和移动客户端要等应用重新启用才能收到。",
     "eventsOnly": "mast 只记录平台上报的这个应用的事件。它的开关、实验和事件格式只能查看，不能修改。",
-    "unreadable": "数据库中的 v{{version}} 无法读取，例如 mast 退回了旧版本。它没有生效；修复之前，这个环境也不能发布、关停或回滚。",
-    "away": "数据库没有响应，更新的版本可能还没有生效。",
-    "inUse": "仍在使用 v{{version}}，开始于",
-    "none": "这个环境的开关请求会报错，开始于"
+    "unreadable": "这个版本的 mast 读不出 v{{version}}，例如退回旧版本之后。它没有生效。",
+    "away": "数据库没有响应，更新的版本可能还没有生效。开始于",
+    "inUse": "开关仍按 v{{version}} 返回。",
+    "none": "之前的版本也都读不出来，所以这个环境的开关请求会报错。",
+    "unreadableMay": "现在只能关停开关；要做其他改动，请先回滚，或换回能读取它的 mast。",
+    "rollBack": "回滚到 v{{version}}",
+    "space": ""
   },
   "eventsOnly": {
     "title": "只记事件",

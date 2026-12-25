@@ -9,68 +9,56 @@ import (
 	"slices"
 	"time"
 
+	"github.com/luminyra/mast/internal/domain/fault"
 	domain "github.com/luminyra/mast/internal/domain/flags"
-	"github.com/luminyra/vane"
 )
 
-// live is a release ready to evaluate.
-type live struct {
-	release domain.Release
-	flags   *vane.Flags
-}
-
-// latest returns the latest release, compiled: the one in memory when it
-// still is the latest.
-func (s *Service) latest(ctx context.Context, appID, env string) (live, error) {
+// latest returns what an environment serves, compiled: what is in memory when it
+// still is so. While the latest release cannot be read, again has that tried
+// anew: somebody may have repaired it.
+func (s *Service) latest(ctx context.Context, appID, env string, again bool) (view, error) {
 	if err := domain.ValidateEnv(env); err != nil {
-		return live{}, err
+		return view{}, err
 	}
 	key := hubKey(appID, env)
 	last, known := s.known(key)
-	version, err := s.store.LatestVersion(ctx, appID, env)
+	at, err := s.store.Latest(ctx, appID, env)
+	if err == nil && known && last.Version == at.Version && slices.Equal(last.Kills, at.Kills) && (last.unreadable == 0 || !again) {
+		if last.unreadable == 0 {
+			s.caughtUp(ctx, appID, env)
+		}
+		return last, nil
+	}
+	var v view
+	if err == nil {
+		v, err = s.readAt(ctx, appID, env, at)
+	}
 	if err != nil {
 		// An environment without a release may be any name a client sent, so
 		// that only those of which there was one are kept in mind.
 		if known && !errors.Is(err, context.Canceled) {
 			s.fell(ctx, appID, env, last.release.Version, 0, err)
 		}
-		return live{}, err
+		return view{}, err
 	}
-	if known && last.release.Version == version {
-		s.caughtUp(ctx, appID, env)
-		return last, nil
-	}
-	var l live
-	if l.release, err = s.GetRelease(ctx, appID, env, version); err == nil {
-		l.flags, err = vane.New(l.release.Document, vane.Options{})
-	}
-	if err != nil {
-		if errors.Is(err, context.Canceled) {
-			return live{}, err
-		}
-		unreadable := version
-		if ctx.Err() != nil {
-			unreadable = 0 // It took too long, which says nothing of the release.
-		}
-		if known || unreadable > 0 {
-			s.fell(ctx, appID, env, last.release.Version, unreadable, err)
-		}
-		return live{}, fmt.Errorf("release %d of %s: %w", version, env, err)
-	}
-	if version > 0 {
+	if at.Version > 0 {
 		s.mu.Lock()
-		s.live[key] = l
+		s.live[key] = v
 		s.mu.Unlock()
 	}
-	s.caughtUp(ctx, appID, env)
-	return l, nil
+	if v.unreadable > 0 {
+		s.fell(ctx, appID, env, v.release.Version, v.unreadable, v.why)
+	} else {
+		s.caughtUp(ctx, appID, env)
+	}
+	return v, nil
 }
 
-func (s *Service) known(key string) (live, bool) {
+func (s *Service) known(key string) (view, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	l, ok := s.live[key]
-	return l, ok
+	v, ok := s.live[key]
+	return v, ok
 }
 
 const (
@@ -87,7 +75,7 @@ const (
 type Stale struct {
 	App, Env string
 	Since    time.Time
-	// InUse is the release that is served instead, 0 without any.
+	// InUse is the release that is served instead, 0 when none can be read.
 	InUse int64
 	// Unreadable is the release that the database has and that cannot be read,
 	// 0 when the database did not say which is the latest.
@@ -99,20 +87,29 @@ type stale struct {
 	retry, told time.Time
 }
 
-// serving returns the release to evaluate flags with: the latest or, while that
-// cannot be had, the one that this replica used last. An environment that it has
-// not served before is an error then: without a release, all flags would look as
-// if there were none.
-func (s *Service) serving(ctx context.Context, appID, env string) (live, error) {
+// serving returns what to evaluate flags with: what an environment serves or,
+// while the database does not say what that is, what this replica used last. An
+// environment that it has not served before is an error then, and so is one of
+// which no release can be read: without a release, all flags would look as if
+// there were none.
+func (s *Service) serving(ctx context.Context, appID, env string) (view, error) {
+	v, err := s.lastServed(ctx, appID, env)
+	if err == nil && v.flags == nil {
+		err = fault.Unavailable(fmt.Sprintf("no release of %s can be read", env))
+	}
+	return v, err
+}
+
+func (s *Service) lastServed(ctx context.Context, appID, env string) (view, error) {
 	key := hubKey(appID, env)
 	last, ok := s.known(key)
 	if !ok {
-		return s.latest(ctx, appID, env)
+		return s.latest(ctx, appID, env, false)
 	}
-	// While it is known to fail, one request at a time finds out whether it
-	// still does.
+	// While the database is known to fail, one request at a time finds out
+	// whether it still does.
 	s.mu.Lock()
-	if x := s.stale[key]; x != nil {
+	if x := s.stale[key]; x != nil && x.Unreadable == 0 {
 		if now := s.now(); now.Before(x.retry) {
 			s.mu.Unlock()
 			return last, nil
@@ -122,9 +119,9 @@ func (s *Service) serving(ctx context.Context, appID, env string) (live, error) 
 	s.mu.Unlock()
 	ask, cancel := context.WithTimeout(ctx, askLatest)
 	defer cancel()
-	l, err := s.latest(ask, appID, env)
+	v, err := s.latest(ask, appID, env, false)
 	if err == nil || ctx.Err() != nil {
-		return l, err
+		return v, err
 	}
 	return last, nil
 }
@@ -150,7 +147,7 @@ func (s *Service) fell(ctx context.Context, appID, env string, inUse, unreadable
 	}
 	log := s.logger().With(slog.String("app", appID), slog.String("env", env), slog.Int64("in_use", inUse), slog.Any("error", err))
 	if unreadable > 0 {
-		log.ErrorContext(ctx, "the latest release cannot be read; flags are answered with the one before, and without one not at all", slog.Int64("version", unreadable))
+		log.ErrorContext(ctx, "the latest release cannot be read; flags are answered with the one before and what is killed, and without one not at all", slog.Int64("version", unreadable))
 		return
 	}
 	log.WarnContext(ctx, "the database does not say which release is the latest; flags are answered with the one in memory")
@@ -200,7 +197,7 @@ func (s *Service) CatchUp(ctx context.Context) error {
 		}
 		for _, x := range s.Stale("") {
 			ask, cancel := context.WithTimeout(ctx, askLatest)
-			_, err := s.latest(ask, x.App, x.Env)
+			_, err := s.latest(ask, x.App, x.Env, true)
 			late := ask.Err() != nil
 			cancel()
 			if err != nil && late {

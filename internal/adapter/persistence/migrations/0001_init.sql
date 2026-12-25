@@ -25,6 +25,19 @@ CREATE TABLE flag_releases (
 );
 CREATE INDEX flag_releases_latest_idx ON flag_releases (app_id, env, version DESC);
 
+-- Flags that were killed while the latest release could not be read, such as
+-- after going back to an older mast. They are killed whatever that release says,
+-- until the next one that has the flag says so itself.
+CREATE TABLE flag_kills (
+    app_id    TEXT NOT NULL,
+    env       TEXT NOT NULL,
+    flag_key  TEXT NOT NULL,
+    comment   TEXT NOT NULL DEFAULT '',
+    killed_by TEXT NOT NULL DEFAULT '',
+    killed_at TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (app_id, env, flag_key)
+);
+
 -- Connected backend replicas reporting their applied flag release version.
 CREATE TABLE flag_instances (
     app_id           TEXT NOT NULL,

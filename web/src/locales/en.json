@@ -282,7 +282,9 @@
     "killOff": "This app is off. Backends that sync with a Go SDK that knows of kills while off get this one within seconds; those with an older one, browsers and apps go on as before until the app is on again.",
     "restoreOff": "This app is off. The flag is restored for everybody once the app is on again, and not before.",
     "killedOff": "Kill published. Browsers and apps get it once the app is on again.",
-    "restoredOff": "Published. It takes effect once the app is on again."
+    "restoredOff": "Published. It takes effect once the app is on again.",
+    "killBeside": "v{{version}} cannot be read, so this makes no release. The kill holds in {{env}} within seconds, for browsers and for backends that sync with a Go SDK that knows of it, and stays until somebody restores the flag.",
+    "commentAudit": "Shown in the audit log."
   },
   "draft": {
     "description": "What the next release would change.",
@@ -311,7 +313,8 @@
     "notJSON": "This is not valid JSON: {{reason}}",
     "toFlags": "Go to flags",
     "publishOff": "This app is off: nobody gets this release until the app is on again.",
-    "publishedOff": "Published. It goes live once the app is on again."
+    "publishedOff": "Published. It goes live once the app is on again.",
+    "unreadable": "The latest release cannot be read, so nothing can be drafted or published. A draft that was saved before waits, and is shown again after that."
   },
   "releases": {
     "description": "Every version that went live, newest first. A release never changes.",
@@ -335,7 +338,14 @@
     "staysKilled": "Killed flags stay killed after the rollback, until someone restores them:",
     "rolledBack": "Rolled back",
     "changed": "Flags changed",
-    "unchanged": "None"
+    "unchanged": "None",
+    "unreadable": "Cannot be read",
+    "unreadableHint": "This mast cannot read the release, so it cannot show what is in it. A mast that can does.",
+    "beforeUnreadable": "v{{version}}, the release before it, cannot be read, so there is nothing to compare with.",
+    "rollbackPast": "This publishes v{{version}} again as v{{next}}, past v{{active}}, which cannot be read.",
+    "lost": "What v{{version}} changed will not be in the new release. mast cannot show what that is; it stays in the list of releases.",
+    "sure": "Drop the changes of v{{version}}",
+    "confirmLost": "Confirm that these changes may go."
   },
   "evaluate": {
     "description": "Ask mast what a caller would be served, and why. Nothing is recorded.",
@@ -556,7 +566,8 @@
       "and": ", ",
       "overlap_one": "the one before works for {{count}} hour",
       "overlap_other": "the one before works for {{count}} hours",
-      "noOverlap": "the one before stopped at once"
+      "noOverlap": "the one before stopped at once",
+      "unreadable_version": "while v{{value}} could not be read"
     },
     "actions": {
       "flag_draft_updated": "Draft saved",
@@ -696,7 +707,11 @@
     "keyName": "This app has a key of this name. Give it another, so that the audit log tells them apart.",
     "hasKeys": "Revoke the keys of the app and remove its webhook first.",
     "eventsOnly": "mast only takes the platform's events of this app.",
-    "noURL": "Enter an address: there is none to keep."
+    "noURL": "Enter an address: there is none to keep.",
+    "unreadableRoll": "Release v{{version}} cannot be read by this mast. Roll back to v{{name}} first, or run a mast that can read it.",
+    "unreadableNone": "Release v{{version}} cannot be read by this mast, and none before it either. Run a mast that can read it.",
+    "unreadableTarget": "Release v{{version}} cannot be read by this mast, so nothing can be rolled back to it.",
+    "unreadableDraft": "The saved draft cannot be read by this mast. Discard it, or run a mast that can read it."
   },
   "ways": {
     "title": "How flags answer",
@@ -935,10 +950,13 @@
     "toSettings": "To settings",
     "off": "This app is off. Backends keep the flags they have, whatever is published here. Only a kill still reaches them, within seconds, if they sync with a Go SDK that knows of it. Browsers and apps hear of nothing until the app is on again.",
     "eventsOnly": "mast only takes the platform's events of this app. Its flags, experiments and event schemas can be looked at, not changed.",
-    "unreadable": "Release v{{version}} in the database cannot be read, such as after going back to an older mast. It is not live, and nothing can be published, killed or rolled back here until it is repaired.",
-    "away": "The database does not answer, so a newer release may not be live here.",
-    "inUse": "Flags are answered with v{{version}} since",
-    "none": "Flags of this environment are answered with an error since"
+    "unreadable": "Release v{{version}} cannot be read by this mast, such as after going back to an older one, and is not live.",
+    "away": "The database does not answer, so a newer release may not be live here. Since",
+    "inUse": "Flags are answered with v{{version}}.",
+    "none": "No release before it can be read either, so flags of this environment are errors.",
+    "unreadableMay": "Flags can be killed; to change anything else, roll back, or run a mast that can read it.",
+    "rollBack": "Roll back to v{{version}}",
+    "space": " "
   },
   "eventsOnly": {
     "title": "Events only",

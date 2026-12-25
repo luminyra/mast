@@ -1,33 +1,28 @@
-import { zodResolver } from "@hookform/resolvers/zod";
 import { CopyButton } from "@luminyra/console/copy-button";
 import { ErrorAlert } from "@luminyra/console/error-alert";
-import { FormDialog } from "@luminyra/console/form-dialog";
 import { NotFound } from "@luminyra/console/not-found";
 import { Section } from "@luminyra/console/section";
 import { Segmented } from "@luminyra/console/segmented";
 import { Badge } from "@luminyra/console/ui/badge";
-import { Button } from "@luminyra/console/ui/button";
 import { Skeleton } from "@luminyra/console/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@luminyra/console/ui/tabs";
 import { When } from "@luminyra/console/when";
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate, useParams } from "@tanstack/react-router";
+import { useParams } from "@tanstack/react-router";
 import { History } from "lucide-react";
 import { useState } from "react";
-import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
-import { z } from "zod";
 
 import { Actor } from "@/components/actor";
 import { ChangeBadge } from "@/components/badges";
 import { CodeBlock, DiffView } from "@/components/diff-view";
-import { TextField } from "@/components/fields";
 import { DetailError, DetailHeader, DetailHeaderSkeleton } from "@/components/detail-header";
 import { Note } from "@/components/note";
 import { useSession } from "@/context/session";
+import { Rollback } from "@/features/releases/rollback";
 import { ShiftSection } from "@/features/flags/shift-flow";
-import { api, ApiError, envPath, type Release } from "@/lib/api";
-import { changes, type Doc, docText, flagText, killedFlags, parseDoc } from "@/lib/doc";
+import { ApiError } from "@/lib/api";
+import { changes, type Doc, docText, flagText, parseDoc } from "@/lib/doc";
 import { shortSHA } from "@/lib/format";
 import { releaseQuery, workspaceQuery } from "@/lib/queries";
 import { useScope } from "@/lib/scope";
@@ -56,6 +51,7 @@ export function ReleaseDetail() {
   const from = base > 0 ? parseDoc(other.data?.documentJson) : empty;
   const changed = Object.entries(changes(from, doc));
   const old = active > number;
+  const beforeUnreadable = base > 0 && other.data?.unreadable;
   return (
     <>
       <DetailHeader
@@ -63,12 +59,12 @@ export function ReleaseDetail() {
         icon={History}
         label={t("releases.about")}
         description={r.comment || undefined}
-        status={number === active && <Badge variant="success">{t("releases.active")}</Badge>}
-        actions={workspace && old && can("publisher") && <Rollback version={number} active={active} killed={killedFlags(workspace.live)} />}
+        status={r.unreadable ? <Badge variant="destructive">{t("releases.unreadable")}</Badge> : number === active && <Badge variant="success">{t("releases.active")}</Badge>}
+        actions={workspace && !r.unreadable && (old || !!workspace.unreadable) && can("publisher") && <Rollback version={number} workspace={workspace} />}
         facts={[
           [t("releases.by"), <Actor key="by" id={r.publishedBy} />],
           [t("releases.at"), <When key="at" value={r.publishedAt ?? undefined} />],
-          [t("nav.pages.flags"), Object.keys(doc.flags).length],
+          [t("nav.pages.flags"), r.unreadable ? "—" : Object.keys(doc.flags).length],
           [
             "SHA-256",
             <span key="sha" className="flex items-center gap-1">
@@ -78,6 +74,9 @@ export function ReleaseDetail() {
           ],
         ]}
       />
+      {r.unreadable ? (
+        <Note tone="warning">{t("releases.unreadableHint")}</Note>
+      ) : (
         <Tabs defaultValue="changes">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
             <TabsList>
@@ -100,6 +99,8 @@ export function ReleaseDetail() {
             <ErrorAlert error={other.error} />
             {base > 0 && other.isPending ? (
               <Skeleton className="h-60 w-full rounded-xl" />
+            ) : beforeUnreadable ? (
+              <Note>{t("releases.beforeUnreadable", { version: base })}</Note>
             ) : changed.length === 0 ? (
               <Section title={t("draft.changes")}>
                 <p className="text-sm text-muted-foreground">{t("diff.none")}</p>
@@ -123,49 +124,7 @@ export function ReleaseDetail() {
             </Section>
           </TabsContent>
         </Tabs>
-    </>
-  );
-}
-
-const schema = z.object({ comment: z.string().trim().max(500) });
-
-// Rollback publishes an old release's document again, as a new release, in
-// which the flags that are killed now stay so.
-function Rollback({ version, active, killed }: { version: number; active: number; killed: string[] }) {
-  const { t } = useTranslation();
-  const scope = useScope();
-  const navigate = useNavigate();
-  const [open, setOpen] = useState(false);
-  const form = useForm({ resolver: zodResolver(schema), defaultValues: { comment: "" } });
-  return (
-    <FormDialog
-      form={form}
-      trigger={
-        <Button variant="outline">
-          <History data-icon="inline-start" />
-          {t("releases.rollback")}
-        </Button>
-      }
-      open={open}
-      onOpenChange={(next) => {
-        form.reset();
-        setOpen(next);
-      }}
-      title={t("releases.rollbackTitle", { version, env: scope.env })}
-      description={t("releases.rollbackHint", { version, active, next: active + 1 })}
-      submitLabel={t("releases.rollback")}
-      done={t("releases.rolledBack")}
-      onSubmit={async ({ comment }) => {
-        const r = await api.post<Release>(envPath(scope, "/releases:rollback"), { targetVersion: String(version), comment });
-        void navigate({ to: scope.to(`releases/${r.version}`) });
-      }}
-    >
-      {killed.length > 0 && (
-        <Note>
-          {t("releases.staysKilled")} <span className="font-mono text-[13px] break-words">{killed.join(", ")}</span>
-        </Note>
       )}
-      <TextField control={form.control} name="comment" label={t("releases.comment")} placeholder={t("releases.rollbackPlaceholder")} description={t("releases.commentNote")} />
-    </FormDialog>
+    </>
   );
 }

@@ -9,6 +9,7 @@ const zh = JSON.parse(readFileSync(new URL("../locales/zh.json", import.meta.url
 test("mast's sentences are known, with the names in them", () => {
   const cases: [string, string, Record<string, string>][] = [
     ["the latest release is now v42; reload it and try again", "releaseChanged", { version: "42" }],
+    ["release v7 cannot be read by this mast, so nothing can be published after it: roll back to v5, with over_unreadable_version 7, or run a mast that can read v7", "unreadableRoll", { version: "7", name: "5" }],
     ['flag "a.b" not found', "flagNotFound", { name: "a.b" }],
     ['cannot pause experiment in state "draft"', "experimentState", {}],
     ['properties.plan value "gold" not in allowed enum', "propertyValue", { name: "plan", value: "gold" }],

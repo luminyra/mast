@@ -2,6 +2,7 @@ package flags
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"math"
 	"strconv"
@@ -31,7 +32,7 @@ type Service struct {
 	now       NowFunc
 
 	mu   sync.RWMutex
-	live map[string]live // by hubKey, the latest release last used
+	live map[string]view // by hubKey, the latest release last used
 
 	stale map[string]*stale // by hubKey, under mu
 
@@ -50,7 +51,7 @@ func New(store Store, audit Audit, publisher Publisher, hub *Hub) *Service {
 		audit:       audit,
 		publisher:   publisher,
 		hub:         hub,
-		live:        map[string]live{},
+		live:        map[string]view{},
 		stale:       map[string]*stale{},
 		ending:      make(chan struct{}),
 		now:         func() time.Time { return time.Now().UTC() },
@@ -60,28 +61,29 @@ func New(store Store, audit Audit, publisher Publisher, hub *Hub) *Service {
 // SetClock overrides the clock for deterministic tests.
 func (s *Service) SetClock(fn NowFunc) { s.now = fn }
 
-// GetRelease returns version (or latest when version == 0). If no release has
-// been published yet for (appID, env), version 0 with an empty document is returned.
+// GetRelease returns a version, Unreadable when it is, or the one in use when
+// version == 0: the latest with the flags killed that were killed since, or while
+// that cannot be read the last one that can. If no release has been published yet
+// for (appID, env), version 0 with an empty document is returned.
 func (s *Service) GetRelease(ctx context.Context, appID, env string, version int64) (domain.Release, error) {
 	if err := domain.ValidateEnv(env); err != nil {
 		return domain.Release{}, err
 	}
 	if version == 0 {
-		rel, ok, err := s.store.LatestRelease(ctx, appID, env)
+		v, err := s.latest(ctx, appID, env, true)
 		if err != nil {
 			return domain.Release{}, err
 		}
-		if !ok {
-			doc, raw, sha := domain.EmptyDocument()
-			return domain.Release{AppID: appID, Env: env, Version: 0, Document: doc, RawJSON: raw, SHA256: sha}, nil
+		if v.flags == nil {
+			return domain.Release{}, v.errUnreadable("no flags are served")
 		}
-		return rel, nil
+		return v.release, nil
 	}
 	rel, ok, err := s.store.GetRelease(ctx, appID, env, version)
-	if err != nil {
+	if err != nil && !errors.Is(err, domain.ErrUnreadable) {
 		return domain.Release{}, err
 	}
-	if !ok {
+	if err == nil && !ok {
 		return domain.Release{}, fault.NotFound("release not found")
 	}
 	return rel, nil

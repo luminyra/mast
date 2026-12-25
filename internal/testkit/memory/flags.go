@@ -23,6 +23,7 @@ type Flags struct {
 	revision  int64
 	releases  map[string][]flagdomain.Release
 	instances map[string]flagdomain.InstanceStatus
+	kills     map[string]map[string]bool
 }
 
 // NewFlags returns an empty store.
@@ -31,6 +32,7 @@ func NewFlags() *Flags {
 		drafts:    map[string]flagdomain.Draft{},
 		releases:  map[string][]flagdomain.Release{},
 		instances: map[string]flagdomain.InstanceStatus{},
+		kills:     map[string]map[string]bool{},
 	}
 }
 
@@ -82,19 +84,43 @@ func (m *Flags) DeleteDraft(_ context.Context, app, env string) (bool, error) {
 	return ok, nil
 }
 
-func (m *Flags) LatestVersion(ctx context.Context, app, env string) (int64, error) {
-	r, _, err := m.LatestRelease(ctx, app, env)
-	return r.Version, err
-}
-
-func (m *Flags) LatestRelease(_ context.Context, app, env string) (flagdomain.Release, bool, error) {
+func (m *Flags) Latest(_ context.Context, app, env string) (appflags.Latest, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	l := m.releases[app+":"+env]
-	if len(l) == 0 {
-		return flagdomain.Release{}, false, nil
+	out := appflags.Latest{Kills: slices.Sorted(maps.Keys(m.kills[app+":"+env]))}
+	if l := m.releases[app+":"+env]; len(l) > 0 {
+		out.Version = l[len(l)-1].Version
 	}
-	return l[len(l)-1], true, nil
+	return out, nil
+}
+
+func (m *Flags) ReleasedFlags(ctx context.Context, app, env string, v int64) (map[string]bool, error) {
+	r, _, err := m.GetRelease(ctx, app, env, v)
+	out := map[string]bool{}
+	for key, f := range r.Document.Flags {
+		out[key] = f.Killed
+	}
+	return out, err
+}
+
+func (m *Flags) AddKill(_ context.Context, k appflags.Kill) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := k.AppID + ":" + k.Env
+	if m.kills[key] == nil {
+		m.kills[key] = map[string]bool{}
+	}
+	m.kills[key][k.Flag] = true
+	return nil
+}
+
+func (m *Flags) DeleteKills(_ context.Context, app, env string, keys []string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, key := range keys {
+		delete(m.kills[app+":"+env], key)
+	}
+	return nil
 }
 
 func (m *Flags) GetRelease(_ context.Context, app, env string, v int64) (flagdomain.Release, bool, error) {

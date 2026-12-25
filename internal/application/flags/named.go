@@ -2,6 +2,7 @@ package flags
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"slices"
 
@@ -34,15 +35,15 @@ func (s *Service) NamedSubjects(ctx context.Context, appID string, among func(ct
 		if domain.ValidateEnv(env) != nil {
 			continue
 		}
-		release, ok, err := s.store.LatestRelease(ctx, appID, env)
+		v, err := s.read(ctx, appID, env)
 		if err != nil {
 			return nil, err
 		}
-		if ok {
-			named = append(named, namedIn(release.Document, env, release.Version)...)
+		if v.release.Version > 0 {
+			named = append(named, namedIn(v.release.Document, env, v.release.Version)...)
 		}
 		draft, ok, err := s.store.GetDraft(ctx, appID, env)
-		if err != nil {
+		if err != nil && !errors.Is(err, domain.ErrUnreadable) {
 			return nil, err
 		}
 		if ok {

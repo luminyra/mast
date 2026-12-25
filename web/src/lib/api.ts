@@ -230,6 +230,8 @@ export interface Release {
   comment: string;
   publishedBy: string;
   publishedAt: string | null;
+  // unreadable says that mast cannot read the document, which is left out.
+  unreadable?: boolean;
 }
 
 export interface Caller {

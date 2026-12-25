@@ -4,8 +4,10 @@ package persistence
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/luminyra/cask"
@@ -38,7 +40,7 @@ func (s *FlagStore) Tx(ctx context.Context, appID, env string, fn func(context.C
 func storedDocument(raw string) (vane.Document, string, error) {
 	doc, canon, _, err := domain.ParseDocument(raw)
 	if err != nil {
-		err = fmt.Errorf("the stored document cannot be read: %v", err) //nolint:errorlint // For the reason above.
+		err = fmt.Errorf("%w: %v", domain.ErrUnreadable, err) //nolint:errorlint // For the reason above.
 	}
 	return doc, canon, err
 }
@@ -83,9 +85,6 @@ type releaseRow struct {
 
 func (r releaseRow) toDomain() (domain.Release, error) {
 	doc, canon, err := storedDocument(r.DocumentJSON)
-	if err != nil {
-		return domain.Release{}, err
-	}
 	return domain.Release{
 		AppID:       r.AppID,
 		Env:         r.Env,
@@ -96,7 +95,8 @@ func (r releaseRow) toDomain() (domain.Release, error) {
 		Comment:     r.Comment,
 		PublishedBy: r.PublishedBy,
 		PublishedAt: r.PublishedAt.UTC(),
-	}, nil
+		Unreadable:  err != nil,
+	}, err
 }
 
 type instanceRow struct {
@@ -151,25 +151,62 @@ func (s *FlagStore) DeleteDraft(ctx context.Context, appID, env string) (bool, e
 	return n > 0, err
 }
 
-func (s *FlagStore) LatestVersion(ctx context.Context, appID, env string) (int64, error) {
-	return s.db.Get[int64](ctx, `SELECT coalesce(max(version), 0) FROM flag_releases WHERE app_id = @app AND env = @env`,
-		cask.Args{"app": appID, "env": env})
+type latestRow struct {
+	Version int64  `db:"version"`
+	Kills   string `db:"kills"`
 }
 
-func (s *FlagStore) LatestRelease(ctx context.Context, appID, env string) (domain.Release, bool, error) {
-	row, err := s.db.Get[releaseRow](ctx, `
-		SELECT app_id, env, version, document_json::text, sha256, comment, published_by, published_at
-		FROM flag_releases WHERE app_id = @app AND env = @env
-		ORDER BY version DESC LIMIT 1`,
+// Latest returns the version of the latest release and the kills beside it.
+func (s *FlagStore) Latest(ctx context.Context, appID, env string) (appflags.Latest, error) {
+	row, err := s.db.Get[latestRow](ctx, `
+		SELECT (SELECT coalesce(max(version), 0) FROM flag_releases WHERE app_id = @app AND env = @env) AS version,
+			(SELECT coalesce(json_agg(flag_key)::text, '') FROM flag_kills WHERE app_id = @app AND env = @env) AS kills`,
 		cask.Args{"app": appID, "env": env})
-	if errors.Is(err, cask.ErrNotFound) {
-		return domain.Release{}, false, nil
+	out := appflags.Latest{Version: row.Version}
+	if err == nil && row.Kills != "" {
+		err = json.Unmarshal([]byte(row.Kills), &out.Kills)
+		slices.Sort(out.Kills)
 	}
-	if err != nil {
-		return domain.Release{}, false, err
+	return out, err
+}
+
+// flagsOf is the flags of a release, none when they are not even an object.
+const flagsOf = `CASE WHEN jsonb_typeof(document_json->'flags') = 'object' THEN document_json->'flags' ELSE '{}' END`
+
+type releasedRow struct {
+	Key    string `db:"key"`
+	Killed bool   `db:"killed"`
+}
+
+func (s *FlagStore) ReleasedFlags(ctx context.Context, appID, env string, version int64) (map[string]bool, error) {
+	rows, err := s.db.List[releasedRow](ctx, `
+		SELECT f.key, coalesce(f.value->'killed' = 'true', false) AS killed
+		FROM flag_releases, jsonb_each(`+flagsOf+`) f
+		WHERE app_id = @app AND env = @env AND version = @ver`,
+		cask.Args{"app": appID, "env": env, "ver": version})
+	out := make(map[string]bool, len(rows))
+	for _, r := range rows {
+		out[r.Key] = r.Killed
 	}
-	rel, err := row.toDomain()
-	return rel, err == nil, err
+	return out, err
+}
+
+// AddKill keeps the first of two kills of a flag.
+func (s *FlagStore) AddKill(ctx context.Context, k appflags.Kill) error {
+	_, err := s.db.Exec(ctx, `
+		INSERT INTO flag_kills (app_id, env, flag_key, comment, killed_by, killed_at) VALUES (@app, @env, @key, @comment, @by, @at)
+		ON CONFLICT (app_id, env, flag_key) DO NOTHING`,
+		cask.Args{"app": k.AppID, "env": k.Env, "key": k.Flag, "comment": k.Comment, "by": k.By, "at": k.At})
+	return err
+}
+
+func (s *FlagStore) DeleteKills(ctx context.Context, appID, env string, keys []string) error {
+	if len(keys) == 0 {
+		return nil
+	}
+	_, err := s.db.Exec(ctx, `DELETE FROM flag_kills WHERE app_id = @app AND env = @env AND flag_key IN (@keys)`,
+		cask.Args{"app": appID, "env": env, "keys": keys})
+	return err
 }
 
 func (s *FlagStore) GetRelease(ctx context.Context, appID, env string, version int64) (domain.Release, bool, error) {
@@ -184,7 +221,7 @@ func (s *FlagStore) GetRelease(ctx context.Context, appID, env string, version i
 		return domain.Release{}, false, err
 	}
 	rel, err := row.toDomain()
-	return rel, err == nil, err
+	return rel, true, err
 }
 
 func (s *FlagStore) ListReleases(ctx context.Context, appID, env string, before int64, limit int) ([]domain.Release, error) {
@@ -198,10 +235,7 @@ func (s *FlagStore) ListReleases(ctx context.Context, appID, env string, before 
 	}
 	out := make([]domain.Release, 0, len(rows))
 	for _, r := range rows {
-		rel, err := r.toDomain()
-		if err != nil {
-			return nil, err
-		}
+		rel, _ := r.toDomain() // Unreadable says as much.
 		out = append(out, rel)
 	}
 	return out, nil
@@ -222,7 +256,7 @@ func (s *FlagStore) KilledWhenLastReleased(ctx context.Context, appID, env strin
 	return s.db.List[string](ctx, `
 		SELECT key FROM (
 			SELECT DISTINCT ON (f.key) f.key, f.value->'killed' AS killed
-			FROM flag_releases, jsonb_each(document_json->'flags') f
+			FROM flag_releases, jsonb_each(`+flagsOf+`) f
 			WHERE app_id = @app AND env = @env AND f.key IN (@keys)
 			ORDER BY f.key, version DESC) last
 		WHERE killed = 'true'`,

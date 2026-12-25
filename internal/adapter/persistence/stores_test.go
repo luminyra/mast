@@ -34,7 +34,7 @@ func TestReleasesOnPostgres(t *testing.T) {
 	if _, err := svc.PublishRelease(ctx, app, "prod", appflags.Publication{DocumentJSON: `{"flags":{}}`, BaseVersion: 1}, who); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.RollbackRelease(ctx, app, "prod", 1, "", who); err != nil {
+	if _, err := svc.RollbackRelease(ctx, app, "prod", 1, 0, "", who); err != nil {
 		t.Fatal(err)
 	}
 	if snap, err := svc.GetRelease(ctx, app, "prod", 0); err != nil || snap.Version != 3 || snap.SHA256 != first.SHA256 || len(snap.Document.Flags) != 1 {

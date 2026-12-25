@@ -31,8 +31,8 @@ func (downEvents) GetSchema(context.Context, string, string) (events.Schema, boo
 
 type downFlags struct{ appflags.Store }
 
-func (downFlags) LatestVersion(context.Context, string, string) (int64, error) {
-	return 0, errDown
+func (downFlags) Latest(context.Context, string, string) (appflags.Latest, error) {
+	return appflags.Latest{}, errDown
 }
 
 type fullLimiter struct{}

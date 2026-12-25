@@ -36,16 +36,18 @@ type Polled struct {
 	// Release is newer than Since when Changed is set.
 	Release domain.Release
 	Changed bool
-	// Off says that the app is turned off, and Killed names the killed flags of
-	// its latest release when the backend lacks one.
-	Off    bool
+	// Off says that the app is turned off.
+	Off bool
+	// Killed names all killed flags when the backend lacks one that no Release
+	// tells it of: the app is off, or the kill is in none.
 	Killed []string
 }
 
 // PollRelease waits for a release newer than the one a backend has. One
 // published by this replica is told at once; for those of the others it asks the
 // database for the latest version every 2 seconds. Of an app that is turned off
-// it tells only which flags are killed.
+// it tells only which flags are killed, and so it does of flags that were killed
+// while the latest release could not be read.
 func (s *Service) PollRelease(ctx context.Context, appID, env string, p Poll) (Polled, error) {
 	if err := domain.ValidateEnv(env); err != nil {
 		return Polled{}, err
@@ -88,22 +90,22 @@ func (s *Service) PollRelease(ctx context.Context, appID, env string, p Poll) (P
 				return Polled{}, err
 			}
 		}
-		version, err := s.store.LatestVersion(ctx, appID, env)
+		v, err := s.latest(ctx, appID, env, false)
 		if err != nil {
 			return Polled{}, err
 		}
-		if version > p.Since {
-			l, err := s.latest(ctx, appID, env)
-			if err != nil {
-				return Polled{}, err
-			}
-			if on {
-				return Polled{Release: l.release, Changed: true}, nil
-			}
-			killed := domain.KilledFlags(l.release.Document)
-			if slices.ContainsFunc(killed, func(key string) bool { return !slices.Contains(p.Killed, key) }) {
-				return Polled{Off: true, Killed: killed}, nil
-			}
+		newer := v.release.Version > p.Since
+		if on && newer {
+			return Polled{Release: v.release, Changed: true}, nil
+		}
+		// Who has the release in use has what it kills, but not what was killed
+		// beside it.
+		killed := v.beside()
+		if newer {
+			killed = v.killed
+		}
+		if slices.ContainsFunc(killed, func(key string) bool { return !slices.Contains(p.Killed, key) }) {
+			return Polled{Off: !on, Killed: killed}, nil
 		}
 		select {
 		case <-ctx.Done():

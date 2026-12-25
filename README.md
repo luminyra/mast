@@ -94,7 +94,7 @@ Which apps of ward mast serves, with their keys and webhooks, is in the database
 
 **While the database is away**, apps and keys are those from before. Snapshots and evaluations are answered with the release that the replica served last; an environment that it has not served since it started is an error, never one without flags. Backends that sync get an error and go on with what they have. A database that hangs holds up a request for 2 seconds at most, and then only one every few seconds.
 
-**A release that cannot be read**, such as after going back to an older mast, is not served either: flags stay those of the release before, and in an environment without one they are errors. Nothing can be published, killed or rolled back there until it is repaired, since mast does not know what it has as killed.
+A release may be [unreadable](#when-a-release-cannot-be-read) as well.
 
 | Tell-tale | What it says |
 | --- | --- |
@@ -353,6 +353,28 @@ Suppose the shop publishes an off rule for `pay`, turns it on, then uses the eme
 <a href="https://images.luminyra.dev/luminyra/github/mast/demo.webp"><img src="https://images.luminyra.dev/luminyra/github/mast/demo.webp" alt="In shop production, v3 kills pay. Rolling back to the v1 rules in v4 leaves pay out of the snapshot. Explicitly restoring it in v5 returns pay with value false." width="960"></a>
 
 The [rollback test](internal/application/flags/kill_test.go) checks the release, server evaluation and client snapshot.
+
+## When a release cannot be read
+
+A release that a later mast published may have what this one does not know, after going back or while replicas are of two versions. It is then `unreadable` in the list of releases and in the console, and flags are answered with the last release that can be read, with these rules:
+
+- **What is killed stays killed.** A flag that the unreadable release has as killed, as far as its JSON tells, is killed.
+- **A flag can still be killed**, in the console or with `KillFlag`. There is nothing to publish anew, so the kill is noted beside the release. It holds within seconds: browsers no longer get the flag, and backends with the Go SDK of this version or later kill it in the release that they have. Older SDKs do not hear of it. A flag that only the unreadable release has can be killed by the API, for backends that have that release.
+- **Nothing can be published, drafted or restored**: `MAST_FAILED_PRECONDITION`, with the versions and how to go on.
+- **Rolling back gets past it.** The console offers it above every page of the environment, says who published what is lost, and asks. By the API it takes `"overUnreadableVersion"` beside `"targetVersion"`. What the unreadable release changed is not in the new one. It stays in the list of releases.
+- **Or it is repaired**, by running a mast that can read it. mast tries again every 2 seconds.
+
+Either way, no kill is lost:
+
+| After | A flag that was killed meanwhile |
+| --- | --- |
+| Rolling back | is killed in the new release, and so is one that the unreadable release had as killed |
+| Repairing | is killed on top of the release that can be read again, also for backends that have that already, and in the next release, whatever that says |
+| Neither has the flag | stays noted, and is killed when a release brings it back |
+
+Only restoring the flag takes a kill back, once the latest release can be read. The kill is in the audit log with `unreadable_version`, and `flag.killed` tells of it with version 0.
+
+When no release of an environment can be read, flags are errors there, never without a value, and kills still reach backends.
 
 ## Go SDK example
 
