@@ -3,6 +3,7 @@ package edge
 import (
 	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"slices"
@@ -10,7 +11,8 @@ import (
 
 	appevents "github.com/luminyra/mast/internal/application/events"
 	evdomain "github.com/luminyra/mast/internal/domain/events"
-	wardsdk "github.com/luminyra/ward/sdk"
+	"github.com/luminyra/mast/internal/domain/fault"
+	"github.com/luminyra/seal"
 )
 
 const maxIngestBodyBytes = 1 << 20 // 1 MiB per batch
@@ -41,7 +43,9 @@ type edgeEventInput struct {
 }
 
 // Ingest decodes JSON (or gzip-compressed JSON / sendBeacon text/plain) and
-// forwards the batch to application/events.Service.
+// forwards the batch to application/events.Service. Events are the user's of
+// the access token, or without one of nobody known: those that name another
+// are rejected.
 func (ig *Ingester) Ingest(w http.ResponseWriter, r *http.Request) {
 	ig.Base.writeCORS(w, r)
 	if r.Method == http.MethodOptions {
@@ -71,28 +75,24 @@ func (ig *Ingester) Ingest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var authSubject, authOrg string
-	if ig.Base.Verifier != nil {
-		if auth := r.Header.Get("Authorization"); auth != "" {
-			if ctx, err := ig.Base.Verifier.Authenticate(r.Context(), auth); err == nil {
-				if id, ok := wardsdk.FromContext(ctx); ok && (id.AppID == "" || id.AppID == appID) {
-					authSubject = id.UserID
-					authOrg = id.OrganizationID
-				}
-			}
-		}
+	// Not read as nobody's: the user's events would be rejected for good,
+	// where a client told 401 gets another token and sends them again.
+	id, known, err := ig.Base.user(r, appID) //nolint:contextcheck // r carries it.
+	if errors.Is(err, seal.ErrKeysUnavailable) {
+		ig.Base.fail(w, r, fault.Unavailable("the access token cannot be checked now"))
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "invalid access token")
+		return
+	}
+	var by appevents.Reporter
+	if known {
+		by = appevents.Reporter{SubjectID: id.UserID, OrgID: id.OrganizationID}
 	}
 
 	batch := make([]evdomain.Event, 0, len(req.Events))
 	for _, in := range req.Events {
-		subj := in.SubjectID
-		if authSubject != "" {
-			subj = authSubject
-		}
-		org := in.OrgID
-		if authOrg != "" && org == "" {
-			org = authOrg
-		}
 		src := in.Source
 		if src == "" {
 			src = "edge"
@@ -105,9 +105,9 @@ func (ig *Ingester) Ingest(w http.ResponseWriter, r *http.Request) {
 			EventID:     in.EventID,
 			Env:         in.Env,
 			Name:        in.Name,
-			SubjectID:   subj,
+			SubjectID:   in.SubjectID,
 			AnonymousID: in.AnonymousID,
-			OrgID:       org,
+			OrgID:       in.OrgID,
 			Source:      src,
 			Value:       in.Value,
 			Properties:  in.Properties,
@@ -118,7 +118,7 @@ func (ig *Ingester) Ingest(w http.ResponseWriter, r *http.Request) {
 	if req.SentAt != nil {
 		sentAt = *req.SentAt
 	}
-	res, err := ig.Events.IngestBatch(r.Context(), appID, batch, sentAt)
+	res, err := ig.Events.IngestFrom(r.Context(), appID, by, batch, sentAt)
 	if err != nil {
 		ig.Base.fail(w, r, err)
 		return

@@ -13,6 +13,7 @@ import (
 
 	appflags "github.com/luminyra/mast/internal/application/flags"
 	"github.com/luminyra/mast/internal/port/rpc"
+	"github.com/luminyra/seal/pass"
 	"github.com/luminyra/trans"
 	"github.com/luminyra/vane"
 	wardsdk "github.com/luminyra/ward/sdk"
@@ -44,7 +45,7 @@ func (h *Handler) Snapshot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	caller := h.extractCaller(r, appID)
+	caller := h.extractCaller(r, appID) //nolint:contextcheck // r carries it.
 	res, err := h.Flags.Snapshot(r.Context(), appID, env, caller)
 	if err != nil {
 		h.fail(w, r, err)
@@ -84,31 +85,34 @@ func writeError(w http.ResponseWriter, status int, message string) {
 	_ = trans.WriteJSON(w, status, map[string]string{"error": message})
 }
 
+// user returns whose request r is, by their access token or the identity that
+// a gateway in front signed. Without either, and with those of another app,
+// it is nobody's. The error is of a token that does not hold.
+func (h *Handler) user(r *http.Request, appID string) (wardsdk.Identity, bool, error) {
+	if h.Verifier == nil || r.Header.Get("Authorization") == "" && r.Header.Get(pass.HeaderSignature) == "" {
+		return wardsdk.Identity{}, false, nil
+	}
+	ctx, err := h.Verifier.AuthenticateRequest(r)
+	if err != nil {
+		return wardsdk.Identity{}, false, err
+	}
+	id, ok := wardsdk.FromContext(ctx)
+	return id, ok && id.UserID != "" && id.AppID == appID, nil
+}
+
+// extractCaller returns whom flags are evaluated for: the user, or else the
+// anonymous ID that the client names.
 func (h *Handler) extractCaller(r *http.Request, appID string) vane.Context {
-	c := vane.Context{
+	platform, version := r.Header.Get("X-Platform"), r.Header.Get("X-Client-Version")
+	if id, ok, err := h.user(r, appID); ok && err == nil {
+		return rpc.UserContext(id, appID, platform, version)
+	}
+	return vane.Context{
 		App:           appID,
-		Subject:       r.Header.Get("X-Anonymous-Id"),
-		Platform:      r.Header.Get("X-Platform"),
-		ClientVersion: r.Header.Get("X-Client-Version"),
+		Subject:       cmp.Or(r.Header.Get("X-Anonymous-Id"), r.URL.Query().Get("anonymous_id")),
+		Platform:      platform,
+		ClientVersion: version,
 	}
-	if q := r.URL.Query(); q.Get("anonymous_id") != "" && c.Subject == "" {
-		c.Subject = q.Get("anonymous_id")
-	}
-	if auth := r.Header.Get("Authorization"); auth != "" && h.Verifier != nil {
-		if ctx, err := h.Verifier.Authenticate(r.Context(), auth); err == nil {
-			if id, ok := wardsdk.FromContext(ctx); ok && (id.AppID == "" || id.AppID == appID) {
-				c.Subject = id.UserID
-				c.Org = id.OrganizationID
-				c.Roles = id.Roles
-				c.OrgRoles = id.OrganizationRoles
-				c.AuthMethod = id.AuthMethod
-				if id.Platform != "" {
-					c.Platform = id.Platform
-				}
-			}
-		}
-	}
-	return c
 }
 
 func (h *Handler) writeCORS(w http.ResponseWriter, r *http.Request) {
@@ -125,13 +129,21 @@ func (h *Handler) writeCORS(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// Routes are the endpoints, by method and path. All are open to everybody:
+// whoever asks without a user's token is nobody in particular.
+func (h *Handler) Routes(ingester *Ingester) map[string]http.HandlerFunc {
+	return map[string]http.HandlerFunc{
+		"GET /v1/edge/apps/{app_id}/envs/{env}/snapshot":     h.Snapshot,
+		"OPTIONS /v1/edge/apps/{app_id}/envs/{env}/snapshot": h.Snapshot,
+		"POST /v1/edge/apps/{app_id}/events":                 ingester.Ingest,
+		"OPTIONS /v1/edge/apps/{app_id}/events":              ingester.Ingest,
+	}
+}
+
 // Register mounts edge routes onto mux.
 func (h *Handler) Register(mux *http.ServeMux, ingester *Ingester) {
-	mux.HandleFunc("GET /v1/edge/apps/{app_id}/envs/{env}/snapshot", h.Snapshot)
-	mux.HandleFunc("OPTIONS /v1/edge/apps/{app_id}/envs/{env}/snapshot", h.Snapshot)
-	if ingester != nil {
-		mux.HandleFunc("POST /v1/edge/apps/{app_id}/events", ingester.Ingest)
-		mux.HandleFunc("OPTIONS /v1/edge/apps/{app_id}/events", ingester.Ingest)
+	for pattern, handler := range h.Routes(ingester) {
+		mux.HandleFunc(pattern, handler)
 	}
 }
 

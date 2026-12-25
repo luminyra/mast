@@ -624,6 +624,8 @@
     "badWindow": "归因窗口不能小于 0。",
     "badDocument": "开关文档有误，位置：{{at}}",
     "noSubject": "事件缺少用户 ID 或匿名 ID",
+    "unproven": "事件写了 {{name}}，却没有带上该用户的登录凭证",
+    "anothers": "{{name}} 与发送事件的用户不符",
     "noApp": "事件没有写明来自哪个应用",
     "badEnv": "没有这个环境",
     "badNumber": "数值不是有效的数字",

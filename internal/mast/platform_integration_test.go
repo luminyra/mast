@@ -88,7 +88,7 @@ path_style = true
 		t.Fatal(err)
 	}
 	// The app cannot take the payment's ID before it comes.
-	forged := `{"events":[{"event_id":"till:evt_1","name":"till.payment.succeeded","subject_id":"mallory","value":1}]}`
+	forged := `{"events":[{"event_id":"till:evt_1","name":"till.payment.succeeded","anonymous_id":"mallory","value":1}]}`
 	for _, path := range []string{"/v1/edge/apps/shop/events", "/v1/apps/shop/events:ingest"} {
 		if status, answer := post(t, mast, path, "mk_test", forged); status >= 300 || !strings.Contains(answer, `"rejected":1`) || !strings.Contains(answer, "reserved") {
 			t.Errorf("a forged payment at %s = %d %s, want it rejected", path, status, answer)

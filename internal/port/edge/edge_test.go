@@ -2,6 +2,7 @@ package edge
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -11,6 +12,8 @@ import (
 
 	appevents "github.com/luminyra/mast/internal/application/events"
 	appflags "github.com/luminyra/mast/internal/application/flags"
+	"github.com/luminyra/seal/pass"
+	ward "github.com/luminyra/ward/sdk"
 )
 
 var errDown = errors.New("dial tcp 10.0.0.5:5432: connection refused")
@@ -63,6 +66,45 @@ func TestStatusOfFailures(t *testing.T) {
 		}
 		if strings.Contains(w.Body.String(), "10.0.0.5") {
 			t.Errorf("%s tells the client %s", name, w.Body)
+		}
+	}
+}
+
+// Behind a gateway that keeps the token to itself, the identity it signed
+// says whose events and flags they are.
+func TestGatewayIdentity(t *testing.T) {
+	secret := []byte("0123456789abcdef0123456789abcdef")
+	verifier, err := ward.NewVerifier(ward.VerifierConfig{Issuer: "https://auth.example.com", Apps: []string{"shop", "blog"}, GatewaySecrets: []string{base64.StdEncoding.EncodeToString(secret)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := pass.NewSigner(pass.SignerConfig{Secret: secret})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &Handler{Verifier: verifier}
+	for name, tt := range map[string]struct {
+		app    string
+		change func(http.Header)
+		user   string
+		err    bool
+	}{
+		"signed":         {"shop", func(http.Header) {}, "u-1", false},
+		"of another app": {"blog", func(http.Header) {}, "", false},
+		"changed":        {"shop", func(h http.Header) { h.Set(pass.HeaderSubject, "u-2") }, "", true},
+		"unsigned":       {"shop", func(h http.Header) { h.Del(pass.HeaderSignature) }, "", false},
+	} {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", nil)
+		if err := signer.Write(pass.HeaderCarrier(r.Header), pass.Identity{Issuer: "https://auth.example.com", Subject: "u-1", App: tt.app}); err != nil {
+			t.Fatal(err)
+		}
+		tt.change(r.Header)
+		id, ok, err := h.user(r, "shop")
+		if ok != (tt.user != "") || ok && id.UserID != tt.user || (err != nil) != tt.err {
+			t.Errorf("%s = %+v, %v, %v", name, id, ok, err)
+		}
+		if got := h.extractCaller(r, "shop").Subject; got != tt.user {
+			t.Errorf("%s: flags are for %q, want %q", name, got, tt.user)
 		}
 	}
 }

@@ -624,6 +624,8 @@
     "badWindow": "The window cannot be shorter than 0.",
     "badDocument": "The flag document is not valid {{at}}",
     "noSubject": "The event has neither a user ID nor an anonymous ID",
+    "unproven": "The event names {{name}} and came without that user's sign-in",
+    "anothers": "{{name}} is not that of the user who sent the event",
     "noApp": "The event does not say which app it is from",
     "badEnv": "The environment is not one this app has",
     "badNumber": "The value is not a number",

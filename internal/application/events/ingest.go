@@ -28,26 +28,78 @@ type IngestResult struct {
 // than failing valid siblings in the same batch, and so are those that claim to
 // be of the platform.
 func (s *Service) IngestBatch(ctx context.Context, appID string, batch []domain.Event, clientSentAt time.Time) (IngestResult, error) {
-	if s.limiter != nil && appID != "" && len(batch) > 0 && len(batch) <= MaxBatchSize {
-		ok, err := s.limiter.Allow(ctx, "ingest:"+appID, len(batch))
-		if err != nil {
-			return IngestResult{}, err
-		}
-		if !ok {
-			return IngestResult{}, fault.RateLimited("event ingest rate limit exceeded")
+	if err := s.allow(ctx, appID, len(batch)); err != nil {
+		return IngestResult{}, err
+	}
+	return s.ingest(ctx, appID, batch, nil, clientSentAt, domain.Event.ValidateReported)
+}
+
+// Reporter is who sends events of their own, from a browser or an app: a user
+// and the organization they act in, as their access token says, or nobody
+// known, when both are empty.
+type Reporter struct {
+	SubjectID string
+	OrgID     string
+}
+
+// IngestFrom is IngestBatch for what by reports of themselves. Events get by's
+// subject and organization, and those that name another are rejected.
+func (s *Service) IngestFrom(ctx context.Context, appID string, by Reporter, batch []domain.Event, clientSentAt time.Time) (IngestResult, error) {
+	if err := s.allow(ctx, appID, len(batch)); err != nil {
+		return IngestResult{}, err
+	}
+	batch = slices.Clone(batch)
+	refused := map[int]error{}
+	for i := range batch {
+		if err := by.sign(&batch[i]); err != nil {
+			refused[i] = err
 		}
 	}
-	return s.ingest(ctx, appID, batch, clientSentAt, domain.Event.ValidateReported)
+	return s.ingest(ctx, appID, batch, refused, clientSentAt, domain.Event.ValidateReported)
+}
+
+// sign puts r on ev, unless it names another.
+func (r Reporter) sign(ev *domain.Event) error {
+	for _, f := range []struct {
+		name  string
+		value *string
+		own   string
+	}{{"subject_id", &ev.SubjectID, r.SubjectID}, {"org_id", &ev.OrgID, r.OrgID}} {
+		switch {
+		case *f.value == "":
+			*f.value = f.own
+		case *f.value == f.own:
+		case r.SubjectID == "":
+			return fault.Invalid(f.name+" needs the access token of the user it is about", nil)
+		default:
+			return fault.Invalid(f.name+" must be that of the access token, or left out", nil)
+		}
+	}
+	return nil
+}
+
+// allow counts n events towards the app's limit.
+func (s *Service) allow(ctx context.Context, appID string, n int) error {
+	if s.limiter == nil || appID == "" || n == 0 || n > MaxBatchSize {
+		return nil
+	}
+	ok, err := s.limiter.Allow(ctx, "ingest:"+appID, n)
+	if err == nil && !ok {
+		err = fault.RateLimited("event ingest rate limit exceeded")
+	}
+	return err
 }
 
 // IngestPlatform is IngestBatch for the events of the platform's own
 // services. They do not count towards the app's limit, which an app that
 // reports much would use up, and its payments would come late or never.
 func (s *Service) IngestPlatform(ctx context.Context, appID string, batch []domain.Event, clientSentAt time.Time) (IngestResult, error) {
-	return s.ingest(ctx, appID, batch, clientSentAt, domain.Event.Validate)
+	return s.ingest(ctx, appID, batch, nil, clientSentAt, domain.Event.Validate)
 }
 
-func (s *Service) ingest(ctx context.Context, appID string, batch []domain.Event, clientSentAt time.Time, validate func(domain.Event) error) (IngestResult, error) {
+// ingest takes batch but for the events refused, by index, and those that
+// validate or their schema rejects.
+func (s *Service) ingest(ctx context.Context, appID string, batch []domain.Event, refused map[int]error, clientSentAt time.Time, validate func(domain.Event) error) (IngestResult, error) {
 	if appID == "" {
 		return IngestResult{}, fault.Invalid("app_id is required", nil)
 	}
@@ -101,7 +153,11 @@ func (s *Service) ingest(ctx context.Context, appID string, batch []domain.Event
 			ev.SubjectID = subjects[ev.AnonymousID]
 		}
 
-		if err := validate(ev); err != nil {
+		err := refused[i]
+		if err == nil {
+			err = validate(ev)
+		}
+		if err != nil {
 			bad = append(bad, s.makeIngestError(appID, ev, err.Error(), now))
 			errMsgs = append(errMsgs, fmt.Sprintf("events[%d]: %v", i, err))
 			continue

@@ -46,6 +46,9 @@ type Store interface {
 	DeleteIngestErrors(ctx context.Context, before time.Time) error
 
 	UpsertAlias(ctx context.Context, a domain.Alias) error
+	// ClaimAlias is UpsertAlias that leaves the alias of another subject as
+	// it is and reports false.
+	ClaimAlias(ctx context.Context, a domain.Alias) (bool, error)
 	// ResolveAliases returns the subject of each of anonymousIDs that has one.
 	ResolveAliases(ctx context.Context, appID string, anonymousIDs []string) (map[string]string, error)
 
