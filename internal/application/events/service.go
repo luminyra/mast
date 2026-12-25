@@ -13,6 +13,10 @@ type Service struct {
 	ids       IDGen
 	audit     Audit
 	now       func() time.Time
+
+	// EraseBatch is how many events EraseStored looks at in a transaction.
+	// Zero means 1000.
+	EraseBatch int
 }
 
 // New constructs an events Service. A nil audit records nothing.

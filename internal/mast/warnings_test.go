@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 )
@@ -78,22 +79,43 @@ func TestWarnings(t *testing.T) {
 	}
 }
 
-// mast says once that it stands behind a proxy it was not told of.
+// mast says once that it stands behind a proxy it was not told of, also when
+// it was told of others.
 func TestWarnsOfAProxyOnce(t *testing.T) {
-	var log bytes.Buffer
-	served := 0
-	h := warnOfProxy(slog.New(slog.NewTextHandler(&log, nil)))(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { served++ }))
-	for _, forwarded := range []string{"", "192.0.2.1", "192.0.2.2"} {
-		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
-		if forwarded != "" {
-			r.Header.Set("X-Forwarded-For", forwarded)
+	prefixes := func(list ...string) (out []netip.Prefix) {
+		for _, p := range list {
+			out = append(out, netip.MustParsePrefix(p))
 		}
-		h.ServeHTTP(httptest.NewRecorder(), r)
-		if n := strings.Count(log.String(), "http.trusted_proxies"); n != min(served-1, 1) {
-			t.Errorf("after %d requests: %d warnings: %s", served, n, &log)
-		}
+		return out
 	}
-	if served != 3 {
-		t.Errorf("%d requests served, want all 3", served)
+	for name, tt := range map[string]struct {
+		trusted []netip.Prefix
+		peer    string
+		warns   int
+	}{
+		"none listed":         {nil, "198.51.100.7:1234", 1},
+		"another listed":      {prefixes("10.0.0.0/8", "2001:db8::/32"), "198.51.100.7:1234", 1},
+		"listed":              {prefixes("10.0.0.0/8", "198.51.100.0/24"), "198.51.100.7:1234", 0},
+		"listed, mapped":      {prefixes("198.51.100.0/24"), "[::ffff:198.51.100.7]:1234", 0},
+		"listed, with a zone": {prefixes("fe80::/10"), "[fe80::1%eth0]:1234", 0},
+		"no address":          {prefixes("0.0.0.0/0"), "@", 1},
+	} {
+		var log bytes.Buffer
+		served := 0
+		h := warnOfProxy(tt.trusted, slog.New(slog.NewTextHandler(&log, nil)))(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { served++ }))
+		for _, forwarded := range []string{"", "192.0.2.1", "192.0.2.2"} {
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+			r.RemoteAddr = tt.peer
+			if forwarded != "" {
+				r.Header.Set("X-Forwarded-For", forwarded)
+			}
+			h.ServeHTTP(httptest.NewRecorder(), r)
+			if n := strings.Count(log.String(), "http.trusted_proxies"); n != min(served-1, tt.warns) {
+				t.Errorf("%s, after %d requests: %d warnings: %s", name, served, n, &log)
+			}
+		}
+		if served != 3 {
+			t.Errorf("%s: %d requests served, want all 3", name, served)
+		}
 	}
 }

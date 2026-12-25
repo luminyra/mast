@@ -1,0 +1,403 @@
+package events
+
+import (
+	"bufio"
+	"bytes"
+	"cmp"
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+
+	domain "github.com/luminyra/mast/internal/domain/events"
+	"github.com/luminyra/mast/internal/domain/fault"
+	"github.com/luminyra/veto"
+)
+
+// The stages of an erasure, in order. It is over after EraseStored when
+// there is no archive, and after EraseArchived otherwise.
+const (
+	StageWaiting  = "waiting"  // for EraseStored
+	StageEvents   = "events"   // EraseStored goes through the app's events
+	StageStored   = "stored"   // no more in PostgreSQL; waits for EraseArchived
+	StageArchived = "archived" // EraseArchived goes through the app's archive
+)
+
+const (
+	// eraseUsers is how many users of an app are erased in one go through its
+	// events.
+	eraseUsers = 50
+	// defaultEraseBatch is how many events are looked at in one transaction.
+	defaultEraseBatch = 1000
+)
+
+// ErasureStore keeps which users were deleted and how far their events are
+// rid of them. All of it but ErasureApps and ErasureStatus is about one app.
+type ErasureStore interface {
+	// LockIdentities holds, until the transaction ends, that no user of the
+	// app is deleted, or with deleting that nothing is stored of any.
+	LockIdentities(ctx context.Context, appID string, deleting bool) error
+	// ErasedIdentities returns those of users and of anonymousIDs that were
+	// deleted, and when.
+	ErasedIdentities(ctx context.Context, appID string, users, anonymousIDs []string) (erasedUsers, erasedVisitors map[string]time.Time, err error)
+	// StartErasure notes that e's user is deleted and takes their aliases. It
+	// reports false when an erasure of the same user is under way.
+	StartErasure(ctx context.Context, e domain.Erasure) (bool, error)
+	HasEvent(ctx context.Context, appID, eventID string) (bool, error)
+
+	// ErasureApps returns the apps with erasures at one of stages.
+	ErasureApps(ctx context.Context, stages ...string) ([]string, error)
+	ErasureStatus(ctx context.Context, appID string) ([]ErasureCount, error)
+
+	// StartScan moves up to limit erasures from one stage to the next, whose
+	// scan starts, and returns how many. There is one scan of a stage at once.
+	StartScan(ctx context.Context, appID, from, to string, limit int) (int, error)
+	// LockScan returns the position of the scan of a stage, if there is one,
+	// and holds it until the transaction ends.
+	LockScan(ctx context.Context, appID, stage string) (position string, ok bool, err error)
+	MoveScan(ctx context.Context, appID, stage, position string) error
+	// EndScan moves the erasures of a scan to the next stage, or deletes them
+	// when that is empty.
+	EndScan(ctx context.Context, appID, stage, next string) error
+	Erasures(ctx context.Context, appID, stage string) ([]domain.Erasure, []domain.ErasedVisitor, error)
+
+	// PurgeErased deletes what waits to be sent about users, and the records
+	// of their events that were not taken.
+	PurgeErased(ctx context.Context, appID string, users []string, visitors []string) error
+	// EraseEvents puts what x returns in place of the next limit events after
+	// the ID after, and returns the last ID, empty when there are none.
+	EraseEvents(ctx context.Context, appID, after string, limit int, x *domain.Eraser) (last string, err error)
+
+	// ArchiveErased returns when the app's archive was last gone through, and
+	// NoteArchiveErased notes it.
+	ArchiveErased(ctx context.Context, appID string) (time.Time, error)
+	NoteArchiveErased(ctx context.Context, appID string, at time.Time) error
+}
+
+// ErasureCount is how many erasures are at a stage, and since when the first
+// of them.
+type ErasureCount struct {
+	Stage  string
+	Count  int
+	Oldest time.Time
+}
+
+// DeleteUser deletes subjectID, of whom told says at the platform that they
+// were deleted. From when it returns, nothing about them is stored any more;
+// what is stored goes with EraseStored and EraseArchived. told itself is kept
+// without them. It reports false when they were deleted before.
+func (s *Service) DeleteUser(ctx context.Context, appID, subjectID string, told domain.Event) (bool, error) {
+	return s.erase(ctx, appID, subjectID, Actor{Kind: "service", ID: strings.TrimPrefix(told.Source, domain.PlatformSource)}, &told)
+}
+
+// EraseUser is DeleteUser for an operator, whom nothing told. It also goes
+// through everything again for a user who was deleted before. It reports false
+// when that is still under way.
+func (s *Service) EraseUser(ctx context.Context, appID, subjectID string) (bool, error) {
+	return s.erase(ctx, appID, subjectID, Actor{Kind: "system", ID: "operator"}, nil)
+}
+
+func (s *Service) erase(ctx context.Context, appID, subjectID string, by Actor, told *domain.Event) (bool, error) {
+	if err := veto.All(veto.Field("app_id", appID, veto.Required), veto.Field("user_id", subjectID, veto.Required)); err != nil {
+		return false, fault.Invalid(err.Error(), err)
+	}
+	if strings.ContainsRune(appID+subjectID, 0) {
+		return false, fault.Invalid("identifiers must not contain NUL characters", nil)
+	}
+	for _, prefix := range []string{domain.AnonymousPrefix, domain.ErasedPrefix, "system:"} {
+		if strings.HasPrefix(subjectID, prefix) {
+			return false, fault.Invalid(fmt.Sprintf("user_id must be a user, and none has an ID that starts with %q", prefix), nil)
+		}
+	}
+	started := false
+	err := s.store.Tx(ctx, func(ctx context.Context) error {
+		started = false
+		if err := s.store.LockIdentities(ctx, appID, true); err != nil {
+			return err
+		}
+		if told != nil {
+			gone, _, err := s.store.ErasedIdentities(ctx, appID, []string{subjectID}, nil)
+			if err != nil || len(gone) > 0 {
+				return err
+			}
+		}
+		// Taken with the lock, so everything stored of the user came before.
+		now := s.now()
+		erasure := domain.NewErasure(appID, subjectID, now)
+		ok, err := s.store.StartErasure(ctx, erasure)
+		if err != nil || !ok {
+			return err
+		}
+		started = true
+		if told != nil {
+			if err := s.keepTold(ctx, *told, erasure, now); err != nil {
+				return err
+			}
+		}
+		if s.audit == nil {
+			return nil
+		}
+		// Not whom: the audit log keeps what it has.
+		return s.audit.Record(ctx, AuditEvent{
+			App: appID, ActorKind: by.Kind, ActorID: by.ID, Action: "user.erase", Resource: "erasure", ResourceID: erasure.ID, Outcome: "success",
+		})
+	})
+	return started && err == nil, err
+}
+
+// keepTold stores the event that told of the deletion, without the user,
+// unless an older mast stored it before.
+func (s *Service) keepTold(ctx context.Context, ev domain.Event, erasure domain.Erasure, now time.Time) error {
+	ev.AppID, ev.SubjectID = erasure.AppID, erasure.SubjectID
+	ev.ReceivedAt, ev.OccurredAt = now, domain.NormalizeTimestamp(ev.OccurredAt, time.Time{}, now)
+	ev.Redact()
+	if err := ev.Validate(); err != nil {
+		return err
+	}
+	if known, err := s.store.HasEvent(ctx, ev.AppID, ev.EventID); err != nil || known {
+		return err
+	}
+	ev, _ = domain.NewEraser([]domain.Erasure{erasure}, nil).Erase(ev)
+	inserted, err := s.store.InsertEvents(ctx, []domain.Event{ev})
+	if err != nil || len(inserted) == 0 || s.publisher == nil {
+		return err
+	}
+	return s.publisher.PublishEventsIngested(ctx, ingestedData(inserted))
+}
+
+// ErasureStatus returns the erasures of an app that are under way, by stage.
+func (s *Service) ErasureStatus(ctx context.Context, appID string) ([]ErasureCount, error) {
+	return s.store.ErasureStatus(ctx, appID)
+}
+
+// Erased returns those of subjects that stand for deleted users, or for their
+// visitors when they start with anon:.
+func (s *Service) Erased(ctx context.Context, appID string, subjects []string) (map[string]bool, error) {
+	var anonymous []string
+	for _, id := range subjects {
+		if a, ok := strings.CutPrefix(id, domain.AnonymousPrefix); ok {
+			anonymous = append(anonymous, a)
+		}
+	}
+	users, visitors, err := s.store.ErasedIdentities(ctx, appID, subjects, anonymous)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(users)+len(visitors))
+	for id := range users {
+		out[id] = true
+	}
+	for id := range visitors {
+		out[domain.AnonymousPrefix+id] = true
+	}
+	return out, nil
+}
+
+// EraseStored takes deleted users out of PostgreSQL, a batch of events in a
+// transaction, for as long as budget or until nothing is left to do. The next
+// call goes on where this one ended, and does one batch at least. Several may run at once. It returns how
+// many users it finished with.
+func (s *Service) EraseStored(ctx context.Context, budget time.Duration) (int, error) {
+	started, done := time.Now(), 0
+	for {
+		apps, err := s.store.ErasureApps(ctx, StageWaiting, StageEvents)
+		if err != nil || len(apps) == 0 {
+			return done, err
+		}
+		for _, app := range apps {
+			for more := true; more; {
+				var n int
+				if n, more, err = s.eraseStep(ctx, app); err != nil {
+					return done, err
+				}
+				if done += n; time.Since(started) > budget {
+					return done, nil
+				}
+			}
+		}
+	}
+}
+
+// eraseStep does one transaction's worth of an app's scan. It returns how
+// many users that finished, and whether the scan goes on.
+func (s *Service) eraseStep(ctx context.Context, app string) (done int, more bool, err error) {
+	err = s.store.Tx(ctx, func(ctx context.Context) error {
+		done, more = 0, false
+		position, scanning, err := s.store.LockScan(ctx, app, StageEvents)
+		if err != nil {
+			return err
+		}
+		if !scanning {
+			if _, err := s.store.StartScan(ctx, app, StageWaiting, StageEvents, eraseUsers); err != nil {
+				return err
+			}
+		}
+		erasures, visitors, err := s.store.Erasures(ctx, app, StageEvents)
+		if err != nil || len(erasures) == 0 {
+			if scanning && err == nil {
+				err = s.store.EndScan(ctx, app, StageEvents, "")
+			}
+			return err
+		}
+		if !scanning {
+			more = true
+			users, anonymous := make([]string, len(erasures)), make([]string, len(visitors))
+			for i, e := range erasures {
+				users[i] = e.SubjectID
+			}
+			for i, v := range visitors {
+				anonymous[i] = v.AnonymousID
+			}
+			return s.store.PurgeErased(ctx, app, users, anonymous)
+		}
+		last, err := s.store.EraseEvents(ctx, app, position, cmp.Or(s.EraseBatch, defaultEraseBatch), domain.NewEraser(erasures, visitors))
+		if err != nil {
+			return err
+		}
+		if last != "" {
+			more = true
+			return s.store.MoveScan(ctx, app, StageEvents, last)
+		}
+		done = len(erasures)
+		next := StageStored
+		if s.archive == nil {
+			next = ""
+		}
+		return s.store.EndScan(ctx, app, StageEvents, next)
+	})
+	return done, more, err
+}
+
+// EraseArchived takes the users that EraseStored is through with out of the
+// archive. That reads all of an app's archive, so it starts only when the last
+// time was every ago, for all users deleted since. It ends after budget and
+// goes on with the next call.
+// It must not run beside itself or ArchiveBefore. It returns how many users it
+// finished with.
+func (s *Service) EraseArchived(ctx context.Context, every, budget time.Duration) (int, error) {
+	if s.archive == nil {
+		return 0, nil
+	}
+	apps, err := s.store.ErasureApps(ctx, StageStored, StageArchived)
+	if err != nil {
+		return 0, err
+	}
+	started, done := time.Now(), 0
+	for _, app := range apps {
+		position, scanning, err := s.archiveScan(ctx, app, every)
+		if err != nil {
+			return done, err
+		}
+		if !scanning {
+			continue
+		}
+		erasures, visitors, err := s.store.Erasures(ctx, app, StageArchived)
+		if err != nil {
+			return done, err
+		}
+		x := domain.NewEraser(erasures, visitors)
+		for key, err := range s.archive.ListObjects(ctx, "events/"+app+"/", position) {
+			if err != nil {
+				return done, err
+			}
+			if err := s.eraseObject(ctx, key, x); err != nil {
+				return done, fmt.Errorf("archive object %s: %w", key, err)
+			}
+			if err := s.store.MoveScan(ctx, app, StageArchived, key); err != nil {
+				return done, err
+			}
+			if time.Since(started) > budget {
+				return done, nil
+			}
+		}
+		if err := s.store.EndScan(ctx, app, StageArchived, ""); err != nil {
+			return done, err
+		}
+		done += len(erasures)
+	}
+	return done, nil
+}
+
+// archiveScan returns the position of the scan of app's archive that is under
+// way, or starts one when the last began every ago.
+func (s *Service) archiveScan(ctx context.Context, app string, every time.Duration) (position string, ok bool, err error) {
+	err = s.store.Tx(ctx, func(ctx context.Context) error {
+		if position, ok, err = s.store.LockScan(ctx, app, StageArchived); err != nil || ok {
+			return err
+		}
+		last, err := s.store.ArchiveErased(ctx, app)
+		if err != nil || last.After(s.now().Add(-every)) {
+			return err
+		}
+		n, err := s.store.StartScan(ctx, app, StageStored, StageArchived, 1000)
+		if ok = n > 0; err != nil || !ok {
+			return err
+		}
+		return s.store.NoteArchiveErased(ctx, app, s.now())
+	})
+	return position, ok, err
+}
+
+// eraseObject writes the archive object at key anew without the users of x,
+// if it has any.
+func (s *Service) eraseObject(ctx context.Context, key string, x *domain.Eraser) error {
+	body, err := s.archive.GetObject(ctx, key)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = body.Close() }()
+	in, err := gzip.NewReader(body)
+	if err != nil {
+		return err
+	}
+	var buf bytes.Buffer
+	out := gzip.NewWriter(&buf)
+	changed := false
+	for lines := bufio.NewReader(in); ; {
+		line, err := lines.ReadBytes('\n')
+		if err != nil && !errors.Is(err, io.EOF) {
+			return err
+		}
+		if len(bytes.TrimSpace(line)) > 0 {
+			erased, ok, err := eraseLine(line, x)
+			if err != nil {
+				return err
+			}
+			changed = changed || ok
+			if _, err := out.Write(erased); err != nil {
+				return err
+			}
+		}
+		if err != nil {
+			break
+		}
+	}
+	if !changed {
+		return nil
+	}
+	if err := out.Close(); err != nil {
+		return err
+	}
+	return s.archive.PutObject(ctx, key, archiveType, &buf, int64(buf.Len()))
+}
+
+// eraseLine returns the event of line without the users of x, or line itself
+// when it has none of them.
+func eraseLine(line []byte, x *domain.Eraser) ([]byte, bool, error) {
+	var ev domain.Event
+	dec := json.NewDecoder(bytes.NewReader(line))
+	dec.UseNumber() // a number stays as it was written
+	if err := dec.Decode(&ev); err != nil {
+		return nil, false, err
+	}
+	ev, changed := x.Erase(ev)
+	if !changed {
+		return line, false, nil
+	}
+	b, err := json.Marshal(ev)
+	return append(b, '\n'), true, err
+}

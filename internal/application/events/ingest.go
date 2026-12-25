@@ -170,7 +170,7 @@ func (s *Service) ingest(ctx context.Context, appID string, batch []domain.Event
 	schemaCache := map[string]*domain.Schema{}
 	var (
 		valid   = make([]domain.Event, 0, len(batch))
-		bad     []domain.IngestError
+		bad     []rejected
 		errMsgs []string
 	)
 
@@ -201,7 +201,7 @@ func (s *Service) ingest(ctx context.Context, appID string, batch []domain.Event
 			ev = ev.FromClient(from.client.SubjectID)
 		}
 		if err != nil {
-			bad = append(bad, s.makeIngestError(appID, ev, err.Error(), now))
+			bad = append(bad, rejected{ev, s.makeIngestError(appID, ev, err.Error(), now)})
 			errMsgs = append(errMsgs, fmt.Sprintf("events[%d]: %v", i, err))
 			continue
 		}
@@ -220,7 +220,7 @@ func (s *Service) ingest(ctx context.Context, appID string, batch []domain.Event
 		}
 		if sc != nil {
 			if err := sc.ValidateProperties(ev.Properties); err != nil {
-				bad = append(bad, s.makeIngestError(appID, ev, err.Error(), now))
+				bad = append(bad, rejected{ev, s.makeIngestError(appID, ev, err.Error(), now)})
 				errMsgs = append(errMsgs, fmt.Sprintf("events[%d]: %v", i, err))
 				continue
 			}
@@ -229,10 +229,15 @@ func (s *Service) ingest(ctx context.Context, appID string, batch []domain.Event
 	}
 
 	var res IngestResult
-	res.Rejected = len(bad)
-	res.Errors = errMsgs
-
 	err := s.store.Tx(ctx, func(ctx context.Context) error {
+		res = IngestResult{}
+		valid, bad, err := s.withoutErased(ctx, appID, valid, bad)
+		if err != nil {
+			return err
+		}
+		if n := len(batch) - len(valid) - len(bad); n > 0 {
+			res.Errors = append(res.Errors, fmt.Sprintf("%d events are of deleted users", n))
+		}
 		if len(valid) > 0 {
 			inserted, err := s.store.InsertEvents(ctx, valid)
 			if err != nil {
@@ -247,20 +252,77 @@ func (s *Service) ingest(ctx context.Context, appID string, batch []domain.Event
 			}
 		}
 		if len(bad) > 0 {
-			if err := s.store.RecordIngestErrors(ctx, bad); err != nil {
+			records := make([]domain.IngestError, len(bad))
+			for i, r := range bad {
+				records[i] = r.record
+			}
+			if err := s.store.RecordIngestErrors(ctx, records); err != nil {
 				return err
 			}
 		}
+		res.Rejected = len(batch) - len(valid)
+		res.Errors = append(slices.Clone(errMsgs), res.Errors...)
 		return nil
 	})
 	return res, err
+}
+
+// rejected is an event that is not taken, and what is recorded of it.
+type rejected struct {
+	event  domain.Event
+	record domain.IngestError
+}
+
+// withoutErased returns valid and bad without the events of deleted users,
+// and without those of their anonymous IDs that occurred before the deletion:
+// they come late, or again, and would bring back what was deleted. No user is
+// deleted from now until the transaction ends.
+func (s *Service) withoutErased(ctx context.Context, appID string, valid []domain.Event, bad []rejected) ([]domain.Event, []rejected, error) {
+	if err := s.store.LockIdentities(ctx, appID, false); err != nil {
+		return nil, nil, err
+	}
+	var users, visitors []string
+	add := func(ev domain.Event) {
+		if ev.SubjectID == "" {
+			// It may be a user's ID in the wrong field.
+			visitors = append(visitors, ev.AnonymousID)
+			users = append(users, ev.AnonymousID)
+			return
+		}
+		users = append(users, ev.SubjectID)
+	}
+	for _, ev := range valid {
+		add(ev)
+	}
+	for _, r := range bad {
+		add(r.event)
+	}
+	slices.Sort(users)
+	slices.Sort(visitors)
+	erasedUsers, erasedVisitors, err := s.store.ErasedIdentities(ctx, appID, slices.Compact(users), slices.Compact(visitors))
+	if err != nil || len(erasedUsers)+len(erasedVisitors) == 0 {
+		return valid, bad, err
+	}
+	erased := func(ev domain.Event) bool {
+		if ev.SubjectID != "" {
+			_, ok := erasedUsers[ev.SubjectID]
+			return ok
+		}
+		_, user := erasedUsers[ev.AnonymousID]
+		at, visitor := erasedVisitors[ev.AnonymousID]
+		return user || visitor && !ev.OccurredAt.After(at)
+	}
+	// Copies, for the transaction may run again.
+	valid = slices.DeleteFunc(slices.Clone(valid), erased)
+	bad = slices.DeleteFunc(slices.Clone(bad), func(r rejected) bool { return erased(r.event) })
+	return valid, bad, nil
 }
 
 func ingestedData(events []domain.Event) []event.EventIngestedData {
 	out := make([]event.EventIngestedData, len(events))
 	for i, ev := range events {
 		user := ev.SubjectID
-		if strings.HasPrefix(user, "system:") {
+		if strings.HasPrefix(user, "system:") || strings.HasPrefix(user, domain.ErasedPrefix) {
 			user = ""
 		}
 		out[i] = event.EventIngestedData{

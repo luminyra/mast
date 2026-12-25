@@ -23,6 +23,7 @@ import (
 	appexp "github.com/luminyra/mast/internal/application/experiments"
 	appflags "github.com/luminyra/mast/internal/application/flags"
 	"github.com/luminyra/obs/otelcask"
+	"github.com/luminyra/obs/oteldove"
 	"github.com/luminyra/obs/otelhail"
 	"github.com/luminyra/obs/otelresil"
 	"github.com/luminyra/obs/telemetry"
@@ -34,6 +35,7 @@ import (
 	wardsdk "github.com/luminyra/ward/sdk"
 	natsgo "github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
+	"go.opentelemetry.io/otel/metric"
 )
 
 type membership struct {
@@ -42,9 +44,16 @@ type membership struct {
 	identity   *workload.Identity
 }
 
-type natsConn struct{ *natsgo.Conn }
+// natsConn is the connection to NATS, and what measures it.
+type natsConn struct {
+	*natsgo.Conn
+	gauge metric.Registration
+}
 
 func (c natsConn) Close() error {
+	if c.gauge != nil {
+		_ = c.gauge.Unregister()
+	}
 	if c.Conn != nil {
 		c.Conn.Close()
 	}
@@ -101,12 +110,12 @@ func registerAdapters(c *ioc.Container) {
 		return persistence.NewExperimentStore(c.Need[*cask.DB]()), nil
 	})
 	c.Provide(func(c *ioc.Container) (*outbox.Outbox, error) {
-		return outbox.New(c.Need[*cask.DB]().Pool(), outbox.Config{Table: outboxTable, Dialect: outbox.Postgres})
+		return outbox.New(c.Need[*cask.DB]().Pool(), outbox.Config{Table: persistence.OutboxTable, Dialect: outbox.Postgres})
 	})
 	c.Provide(func(c *ioc.Container) (*hail.Queue, error) {
 		db := c.Need[*cask.DB]()
 		return hail.NewQueue(db.Pool(), hail.QueueConfig{
-			Table:  "mast_webhooks",
+			Table:  persistence.WebhookTable,
 			TxOf:   db.TxOf,
 			Inject: otelhail.Inject(c.Need[*telemetry.Instruments]()),
 		})
@@ -208,14 +217,20 @@ func registerAdapters(c *ioc.Container) {
 		return v, nil
 	})
 	c.Provide(func(c *ioc.Container) (natsConn, error) {
-		nc, err := dovenats.Connect(c.Need[Config]().NATS, dovenats.ConnectOptions{
-			Name:   "mast",
-			Logger: c.Need[*slog.Logger](),
-		})
+		// mast serves flags and takes events without NATS: what it publishes
+		// waits in the outbox, and the platform's events in their streams. So
+		// a missing connection is a metric and lines in the log, not a
+		// condition of being ready.
+		nc, err := dovenats.Connect(c.Need[Config]().NATS, dovenats.ConnectOptions{Name: "mast", Logger: c.Need[*slog.Logger](), Retry: true})
 		if err != nil {
 			return natsConn{}, fmt.Errorf("nats: %w", err)
 		}
-		return natsConn{nc}, nil
+		gauge, err := oteldove.ObserveConnection(c.Need[*telemetry.Instruments](), "nats", nc)
+		if err != nil {
+			nc.Close()
+			return natsConn{}, fmt.Errorf("nats: %w", err)
+		}
+		return natsConn{Conn: nc, gauge: gauge}, nil
 	})
 	c.Provide(func(c *ioc.Container) (jetstream.JetStream, error) {
 		js, err := jetstream.New(c.Need[natsConn]().Conn)

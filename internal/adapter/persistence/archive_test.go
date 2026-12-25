@@ -155,3 +155,22 @@ func TestArchiveSparesExperiments(t *testing.T) {
 		}
 	}
 }
+
+// readObject returns the lines of an archive object.
+func readObject(t *testing.T, objects appevents.Archive, key string) []string {
+	t.Helper()
+	body, err := objects.GetObject(t.Context(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = body.Close() }()
+	gz, err := gzip.NewReader(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for lines := bufio.NewScanner(gz); lines.Scan(); {
+		out = append(out, lines.Text())
+	}
+	return out
+}

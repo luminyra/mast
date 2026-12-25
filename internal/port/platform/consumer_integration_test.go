@@ -28,6 +28,10 @@ func (f ingestFunc) IngestPlatform(_ context.Context, app string, batch []evdoma
 	return appevents.IngestResult{}, f(app, batch[0])
 }
 
+func (f ingestFunc) DeleteUser(context.Context, string, string, evdomain.Event) (bool, error) {
+	return false, errors.New("not in this test")
+}
+
 // The consumer waits for a stream that is not there yet and for one that was
 // deleted, tries an event again that mast failed to take, and steps over
 // those that no retry would read or that belong to apps mast does not serve.

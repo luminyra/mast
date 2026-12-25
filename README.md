@@ -12,6 +12,7 @@ mast is the feature flag, A/B experimentation, and event hub service of the Lumi
 - **Automatic platform events.** Subscribe to NATS JetStream ([dove](https://github.com/luminyra/dove)) streams of `ward`, `till` and `lark` so registrations, payments, subscriptions and messages feed experiment metrics without duplicate tracking code. Each is stored as `<service>.<type>`, such as `till.payment.succeeded`, with amounts as its value and without names, addresses or message text. These events do not count towards their app's `limits.ingest_per_window`.
 - **Pure-Go A/B experiment statistics.** First-exposure deduplication, configurable attribution windows, two-proportion Z-test (conversion rates), Welch's t-test (continuous values like revenue/latency/cost), 95% confidence intervals, and Sample Ratio Mismatch (SRM) chi-square alerts (`p < 0.001`).
 - **Cold archive & outbound hub.** Hourly and daily rollups in PostgreSQL, the hours brought up to date every minute and the days every 15, late events included; raw events older than `archive.hot_max_age` moved to gzipped JSONL under `events/<app>/dt=<YYYY-MM-DD>/` via [silo](https://github.com/luminyra/silo), those of experiments still under way excepted, as are the days that the rollups have yet to reach, and none while the rollups are more than two days behind; release, kill, experiment, and cleaned event notifications via NATS and [hail](https://github.com/luminyra/hail) Standard Webhooks; tamper-evident audit trail via [wake](https://github.com/luminyra/wake), schema changes included.
+- **Deleted users.** When ward deletes a user, mast takes them out of events, archive and links and keeps what late events bring out, while metric series and experiments [keep their numbers](#when-a-user-is-deleted).
 - **Bounded lists.** A backend is listed until `retention.instances` (2 minutes) after its last report, and a rejected event is kept for `retention.rejected_events` (7 days). Releases, events and rejected events are read a page at a time: `page_token` takes the `next_page_token` of the page before.
 
 <p align="center"><img src="https://images.luminyra.dev/luminyra/github/mast/cover.webp" alt="Two signal flags fly from the brass yardarm of a wooden mast." width="640"></p>
@@ -42,7 +43,7 @@ Kept as they come:
 
 For your own analysis this means that events can no longer be grouped by a full email address, phone number or IP address: use `subject_id`, or a property of your own such as the country. Different people can have the same masked value, so do not count by one. Some values are hidden by mistake, for instance one in ten order numbers that begin like a bank card, unless the property ends in `_id`. In a schema, give a property that may be hidden the type `string` and no list of values; otherwise its events are rejected.
 
-Events that are already stored or archived stay as they are.
+Events that are already stored or archived stay as they are, until [their user is deleted](#when-a-user-is-deleted).
 
 ## Modules
 
@@ -51,7 +52,7 @@ Events that are already stored or archived stay as they are.
 | `github.com/luminyra/mast` | The service (`cmd/mast`) |
 | `github.com/luminyra/mast/api` | Protobuf definitions and generated Go/gRPC/trans bindings |
 | [`github.com/luminyra/mast/event`](event) | The events mast sends, for services that decode them without the SDK or gRPC |
-| `github.com/luminyra/mast/sdk` | Go SDK: `Client`, `Syncer` (for `*vane.Flags`), `Reporter` (`Observe` + `Track`), `Webhook` |
+| `github.com/luminyra/mast/sdk` | Go SDK: `Client`, `Syncer` (for `*vane.Flags`), `Reporter` (`Observe` + `Track`), `Webhook` and `NewConsumer` for mast's own events |
 | [`web/`](web/README.md) | Static web console: flags, drafts, releases, experiments and events, signed in through ward |
 
 ## Quick start
@@ -152,7 +153,7 @@ Beyond it the answer is 429, and nothing of the batch is taken. The totals are a
 
 **The visitors' total can still be used up**, by somebody who sends from many addresses, ten at the defaults. No visitor's event is then taken until the next window, while users and the backend go on. Raise the total for an app with many visitors, and hold off floods in front of mast.
 
-**Behind a proxy or a gateway, list it in `http.trusted_proxies`.** mast otherwise sees its address alone, and all visitors share one limit. It logs a warning, once, when a request has `X-Forwarded-For` and no proxy is listed.
+**Behind a proxy or a gateway, list it in `http.trusted_proxies`.** mast otherwise sees its address alone, and all visitors share one limit. It logs a warning, once, when a request has `X-Forwarded-For` and came from an address that is not listed, also when others are.
 
 ## Platform events and those of apps
 
@@ -169,6 +170,66 @@ A browser that takes the ID of an order first therefore does not keep the backen
 An event of ward, till or lark has the ID `<service>:<its ID there>` and the source `platform:<service>`. Apps cannot report either, nor a backend an ID that starts with `client:`: over gRPC, HTTP and the edge endpoints alike, an event whose `event_id` starts with `ward:`, `till:` or `lark:`, or whose `source` starts with `platform:`, is rejected with the reason, and the rest of its batch is taken. Case, space around the value and invisible characters make no difference. So no app can stand in the way of a payment by taking its ID first.
 
 Names are free to a backend: an app without till's stream may report `till.payment.succeeded` itself, with a key. Metric series and experiments count events by name, whoever sent them, so do not report under such a name what the platform reports too. The console marks platform events, and those that an app reported under a platform's name.
+
+## When a user is deleted
+
+When [ward](https://github.com/luminyra/ward) says that a user was deleted, with `user.deleted` on its stream, mast takes that user out of what it stores of the app. The numbers of metric series and experiments stay as they were, also while it is at it.
+
+At once, in one transaction, the links between the user and their anonymous IDs go, and nothing more of theirs is taken. The stored events follow in the background, the `erase` job, 1,000 at a time, so that no table is locked for long. It goes on where it stopped after a restart, and several replicas can run it.
+
+An event of the user keeps its name, environment, value and times. The user's ID becomes one random value, the same in all of their events, so that whatever counts people counts as before. That value is made for the deletion, not from the ID, and what ties the two is dropped at the end: nobody can find the events by trying IDs.
+
+| Where | What happens |
+| --- | --- |
+| `identity_aliases` | The user's rows are deleted at once. |
+| `events` of the user, also those under an anonymous ID until it was linked to them | `subject_id` and `event_id` become random values; `anonymous_id`, `org_id` and the app's own `source` are emptied. Of the properties, only an exposure's `flag` and `variant` are kept, and of platform events a [short list](internal/domain/events/erasure.go) that says nothing of who it was, such as `currency` and `status`. |
+| `events` of others that mention the user's ID | The ID becomes `[DELETED USER]` in the properties. One shorter than 8 characters is only found as the whole value of a property that is an ID by its name. |
+| `ingest_errors` | Rejected events that name the user are deleted. One that cannot be told to be theirs goes after `retention.rejected_events`, 7 days. |
+| `metric_rollups`, `experiment_results` | Kept: counts and sums, with no ID in them. |
+| The outbox of NATS and the queue of webhooks | What waits of the user's `event.ingested` is deleted. What was delivered is with its receivers, who listen to ward themselves. |
+| NATS, `events.stream` | Kept until `events.max_age`, 7 days. ward's, till's and lark's streams are theirs. |
+| The [archive](#cold-archive), in a directory or in S3 | Each object that has the user is written anew under its key, at most once per `archive.erase_every`, a day, for all users deleted since. |
+| `flag_drafts`, `flag_releases` | Kept as they are: see below. |
+| The audit log, and who published a release or saved a draft | Kept for good, with the ID of whoever did it: it says who changed what. The deletion is in it without the user's ID. |
+| `limits.*` counts, in Redis or PostgreSQL | Gone within minutes. |
+| Logs and traces | mast writes no user's ID there for a deletion. |
+| Caches of the SDK and of `sail` | The SDK's have flags alone. What a browser or an app keeps is the client's to clear when the user signs out. |
+| Backups, and old versions in a bucket that keeps them | Kept until they expire: set how long. Restoring a backup brings back who was deleted since: see [missed deletions](#deletions-that-mast-missed). |
+| `erased_identities` | One row for each deleted user and anonymous ID, for good: a digest with a key of the database's own. It is what keeps late events out. Whoever has the database can test whether an ID was deleted, not what its events were. |
+
+What arrives late, or again, does not bring the user back. An event of a deleted user is not stored, whether an app, an access token that still holds or a platform stream brings it, and counts as rejected, with the reason but without a record. So a refund that comes after the deletion is not in the series. An event under one of their anonymous IDs is dropped when it occurred before the deletion; a later one is a new visitor's. Linking an anonymous ID to a deleted user fails with `MAST_CONFLICT`. The same ID in another app is another user.
+
+Times are kept, for the series depend on them. Whoever has another system's record of a payment to the second could still match the two.
+
+**Rules and audiences that name the user are not changed.** A release is what was published, with its checksum, and mast never publishes on its own. mast logs a warning with the flag, the rule and the environment, and `mast user status` lists the rules of the latest release and the draft that name a deleted user. Take the ID out and publish. Older releases keep it, as the record of what was served.
+
+### Deletions that mast missed
+
+NATS keeps ward's events for a limited time. When mast was away for longer, or a backup was restored, delete the users by hand, with the configuration of the mast that serves, which may go on serving:
+
+```sh
+mast user delete -app shop -config prod.toml < ids.txt   # one ID a line, or as arguments
+mast user status -app shop -config prod.toml             # what is under way, and rules that name deleted users
+```
+
+`mast user delete` returns when nothing in PostgreSQL has them; the archive follows with its job. Deleting a user again does no harm, and looks through the stored events once more.
+
+mast before this version stored `user.deleted` as an event and deleted nothing. Those users are found by it:
+
+```sh
+psql "$DATABASE_URL" -Atc "SELECT DISTINCT subject_id FROM events WHERE app_id = 'shop' AND name = 'ward.user.deleted' AND subject_id <> '' AND subject_id NOT LIKE 'erased:%'" \
+  | mast user delete -app shop -config prod.toml
+```
+
+### Cold archive
+
+Deleting users from the archive reads all of an app's objects, so it is done for many users in one go, `archive.erase_every` apart. With S3, the key needs to list the bucket and get objects besides putting them. With `archive.enabled = false`, an archive from before is not looked at, and the users stay under way in `mast user status`: turn it on to have them deleted.
+
+## When NATS is away
+
+mast starts and serves without NATS, and `/readyz` does not depend on it: flags are answered and events taken from PostgreSQL. Its own events wait in the outbox, and those of the platform in their streams. When NATS comes, also for the first time, mast makes its stream and subscriptions and goes on, with nothing lost that the streams still have.
+
+Since the readiness check no longer tells, alert on the metric `messaging_client_connected{messaging_system="nats"}`, 0 while there is no connection. mast logs "not connected to NATS yet", "disconnected from NATS" and "reconnected to NATS". An account that NATS refuses looks the same: mast goes on trying. A platform event that cannot be stored is tried until it is, at most 5 minutes apart, and never given up.
 
 ## What happens when you roll back?
 
@@ -198,6 +259,8 @@ syncer := mast.NewSyncer(client, flags, mast.SyncConfig{
 })
 // Run syncer.Run and reporter.Run as srv.Workers.
 ```
+
+mast tells the app of published releases, killed flags, concluded experiments and, with `events.enabled`, of each event it took. `mast.Events` has a function for each, and the same ones serve a webhook, `mast.Webhook`, and NATS, `mast.NewConsumer`: see the [SDK](sdk/README.md#events).
 
 ## Development
 

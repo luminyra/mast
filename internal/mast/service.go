@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -135,21 +137,11 @@ func registerService(c *ioc.Container) {
 			srv.Serve("jobs", newScheduler(box, logger, jobs(cfg, db, c.Need[*appflags.Service](), eventsSvc, counters, logger))),
 		)
 
-		needNATS := cfg.Events.Enabled || len(cfg.Platform) > 0
-		if needNATS {
-			nc := c.Need[natsConn]()
-			lifecycle.Check("nats", func(context.Context) error {
-				if !nc.IsConnected() {
-					return errors.New("not connected to NATS")
-				}
-				return nil
-			})
-		}
 		if cfg.Events.Enabled {
 			lifecycle.Add(srv.Serve("events-relay", newEventRelay(c)))
 		}
 		for _, src := range cfg.Platform {
-			consumer, err := platform.NewConsumer(c.Need[jetstream.JetStream](), src, eventsSvc, cfg.AppIDs(),
+			consumer, err := platform.NewConsumer(c.Need[jetstream.JetStream](), src, deletions{eventsSvc, c.Need[*appflags.Service](), logger}, cfg.AppIDs(),
 				[]dove.Middleware{oteldove.Middleware(c.Need[*telemetry.Instruments]())}, logger)
 			if err != nil {
 				return nil, err
@@ -227,9 +219,7 @@ func newServer(c *ioc.Container, lifecycle *srv.App) (*rest.Server, error) {
 		}))
 	}
 	httpMiddleware = append(httpMiddleware, consoleHandler.Wrap)
-	if len(cfg.HTTP.TrustedProxies) == 0 {
-		httpMiddleware = append([]func(http.Handler) http.Handler{warnOfProxy(logger)}, httpMiddleware...)
-	}
+	httpMiddleware = append([]func(http.Handler) http.Handler{warnOfProxy(cfg.HTTP.TrustedProxies, logger)}, httpMiddleware...)
 	if id != nil {
 		middleware = append([]mw.Server{mw.Workload(id.Authenticate)}, middleware...)
 		httpMiddleware = append([]func(http.Handler) http.Handler{id.HTTP}, httpMiddleware...)
@@ -347,17 +337,23 @@ func newDispatcher(c *ioc.Container) (*hail.Dispatcher, error) {
 	})
 }
 
-// warnOfProxy says once that requests come through a proxy that mast was not
-// told of. All behind it are then one address, with one limit on events.
-func warnOfProxy(logger *slog.Logger) func(http.Handler) http.Handler {
+// warnOfProxy says once that requests come through a proxy that is not among
+// trusted. All behind it are then one address, with one limit on events.
+func warnOfProxy(trusted []netip.Prefix, logger *slog.Logger) func(http.Handler) http.Handler {
 	var warned atomic.Bool
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Header.Get("X-Forwarded-For") != "" && warned.CompareAndSwap(false, true) {
-				logger.WarnContext(r.Context(), "a request has X-Forwarded-For, but http.trusted_proxies is not set: if mast is behind a proxy or a gateway, all visitors share its address and one limit on events; list its address there",
+			if r.Header.Get("X-Forwarded-For") != "" && !warned.Load() && !trustedPeer(trusted, r) && warned.CompareAndSwap(false, true) {
+				logger.WarnContext(r.Context(), "a request has X-Forwarded-For, but http.trusted_proxies does not list the address it came from: if that is your proxy or gateway, all visitors share its address and one limit on events; list it there",
 					slog.String("from", trans.RemoteIP(r)))
 			}
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// trustedPeer reports whether r came straight from one of trusted.
+func trustedPeer(trusted []netip.Prefix, r *http.Request) bool {
+	peer, err := netip.ParseAddr(trans.RemoteIP(r))
+	return err == nil && slices.ContainsFunc(trusted, func(p netip.Prefix) bool { return p.Contains(peer.Unmap().WithZone("")) })
 }

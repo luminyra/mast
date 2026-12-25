@@ -94,6 +94,7 @@ CREATE TABLE identity_aliases (
     created_at   TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (app_id, anonymous_id)
 );
+CREATE INDEX identity_aliases_subject_idx ON identity_aliases (app_id, subject_id);
 
 -- Pre-aggregated hourly and daily rollups for lightweight metric series.
 CREATE TABLE metric_rollups (
@@ -153,4 +154,57 @@ CREATE TABLE nodes (
     owner      TEXT NOT NULL,
     host       TEXT NOT NULL,
     expires_at TIMESTAMPTZ NOT NULL
+);
+
+-- What the digests in erased_identities are made with.
+CREATE TABLE erasure_key (
+    secret BYTEA NOT NULL
+);
+CREATE UNIQUE INDEX erasure_key_one_idx ON erasure_key ((true));
+INSERT INTO erasure_key (secret) VALUES (sha256(convert_to(gen_random_uuid()::text || gen_random_uuid()::text, 'UTF8')));
+
+-- The deleted users and their anonymous IDs, kept so that nothing of theirs
+-- that arrives late is stored again. A digest tells whether a given ID was
+-- deleted, and nothing about which events were its.
+CREATE TABLE erased_identities (
+    app_id    TEXT NOT NULL,
+    digest    TEXT NOT NULL,
+    erased_at TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (app_id, digest)
+);
+
+-- Deletions under way. A row goes when nothing stored has the user any more.
+CREATE TABLE erasures (
+    id          TEXT PRIMARY KEY,
+    app_id      TEXT NOT NULL,
+    subject_id  TEXT NOT NULL,
+    replacement TEXT NOT NULL,
+    secret      BYTEA NOT NULL,
+    stage       TEXT NOT NULL,
+    erased_at   TIMESTAMPTZ NOT NULL,
+    UNIQUE (app_id, subject_id)
+);
+CREATE INDEX erasures_stage_idx ON erasures (stage, app_id, erased_at);
+
+-- The anonymous IDs of users whose deletion is under way, taken from
+-- identity_aliases: they stand for events received after since and up to until.
+CREATE TABLE erasure_visitors (
+    erasure_id   TEXT NOT NULL REFERENCES erasures (id) ON DELETE CASCADE,
+    app_id       TEXT NOT NULL,
+    anonymous_id TEXT NOT NULL,
+    subject      TEXT NOT NULL,
+    replacement  TEXT NOT NULL,
+    since        TIMESTAMPTZ NOT NULL,
+    linked_at    TIMESTAMPTZ NOT NULL,
+    until        TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (app_id, anonymous_id, until)
+);
+CREATE INDEX erasure_visitors_erasure_idx ON erasure_visitors (erasure_id);
+
+-- How far the search of an app's events or archive for deleted users got.
+CREATE TABLE erasure_scans (
+    app_id   TEXT NOT NULL,
+    stage    TEXT NOT NULL,
+    position TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (app_id, stage)
 );

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/luminyra/cask"
@@ -17,7 +18,11 @@ import (
 )
 
 // EventStore implements application/events.Store and application/experiments.ExposureEventReader.
-type EventStore struct{ db *cask.DB }
+type EventStore struct {
+	db *cask.DB
+	// erasureKey is the secret of the erasure_key table, once it was read.
+	erasureKey atomic.Pointer[[]byte]
+}
 
 var (
 	_ appevents.Store            = (*EventStore)(nil)
@@ -118,12 +123,20 @@ func (s *EventStore) DeleteSchema(ctx context.Context, appID, name string) (bool
 
 // person is whom an event e counts for, with links joined: its user, the one
 // that its anonymous ID was linked to after it arrived, or else that
-// anonymous ID, marked as such so that it is no user's.
-const person = `COALESCE(NULLIF(e.subject_id, ''), a.subject_id, '` + domain.AnonymousPrefix + `' || e.anonymous_id)`
+// anonymous ID, marked as such so that it is no user's. A user being deleted
+// counts as what their events get, wherever that has got to: the events still
+// to be changed and those that were are of one person all along.
+const person = `CASE
+	WHEN e.subject_id <> '' THEN COALESCE(gone.replacement, e.subject_id)
+	WHEN e.received_at <= v.linked_at THEN v.subject
+	ELSE COALESCE('` + domain.AnonymousPrefix + `' || v.replacement, a.subject_id, '` + domain.AnonymousPrefix + `' || e.anonymous_id)
+END`
 
 // links joins to events e the link of their anonymous ID. One that came after
 // the link without the user's token is not theirs: anybody could have sent it.
-const links = `LEFT JOIN identity_aliases a ON a.app_id = e.app_id AND a.anonymous_id = e.anonymous_id AND e.received_at <= a.created_at`
+const links = `LEFT JOIN identity_aliases a ON a.app_id = e.app_id AND a.anonymous_id = e.anonymous_id AND e.received_at <= a.created_at
+	LEFT JOIN erasures gone ON gone.app_id = e.app_id AND gone.subject_id = e.subject_id
+	LEFT JOIN erasure_visitors v ON v.app_id = e.app_id AND v.anonymous_id = e.anonymous_id AND e.received_at > v.since AND e.received_at <= v.until`
 
 // newEvent is an event on its way into the events table.
 type newEvent struct {

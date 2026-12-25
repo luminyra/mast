@@ -11,13 +11,14 @@ import (
 
 	"github.com/luminyra/cask/casktest"
 	"github.com/luminyra/dove/outbox"
+	"github.com/luminyra/mast/internal/adapter/persistence"
 	"github.com/luminyra/tick"
 )
 
 // Replicas share the jobs: each occurrence runs once, whoever takes it.
 func TestReplicasShareJobs(t *testing.T) {
 	db := casktest.Open(t, "MAST_TEST_DATABASE_URL", nil)
-	box, err := outbox.New(db.Pool(), outbox.Config{Table: outboxTable, Dialect: outbox.Postgres})
+	box, err := outbox.New(db.Pool(), outbox.Config{Table: persistence.OutboxTable, Dialect: outbox.Postgres})
 	if err != nil {
 		t.Fatal(err)
 	}

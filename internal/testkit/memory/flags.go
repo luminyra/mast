@@ -5,6 +5,7 @@ package memory
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -35,6 +36,26 @@ func NewFlags() *Flags {
 
 func (m *Flags) Tx(ctx context.Context, _, _ string, fn func(context.Context) error) error {
 	return fn(ctx)
+}
+
+// ListEnvs returns the environments with a release or a draft.
+func (m *Flags) ListEnvs(_ context.Context, app string) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	envs := map[string]bool{}
+	for _, r := range m.releases {
+		for _, rel := range r {
+			if rel.AppID == app {
+				envs[rel.Env] = true
+			}
+		}
+	}
+	for _, d := range m.drafts {
+		if d.AppID == app {
+			envs[d.Env] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(envs)), nil
 }
 
 func (m *Flags) GetDraft(_ context.Context, app, env string) (flagdomain.Draft, bool, error) {

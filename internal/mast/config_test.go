@@ -85,6 +85,7 @@ func TestConfigRefuses(t *testing.T) {
 		},
 		"archive.hot_max_age":        func(c *Config) { c.Archive.Enabled, c.Archive.Dir, c.Archive.HotMaxAge = true, "/srv", 0 },
 		"archive.batch_size":         func(c *Config) { c.Archive.Enabled, c.Archive.Dir, c.Archive.BatchSize = true, "/srv", -1 },
+		"archive.erase_every":        func(c *Config) { c.Archive.Enabled, c.Archive.Dir, c.Archive.EraseEvery = true, "/srv", 0 },
 		"rollup.every":               func(c *Config) { c.Rollup.Every = 0 },
 		"rollup":                     func(c *Config) { c.Archive.Enabled, c.Archive.Dir, c.Rollup.DayEvery = true, "/srv", 72*time.Hour },
 		"limits.ingest_per_window":   func(c *Config) { c.Limits.IngestPerWindow = -1 },

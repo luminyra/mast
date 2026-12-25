@@ -6,6 +6,7 @@ package events
 import (
 	"context"
 	"io"
+	"iter"
 	"time"
 
 	"github.com/luminyra/mast/event"
@@ -30,6 +31,8 @@ type (
 // Store persists schemas, raw events, ingest error records, identity aliases,
 // and pre-aggregated metric rollups.
 type Store interface {
+	ErasureStore
+
 	Tx(ctx context.Context, fn func(ctx context.Context) error) error
 
 	UpsertSchema(ctx context.Context, s domain.Schema) error
@@ -73,12 +76,18 @@ type Store interface {
 	// ListArchiveBatch returns the next events after the given one that
 	// occurred before a time and that no running or paused experiment needs.
 	ListArchiveBatch(ctx context.Context, before time.Time, after domain.Event, limit int) ([]domain.Event, error)
+	// LockEvents returns those of eventIDs that are still stored, as they are
+	// now, and holds them until the transaction ends.
+	LockEvents(ctx context.Context, appID string, eventIDs []string) (map[string]domain.Event, error)
 	DeleteArchivedEvents(ctx context.Context, appID string, eventIDs []string) error
 }
 
-// Archive writes cold event batches to S3-compatible object storage (silo).
+// Archive keeps cold event batches in S3-compatible object storage (silo).
 type Archive interface {
 	PutObject(ctx context.Context, key string, contentType string, r io.Reader, size int64) error
+	// ListObjects returns the keys with prefix that come after one, in order.
+	ListObjects(ctx context.Context, prefix, after string) iter.Seq2[string, error]
+	GetObject(ctx context.Context, key string) (io.ReadCloser, error)
 }
 
 // RateLimiter caps how many events are taken.

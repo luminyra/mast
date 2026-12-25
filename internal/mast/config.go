@@ -110,6 +110,9 @@ type ArchiveConfig struct {
 	Every     time.Duration     `toml:"every" env:"EVERY" default:"10m"`
 	HotMaxAge time.Duration     `toml:"hot_max_age" env:"HOT_MAX_AGE" default:"720h"`
 	BatchSize int               `toml:"batch_size" env:"BATCH_SIZE" default:"10000"`
+	// EraseEvery is how often deleted users are taken out of the archive, all
+	// that there are by then: it reads every object of their app.
+	EraseEvery time.Duration `toml:"erase_every" env:"ERASE_EVERY" default:"24h"`
 }
 
 // SiloArchiveConfig holds optional S3/R2/MinIO credentials when archive.enabled is true.

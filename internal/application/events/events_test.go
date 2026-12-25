@@ -1,10 +1,12 @@
 package events_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"maps"
 	"math"
 	"slices"
@@ -50,6 +52,25 @@ func (a *memArchive) PutObject(_ context.Context, key, _ string, r io.Reader, _ 
 	}
 	a.objects[key] = b
 	return nil
+}
+
+func (a *memArchive) ListObjects(_ context.Context, prefix, after string) iter.Seq2[string, error] {
+	return func(yield func(string, error) bool) {
+		a.mu.Lock()
+		keys := slices.Sorted(maps.Keys(a.objects))
+		a.mu.Unlock()
+		for _, key := range keys {
+			if strings.HasPrefix(key, prefix) && key > after && !yield(key, nil) {
+				return
+			}
+		}
+	}
+}
+
+func (a *memArchive) GetObject(_ context.Context, key string) (io.ReadCloser, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return io.NopCloser(bytes.NewReader(a.objects[key])), nil
 }
 
 func TestIngestSchemaAliasAndArchive(t *testing.T) {

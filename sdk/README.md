@@ -5,14 +5,41 @@ Go client SDK for [mast](https://github.com/luminyra/mast):
 - `Client`: gRPC client for `FlagService`, `EventService`, and `ExperimentService`, from `Dial`, or from `Connect` with the options of [trans/rpc](https://github.com/luminyra/trans), such as a discoverer, a TLS configuration or the interceptors of tracing. It uses TLS, with the system's certificate authorities by default; `Insecure` turns that off inside a private network. Its `Key` is one of the app's: a read-only one, `mr_`, does for `Syncer` and `Reporter` and cannot publish. The key must be of the environment they are set to. It goes with every call, in place of an authorization that its context carries.
 - `Syncer`: keeps a local `*vane.Flags` synchronized via long-poll, with local cache file fallback. It reports the version it runs with each poll, 25 seconds apart by default; mast stops listing an instance that has not reported for two minutes.
 - `Reporter`: non-blocking batched event reporter (`Track`, `Alias`, and `Observe` for `vane.Options.Observe`). An event gets its ID when it is tracked and stays in memory until mast has it, so one sent twice counts once. At most `MaxBuffer` events and 32 MiB wait; what finds no room is dropped, logged and counted by `Dropped`, as is an event that mast refuses for good, without those sent with it. Text that is not UTF-8 is sent with U+FFFD in its place. `Observe` reports a user's variant of a flag once every `ExposureInterval`, an hour by default: an experiment counts users from the first exposure after it starts, so those just reported join it up to that much later.
-- `Webhook`: its `Handler` is the `http.Handler` of the app's webhook URL. It verifies the Standard Webhooks signature, decodes the event and gives it to the function of its type; an error has mast send the event again.
+- `Events`: a function for each type of event that mast sends. An error has it sent again; the same event may come twice, with the same ID.
+- `Webhook`: its `Handler` is the `http.Handler` of the app's webhook URL. It verifies the Standard Webhooks signature and gives the event to its `Events`.
+- `NewConsumer`: gives the events that mast publishes to NATS JetStream, with `events.enabled`, to the same `Events`. `Subjects` is the filter of an app's events.
+
+## Events
+
+Write the functions once, and receive by webhook, over NATS or both:
 
 ```go
-hook, err := mast.Webhook{
-	Secrets: []string{os.Getenv("MAST_WEBHOOK_SECRET")},
+events := mast.Events{
 	FlagKilled: func(ctx context.Context, m event.Message[event.FlagKilledData]) error {
 		return alert(ctx, m.ID, m.Data.FlagKey)
 	},
-}.Handler()
+}
+```
+
+By webhook:
+
+```go
+hook, err := mast.Webhook{Secrets: []string{os.Getenv("MAST_WEBHOOK_SECRET")}, Events: events}.Handler()
 mux.Handle("POST /webhooks/mast", hook)
 ```
+
+Over NATS, with [dove/nats](https://github.com/luminyra/dove), once mast has `events.enabled`:
+
+```go
+consumer, err := dovenats.NewConsumer(
+	dovenats.Config{JS: js, Stream: "MAST_EVENTS"}, // mast's events.stream
+	dovenats.Subscription{Topic: mast.Subjects("", "shop"), Group: "shop"},
+	events.Dove(),
+	dove.ConsumerConfig{},
+)
+// Run it with srv, beside the app's other workers.
+```
+
+That consumer waits for the stream when mast has not made it yet, goes on after NATS was away, and has an event that failed come again until it succeeds. `mast.NewConsumer(src, events, cfg)` is for a `dove.Source` of your own, and gives an event up after five attempts unless `cfg.MaxAttempts` says otherwise. A message that is not an event of mast's can never be handled: both drop it with a log entry, or give it to `ConsumerConfig.DeadLetter`.
+
+mast has a stream of its own for what it publishes, which keeps an event for `events.max_age`, 7 days. Take `event.ingested` in only as you need it: when a user is deleted, what you stored of theirs is yours to delete.

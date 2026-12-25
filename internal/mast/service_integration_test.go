@@ -26,9 +26,29 @@ import (
 
 // replica is a mast that runs in the test.
 type replica struct {
-	addrs map[string]net.Addr
-	stop  context.CancelFunc
-	done  chan error
+	config string // its file
+	log    *logBuffer
+	addrs  map[string]net.Addr
+	stop   context.CancelFunc
+	done   chan error
+}
+
+// logBuffer is a log to read while it is written.
+type logBuffer struct {
+	mu  sync.Mutex
+	buf strings.Builder
+}
+
+func (l *logBuffer) Write(b []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.Write(b)
+}
+
+func (l *logBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.String()
 }
 
 // start runs a mast on the database at url with settings, TOML that comes
@@ -36,6 +56,7 @@ type replica struct {
 func start(t *testing.T, url string, node int, settings string) (*replica, error) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "mast.toml")
+	r := &replica{config: path, log: &logBuffer{}, done: make(chan error, 1)}
 	config := fmt.Sprintf(`node_id = %d
 [database]
 url = %q
@@ -50,11 +71,11 @@ addr = "127.0.0.1:0"
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
-	r := &replica{stop: cancel, done: make(chan error, 1)}
+	r.stop = cancel
 	started := make(chan map[string]net.Addr, 1)
 	go func() {
 		r.done <- Run(ctx, []string{"-config", path}, Options{
-			Version: "test", Log: io.Discard,
+			Version: "test", Log: r.log,
 			Lookup:  func(string) (string, bool) { return "", false },
 			Started: func(addrs map[string]net.Addr) { started <- addrs },
 		})

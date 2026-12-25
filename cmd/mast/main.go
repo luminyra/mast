@@ -4,6 +4,8 @@
 //	mast -config deploy/mast.toml        serve
 //	mast check -config deploy/mast.toml  validate configuration and exit
 //	mast key [-read-only|-operator]      generate an mk_ app key, or an mr_ read-only or mo_ operator key
+//	mast user delete -app shop [ID ...]   delete users that ward deleted and mast missed
+//	mast user status -app shop           deletions under way, and flag rules that name deleted users
 //	mast version                         print the version
 //
 // MAST_CONFIG names the configuration file too, deploy/mast.toml is the
@@ -11,6 +13,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -19,6 +22,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/luminyra/mast/internal/mast"
 	"github.com/luminyra/srv"
@@ -38,6 +42,8 @@ func run(ctx context.Context, args []string, stdout io.Writer, lookup func(strin
 		return check(ctx, args[1:], stdout, lookup)
 	case "key":
 		return genKey(args[1:], stdout)
+	case "user":
+		return user(ctx, args[1:], os.Stdin, stdout, lookup)
 	case "version":
 		_, err := fmt.Fprintln(stdout, srv.Version())
 		return err
@@ -57,6 +63,51 @@ func check(ctx context.Context, args []string, stdout io.Writer, lookup func(str
 	}
 	_, err = fmt.Fprintf(stdout, "configuration ok: %d apps\n", len(cfg.Apps))
 	return err
+}
+
+// user deletes users, or tells how that stands. The IDs are arguments or, so
+// that they are not in the shell's history, lines of stdin.
+func user(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer, lookup func(string) (string, bool)) error {
+	usage := srv.UsageError(errors.New("usage: mast user delete -app APP [-config FILE] [ID ...], with the IDs on stdin when there are none, or mast user status -app APP [-config FILE]"))
+	if len(args) == 0 || args[0] != "delete" && args[0] != "status" {
+		return usage
+	}
+	fs := flag.NewFlagSet("user "+args[0], flag.ContinueOnError)
+	fs.SetOutput(stdout)
+	app := fs.String("app", "", "the app whose users they are")
+	config := fs.String("config", "", "the configuration of the mast that serves")
+	if err := fs.Parse(args[1:]); err != nil {
+		return srv.UsageError(err)
+	}
+	var load []string
+	if *config != "" {
+		load = []string{"-config", *config}
+	}
+	o := mast.Options{Version: srv.Version(), Lookup: lookup}
+	switch {
+	case *app == "", args[0] == "status" && fs.NArg() > 0:
+		return usage
+	case args[0] == "status":
+		return mast.UserStatus(ctx, load, o, *app, stdout)
+	}
+	ids := fs.Args()
+	if len(ids) == 0 {
+		for lines := bufio.NewScanner(stdin); ; {
+			if !lines.Scan() {
+				if err := lines.Err(); err != nil {
+					return err
+				}
+				break
+			}
+			if id := strings.TrimSpace(lines.Text()); id != "" {
+				ids = append(ids, id)
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return usage
+	}
+	return mast.EraseUsers(ctx, load, o, *app, ids, stdout)
 }
 
 func genKey(args []string, stdout io.Writer) error {
