@@ -122,11 +122,11 @@ func TestIngestSchemaAliasAndArchive(t *testing.T) {
 	}
 }
 
-type published struct{ ids []string }
+type published struct{ ids, users []string }
 
 func (p *published) PublishEventsIngested(_ context.Context, batch []event.EventIngestedData) error {
 	for _, d := range batch {
-		p.ids = append(p.ids, d.EventID)
+		p.ids, p.users = append(p.ids, d.EventID), append(p.users, d.UserID)
 	}
 	return nil
 }
@@ -154,6 +154,20 @@ func TestIngestPublishesNewEventsAlone(t *testing.T) {
 	}
 	if !slices.Equal(pub.ids, []string{"1", "2"}) {
 		t.Errorf("published %v, want 1 and 2 once each", pub.ids)
+	}
+}
+
+// An event that is published says which user it is about, and none for one
+// that is nobody's.
+func TestIngestedUser(t *testing.T) {
+	pub := &published{}
+	svc := appevents.New(memory.NewEvents(), nil, nil, pub, memory.IDs("ev"), nil)
+	batch := []domain.Event{{EventID: "1", Name: "signup", SubjectID: "ada"}, {EventID: "2", Name: "tick", SubjectID: "system:cron"}, {EventID: "3", Name: "visit", AnonymousID: "a1"}}
+	if res, err := svc.IngestBatch(t.Context(), "app", batch, time.Time{}); err != nil || res.Accepted != 3 {
+		t.Fatal(res, err)
+	}
+	if want := []string{"ada", "", ""}; !slices.Equal(pub.users, want) {
+		t.Errorf("published the users %q, want %q", pub.users, want)
 	}
 }
 

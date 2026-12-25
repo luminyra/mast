@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/luminyra/dove/envelope"
 	"github.com/luminyra/hail"
 	"github.com/luminyra/mast/event"
 	"github.com/luminyra/resil"
@@ -17,6 +18,10 @@ import (
 // its events. Deliveries come at least once: drop an event whose ID was
 // handled. Return an error to have the event delivered again.
 type Events struct {
+	// AppID is the app that the receiver serves. An event of any other fails
+	// with event.ErrMalformed, so that it is logged and dropped. Empty takes
+	// the events of every app.
+	AppID               string
 	ReleasePublished    func(ctx context.Context, m event.Message[event.ReleasePublishedData]) error
 	FlagKilled          func(ctx context.Context, m event.Message[event.FlagKilledData]) error
 	ExperimentConcluded func(ctx context.Context, m event.Message[event.ExperimentConcludedData]) error
@@ -30,6 +35,9 @@ type Events struct {
 func (e Events) Handle(ctx context.Context, id string, body []byte) error {
 	t, err := event.TypeOf(body)
 	if err != nil {
+		return err
+	}
+	if err := envelope.ForApp(body, e.AppID); err != nil {
 		return err
 	}
 	switch t {
