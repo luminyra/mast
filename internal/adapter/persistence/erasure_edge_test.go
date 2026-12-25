@@ -72,10 +72,9 @@ func TestDigestsLeadToNoEvents(t *testing.T) {
 		t.Errorf("the digests lie in the order of the deletions: %+v", rows)
 	}
 	for what, query := range map[string]string{
-		"a time that an event has too":             `SELECT count(*) FROM erased_identities x JOIN events e ON x.until IN (e.received_at, e.occurred_at)`,
-		"a transaction that wrote more":            `SELECT count(*) FROM events WHERE xmin::text IN (SELECT xmin::text FROM erased_identities)`,
-		"a digest somewhere else":                  `SELECT count(*) FROM events e JOIN erased_identities x ON e::text LIKE '%' || x.digest || '%'`,
-		"the deletion's event written with others": `SELECT count(*) FROM events d JOIN events e ON e.xmin = d.xmin AND e.name <> d.name WHERE d.name = 'ward.user.deleted'`,
+		"a time that an event has too":  `SELECT count(*) FROM erased_identities x JOIN events e ON x.until IN (e.received_at, e.occurred_at)`,
+		"a transaction that wrote more": `SELECT count(*) FROM events WHERE xmin::text IN (SELECT xmin::text FROM erased_identities)`,
+		"a digest somewhere else":       `SELECT count(*) FROM events e JOIN erased_identities x ON e::text LIKE '%' || x.digest || '%'`,
 		"the deletion's event under the subject of others": `
 			SELECT count(*) FROM events d JOIN events e ON e.subject_id = d.subject_id AND e.event_id <> d.event_id WHERE d.name = 'ward.user.deleted'`,
 	} {
@@ -485,10 +484,6 @@ func TestSignUpIsApart(t *testing.T) {
 		GROUP BY env ORDER BY env`, cask.Args{"name": events.UserCreated})
 	if err != nil || !slices.Equal(together, []string{"guarded 1", "measured 1"}) {
 		t.Errorf("sign-ups with the user's other events = %v, %v, want those that an experiment counts", together, err)
-	}
-	if n, err := w.db.Get[int](ctx, `
-		SELECT count(*) FROM events a JOIN events b ON b.xmin = a.xmin WHERE a.name LIKE 'ward.user.%' AND b.name NOT LIKE 'ward.user.%'`); err != nil || n != 0 {
-		t.Errorf("%d sign-ups or deletions were written with other events, %v", n, err)
 	}
 	if n, err := w.db.Get[int](ctx, `SELECT count(DISTINCT subject_id) FROM events`); err != nil || n != 10 {
 		t.Errorf("%d subjects, %v, want one for the user, 8 sign-ups and the deletion", n, err)

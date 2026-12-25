@@ -721,20 +721,6 @@ func (s *EventStore) MeasuredComings(ctx context.Context, appID string) ([]domai
 	return out, nil
 }
 
-func (s *EventStore) MixComings(ctx context.Context, appID string) error {
-	const columns = `event_id, app_id, env, name, subject_id, anonymous_id, org_id, source, value, properties_json, occurred_at, received_at`
-	// Their IDs are random. The sort has every row deleted before the first is
-	// inserted.
-	_, err := s.db.Exec(ctx, `
-		WITH gone AS (
-			DELETE FROM events WHERE app_id = @app AND name IN (@came, @went) AND subject_id LIKE @erased
-			RETURNING `+columns+`
-		)
-		INSERT INTO events (`+columns+`) SELECT `+columns+` FROM gone ORDER BY event_id COLLATE "C"`,
-		cask.Args{"app": appID, "came": domain.UserCreated, "went": domain.UserDeleted, "erased": domain.ErasedPrefix + "%"})
-	return err
-}
-
 func (s *EventStore) EraseEvents(ctx context.Context, appID, after string, limit int, x *domain.Eraser) (string, error) {
 	rows, err := s.db.List[eventRow](ctx, `
 		SELECT `+eventColumns+` FROM events WHERE app_id = @app AND event_id > @after
