@@ -1,4 +1,4 @@
 #!/bin/sh
-# Writes config.json from MAST_SERVER and LOOK_DOMAIN before nginx starts.
+# Writes config.json from MAST_SERVER, LOOK_DOMAIN and CONSOLES before nginx starts.
 set -eu
-printf '{"server":"%s","look_domain":"%s"}\n' "${MAST_SERVER:-}" "${LOOK_DOMAIN:-}" > /usr/share/nginx/html/config.json
+printf '{"server":"%s","look_domain":"%s","consoles":%s}\n' "${MAST_SERVER:-}" "${LOOK_DOMAIN:-}" "${CONSOLES:-null}" > /usr/share/nginx/html/config.json
