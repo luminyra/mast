@@ -42,15 +42,17 @@ type cachedRelease struct {
 // new, for mast to know that the instance is there.
 //
 // While the app is turned off at mast, the flags stay as they are, but for those
-// that are killed there: these are killed here too, and in the cache.
+// that are killed there: these are killed here too, and in the cache. So are
+// flags that are killed while mast cannot read its latest release.
 type Syncer struct {
 	client  *Client
 	flags   *vane.Flags
 	cfg     SyncConfig
 	version atomic.Int64
 
-	// While mast has the app turned off, it tells only which flags are killed:
-	// off says that it does, and told what it told last.
+	// mast may tell that flags are killed without a release: while the app is
+	// turned off, which off says, and while mast cannot read its latest release.
+	// told is what it told last.
 	off  bool
 	told []string
 }
@@ -138,10 +140,10 @@ func (s *Syncer) SyncOnce(ctx context.Context) (bool, error) {
 			s.logger().InfoContext(ctx, "the app is turned on again at mast", slog.String("app", s.cfg.AppID))
 		}
 	}
-	if s.off {
+	if s.off || !resp.GetChanged() {
 		return s.kill(resp.GetKilledFlags())
 	}
-	if !resp.GetChanged() || resp.GetRelease() == nil {
+	if resp.GetRelease() == nil {
 		return false, nil
 	}
 	rel := resp.GetRelease()
@@ -173,8 +175,8 @@ func (s *Syncer) killed() []string {
 	return out
 }
 
-// kill kills the flags at keys, as far as they are here. The version stays: once
-// the app is on again, mast has a newer release.
+// kill kills the flags at keys, as far as they are here. The version stays: mast
+// has a newer release later.
 func (s *Syncer) kill(keys []string) (bool, error) {
 	if len(keys) == 0 {
 		return false, nil
