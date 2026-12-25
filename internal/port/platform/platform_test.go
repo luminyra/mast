@@ -30,7 +30,7 @@ func message(t *testing.T, body any) dove.Message {
 }
 
 func TestDecode(t *testing.T) {
-	user := ward.User{UserID: "u1", Email: "ada@example.com", Phone: "+15550100", Username: "ada", DisplayName: "Ada", EmailVerified: true}
+	user := ward.User{UserID: "u1", Email: "ada@example.com", Username: "ada", DisplayName: "Ada", EmailVerified: true}
 	payment := till.Payment{ID: "pay_1", CustomerID: "u1", Purpose: "order", Amount: 4999, Currency: "usd", Status: "succeeded", Description: "for ada@example.com"}
 	sub := till.Subscription{ID: "sub_1", CustomerID: "u1", PlanID: "pro", Status: "active"}
 	conv := lark.Conversation{AppID: "shop", ConversationID: 1 << 60, ConversationType: lark.Group}
@@ -41,7 +41,10 @@ func TestDecode(t *testing.T) {
 	}{
 		"user": {"ward", ward.Message[ward.UserData]{Type: ward.UserCreated, Timestamp: at, Data: ward.UserData{AppID: "shop", User: user}}, evdomain.Event{
 			Name: "ward.user.created", SubjectID: "u1",
-			Properties: map[string]any{"email_verified": true, "phone_verified": false, "disabled": false},
+			Properties: map[string]any{"email_verified": true, "disabled": false},
+		}},
+		"deleted": {"ward", ward.Message[ward.UserData]{Type: ward.UserDeleted, Timestamp: at, Data: ward.UserData{AppID: "shop", User: ward.User{UserID: "u1"}}}, evdomain.Event{
+			Name: "ward.user.deleted", SubjectID: "u1",
 		}},
 		"session": {"ward", ward.Message[ward.SessionData]{Type: ward.SessionEnded, Timestamp: at, Data: ward.SessionData{
 			AppID: "shop", UserID: "u1", SessionID: "s1", Reason: ward.ReasonLogout, Device: ward.Device{Platform: "ios", Name: "Ada's phone", AppVersion: "1.2"},

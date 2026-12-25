@@ -68,9 +68,10 @@ func decodeWard(typ string, body []byte) (evdomain.Event, error) {
 	case ward.UserCreated, ward.UserUpdated, ward.UserDeleted:
 		m, err := read[ward.Message[ward.UserData]](body)
 		u := m.Data.User
-		return event(m.Data.AppID, u.UserID, m.Timestamp, map[string]any{
-			"email_verified": u.EmailVerified, "phone_verified": u.PhoneVerified, "disabled": u.Disabled,
-		}), err
+		if ward.Type(typ) == ward.UserDeleted {
+			return event(m.Data.AppID, u.UserID, m.Timestamp, nil), err // ward tells nothing more of who is gone.
+		}
+		return event(m.Data.AppID, u.UserID, m.Timestamp, map[string]any{"email_verified": u.EmailVerified, "disabled": u.Disabled}), err
 	case ward.SessionEnded:
 		m, err := read[ward.Message[ward.SessionData]](body)
 		d := m.Data

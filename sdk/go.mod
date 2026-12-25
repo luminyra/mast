@@ -4,7 +4,7 @@ go 1.27
 
 require (
 	github.com/luminyra/dove v0.6.0
-	github.com/luminyra/dove/envelope v0.1.1-0.20261225132251-f96718b93dd9
+	github.com/luminyra/dove/envelope v0.1.1-0.20261225162639-6fc54e060407
 	github.com/luminyra/hail v0.10.0
 	github.com/luminyra/mast/api v0.1.0
 	github.com/luminyra/mast/event v0.1.1-0.20261225133354-ec6f1c312c38

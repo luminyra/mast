@@ -16,6 +16,10 @@ import (
 // one already handled. A nil function drops its events, and so are types that
 // mast adds later.
 type Events struct {
+	// AppID is the app that the receiver serves. An event of any other fails
+	// with event.ErrMalformed, so that it is logged and dropped. Empty takes
+	// the events of every app.
+	AppID string
 	// ReleasePublished is told of a new version of an environment's flags.
 	ReleasePublished func(ctx context.Context, m event.Message[event.ReleasePublishedData]) error
 	// FlagKilled is told of a flag turned off for everybody, or restored.
@@ -27,10 +31,14 @@ type Events struct {
 }
 
 // Handle gives the event of body, whose ID is id, to the function of its
-// type. A body that is not an event is an error matching event.ErrMalformed.
+// type. A body that is not an event, or one of an app other than AppID, is an
+// error matching event.ErrMalformed.
 func (e Events) Handle(ctx context.Context, id string, body []byte) error {
 	t, err := event.TypeOf(body)
 	if err != nil {
+		return err
+	}
+	if err := envelope.ForApp(body, e.AppID); err != nil {
 		return err
 	}
 	switch t {
