@@ -5,6 +5,10 @@
 const sentences: [RegExp, string, ...string[]][] = [
   [/^the draft has changed; reload it and try again$/, "draftChanged"],
   [/^the latest release is now v(\d+); reload it and try again$/, "releaseChanged", "version"],
+  [/^release v(\d+) cannot be read by this mast, so [^:]+: roll back to v(\d+), /, "unreadableRoll", "version", "name"],
+  [/^release v(\d+) cannot be read by this mast, so [^:]+: no release before /, "unreadableNone", "version"],
+  [/^release v(\d+) cannot be read by this mast, so nothing can be rolled back to it$/, "unreadableTarget", "version"],
+  [/^the saved draft cannot be read by this mast: /, "unreadableDraft"],
   [/^no draft to publish$/, "noDraft"],
   [/^no release published yet$/, "noRelease"],
   [/^release not found$/, "releaseNotFound"],

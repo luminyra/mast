@@ -3,9 +3,11 @@
 package mast
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -20,7 +22,9 @@ import (
 	"github.com/luminyra/cask/casktest"
 	"github.com/luminyra/hail"
 	"github.com/luminyra/mast/internal/application/settings"
+	mastsdk "github.com/luminyra/mast/sdk"
 	"github.com/luminyra/seal/safe"
+	"github.com/luminyra/vane"
 )
 
 // call sends a request to r's HTTP API with key, and returns the answer.
@@ -397,10 +401,6 @@ func TestUnreadableReleaseIsTold(t *testing.T) {
 	if _, answer := call(t, r, "GET", "/v1/admin/apps/shop", "mo_test", ""); !strings.Contains(strings.ReplaceAll(answer, " ", ""), `"versionInUse":"1","unreadableVersion":"2"`) {
 		t.Errorf("the console is told %s", answer)
 	}
-	// Nothing can follow it: which flags it has as killed is not known.
-	if code, answer := call(t, r, "POST", "/v1/apps/shop/envs/prod/flags/pay:kill", "mo_test", `{"killed":true}`); code != http.StatusInternalServerError {
-		t.Errorf("killing a flag = %d %s, want an error that is mast's", code, answer)
-	}
 	if code, _ := r.internal(t, "/readyz"); code != http.StatusOK || !strings.Contains(r.log.String(), "the latest release cannot be read") {
 		t.Errorf("ready = %d, and the log %s", code, r.log.String())
 	}
@@ -408,4 +408,94 @@ func TestUnreadableReleaseIsTold(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventually(t, "the metric to end", func() bool { return metric("mast_flags_unreadable") == "0\n" })
+}
+
+// While the latest release cannot be read, a kill at one replica reaches a
+// backend with the SDK and browsers at another within seconds, and a rollback
+// gets past it with the kill in it.
+func TestKillAndRollBackPastAnUnreadableRelease(t *testing.T) {
+	t.Parallel()
+	database := casktest.URL(t, "MAST_TEST_DATABASE_URL")
+	db := openDatabase(t, database)
+	one, err := start(t, database, 38, shop, operators)
+	if err != nil {
+		t.Fatal(err)
+	}
+	two, err := start(t, database, 39, "", operators)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const env = "/v1/apps/shop/envs/prod"
+	done(t, one, "POST", env+"/releases", `{"documentJson":"{\"flags\":{\"pay\":{\"default\":\"on\"},\"search\":{\"default\":\"on\"},\"chat\":{\"default\":\"on\"}}}"}`, "")
+
+	client, err := mastsdk.Dial(mastsdk.ClientConfig{Address: two.addrs["grpc"].String(), Key: "mk_test", Insecure: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	flags, err := vane.New(vane.Document{}, vane.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	syncer := mastsdk.NewSyncer(client, flags, mastsdk.SyncConfig{AppID: "shop", CachePath: filepath.Join(t.TempDir(), "flags.json"), RetryDelay: 100 * time.Millisecond, Logger: slog.New(slog.DiscardHandler)})
+	ctx, cancel := context.WithCancel(t.Context())
+	var running sync.WaitGroup
+	defer running.Wait()
+	defer cancel()
+	running.Go(func() { _ = syncer.Run(ctx) })
+	// Browsers get killed flags not at all, so that they fall back.
+	state := func() string {
+		_, answer := call(t, two, "GET", "/v1/edge/apps/shop/envs/prod/snapshot", "", "")
+		out := fmt.Sprintf("v%d", syncer.Version())
+		for _, key := range []string{"pay", "search", "chat"} {
+			out += fmt.Sprintf(" %v/%v", flags.Bool(t.Context(), key, false), strings.Contains(answer, `"`+key+`"`))
+		}
+		return out
+	}
+	becomes := func(what, want string) {
+		t.Helper()
+		begin, last := time.Now(), ""
+		for last = state(); last != want; last = state() {
+			if time.Since(begin) > 8*time.Second {
+				t.Fatalf("%s: %s, want %s", what, last, want)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Logf("%s after %s", what, time.Since(begin).Round(10*time.Millisecond))
+	}
+	becomes("synced", "v1 true/true true/true true/true")
+	// As a later mast would write it: a rule of a kind that is not known here,
+	// and a flag that it killed.
+	if _, err := db.Exec(t.Context(), `INSERT INTO flag_releases (app_id, env, version, document_json, sha256, published_at)
+		VALUES ('shop', 'prod', 2, '{"flags":{"pay":{"default":"on","type":"color"},"search":{"default":"on"},"chat":{"default":"on","killed":true}}}', '', now())`); err != nil {
+		t.Fatal(err)
+	}
+	becomes("what the unreadable release kills", "v1 true/true true/true false/false")
+	done(t, one, "POST", env+"/flags/pay:kill", `{"killed":true,"comment":"it burns"}`, "")
+	becomes("the kill at the other replica", "v1 false/false true/true false/false")
+
+	for path, body := range map[string]string{
+		"/releases":          `{"documentJson":"{\"flags\":{}}","expectedBaseVersion":1}`,
+		"/flags/pay:kill":    `{"killed":false}`,
+		"/releases:rollback": `{"targetVersion":1}`,
+	} {
+		if code, answer := call(t, two, "POST", env+path, "mo_test", body); code != http.StatusBadRequest || !strings.Contains(answer, "MAST_FAILED_PRECONDITION") || !strings.Contains(answer, "roll back to v1") {
+			t.Errorf("%s = %d %s", path, code, answer)
+		}
+	}
+	if code, list := call(t, two, "GET", env+"/releases", "mo_test", ""); code != http.StatusOK || strings.Count(strings.ReplaceAll(list, " ", ""), `"unreadable":true`) != 1 {
+		t.Errorf("releases = %d %s", code, list)
+	}
+	done(t, two, "POST", env+"/releases:rollback", `{"targetVersion":1,"overUnreadableVersion":2}`, "")
+	becomes("rolled back", "v3 false/false true/true false/false")
+	if n, err := db.Get[int](t.Context(), `SELECT count(*) FROM flag_kills`); err != nil || n != 0 {
+		t.Errorf("%d kills left, %v", n, err)
+	}
+	_, audit := call(t, one, "GET", "/v1/apps/shop/audit", "mo_test", "")
+	if strings.Count(audit, `unreadable_version`) != 2 || !strings.Contains(audit, "it burns") {
+		t.Errorf("audited %s", audit)
+	}
+	done(t, one, "POST", env+"/flags/pay:kill", `{"killed":false}`, "")
+	becomes("restored", "v4 true/true true/true false/false")
+
 }

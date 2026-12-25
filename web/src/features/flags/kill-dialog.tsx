@@ -10,7 +10,7 @@ import { z } from "zod";
 
 import { TextField } from "@/components/fields";
 import { api, enc, envPath } from "@/lib/api";
-import { appQuery } from "@/lib/queries";
+import { appQuery, workspaceQuery } from "@/lib/queries";
 import { useScope } from "@/lib/scope";
 
 const schema = z.object({ comment: z.string().trim().max(500) });
@@ -21,8 +21,11 @@ export function KillDialog({ flagKey, killed, compact }: { flagKey: string; kill
   const { t } = useTranslation();
   const scope = useScope();
   const off = useQuery(appQuery(scope.app)).data?.enabled === false;
+  const beside = useQuery(workspaceQuery(scope)).data?.unreadable;
   const [open, setOpen] = useState(false);
   const form = useForm({ resolver: zodResolver(schema), defaultValues: { comment: "" } });
+  // A flag is restored by a release, which cannot be made now.
+  if (killed && beside) return null;
   return (
     <FormDialog
       form={form}
@@ -38,13 +41,13 @@ export function KillDialog({ flagKey, killed, compact }: { flagKey: string; kill
         setOpen(next);
       }}
       title={killed ? t("flags.restoreTitle", { key: flagKey }) : t("flags.killTitle", { key: flagKey })}
-      description={off ? t(killed ? "flags.restoreOff" : "flags.killOff") : t(killed ? "flags.restoreHint" : "flags.killHint", { env: scope.env })}
+      description={beside && !off ? t("flags.killBeside", { version: beside.version, env: scope.env }) : off ? t(killed ? "flags.restoreOff" : "flags.killOff") : t(killed ? "flags.restoreHint" : "flags.killHint", { env: scope.env })}
       submitLabel={killed ? t("flags.restore") : t("flags.killNow")}
       done={t(killed ? (off ? "flags.restoredOff" : "flags.restoredDone") : off ? "flags.killedOff" : "flags.killedDone")}
       destructive={!killed}
       onSubmit={({ comment }) => api.post(envPath(scope, `/flags/${enc(flagKey)}:kill`), { killed: !killed, comment })}
     >
-      <TextField control={form.control} name="comment" label={t("releases.comment")} placeholder={killed ? t("flags.restorePlaceholder") : t("flags.killPlaceholder")} description={t("releases.commentNote")} />
+      <TextField control={form.control} name="comment" label={t("releases.comment")} placeholder={killed ? t("flags.restorePlaceholder") : t("flags.killPlaceholder")} description={t(beside ? "flags.commentAudit" : "releases.commentNote")} />
     </FormDialog>
   );
 }

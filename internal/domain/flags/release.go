@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -47,7 +48,14 @@ type Release struct {
 	Comment     string
 	PublishedBy string
 	PublishedAt time.Time
+	// Unreadable says that the database has a document that this mast cannot
+	// read. Document and RawJSON are then empty, which must not be served.
+	Unreadable bool
 }
+
+// ErrUnreadable marks a stored document that this mast cannot read, such as
+// after going back to an older one.
+var ErrUnreadable = errors.New("the stored document cannot be read")
 
 // Change describes a single flag diff entry between base and target documents.
 type Change struct {

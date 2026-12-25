@@ -105,6 +105,23 @@ All notable changes to mast are documented in this file.
   COMMIT;
   ```
 
+  Then, and for a database of main from before kills beside a release, whose checksum is `f73b9036…`:
+
+  ```sql
+  BEGIN;
+  CREATE TABLE flag_kills (
+      app_id    TEXT NOT NULL,
+      env       TEXT NOT NULL,
+      flag_key  TEXT NOT NULL,
+      comment   TEXT NOT NULL DEFAULT '',
+      killed_by TEXT NOT NULL DEFAULT '',
+      killed_at TIMESTAMPTZ NOT NULL,
+      PRIMARY KEY (app_id, env, flag_key)
+  );
+  UPDATE cask_migrations SET checksum = 'c9ea7f811b6038020d0afdd87e1823288662c412e5781bcc2a28d0c6ccb0e54a' WHERE version = 1;
+  COMMIT;
+  ```
+
   An older mast does not start on it: go back with the backup. What was deleted meanwhile is then there again, until mast reads ward's events again or [an operator deletes it](README.md#deletions-that-mast-missed).
 - **Move the apps into the database.** mast refuses `[[apps]]`, `ward.secret_keys` and `webhooks.allow_private_networks` in its configuration. After the SQL, and before mast starts, write the new file without them and with `[secrets]`, and run `mast import old.toml -yes -config mast.toml`: see [the README](README.md#moving-apps-out-of-the-configuration-file). Keys, flags, experiments and events stay as they are. To go back, put the file from before back with the backup of the database.
 - Give those who are to set up apps the role `mast.settings` in the console's app. Until somebody has it, an operator's key can.
@@ -120,6 +137,7 @@ All notable changes to mast are documented in this file.
 - The role `mast.settings` (`auth.settings_roles`, `MAST_AUTH_SETTINGS_ROLES`), which it takes to set up apps. A publisher may not without it. `/v1/me` says `settings`.
 - `mast import` moves the apps out of a configuration file from before, once, and `mast keygen` makes the key of `[secrets]`, which seals what mast keeps of others' secrets.
 - A kill switch reaches the backends of an app that is turned off. They learn which flags are killed and nothing else, with this SDK: `PollRelease` has `killed_flags` and `app_disabled` for it. Backends with an older SDK go on as they are.
+- **A flag can be killed while mast cannot read its latest release**, such as after going back to an older mast. The kill holds within seconds for backends that have the SDK of this version and for browsers, with the release that is in use, and stays in force until somebody restores the flag. `RollbackRelease` with `over_unreadable_version` gets past such a release, and the console asks before it does. Publishing is refused with `MAST_FAILED_PRECONDITION` and the way on. In `flag.killed`, `version` is 0 for a kill that no release has yet. See [When a release cannot be read](README.md#when-a-release-cannot-be-read).
 - `mast_flags_stale_duration_seconds`, for how long the latest release of an environment has not been served, and `mast_flags_unreadable`, how many environments have one that cannot be read. The latter is an ERROR in the log and a notice in the console.
 - `/v1/admin/deletedApps` lists the apps that were deleted, whose audit logs who sets up apps can still read.
 - Webhooks have signing secrets that mast makes, and that can be rotated while the one before still signs for up to 7 days.

@@ -46,7 +46,7 @@ func (e env) kill(killed bool) domain.Release {
 
 func (e env) rollback(version int64) domain.Release {
 	e.Helper()
-	return e.made(e.svc.RollbackRelease(e.Context(), "shop", "prod", version, "", appflags.Actor{}))
+	return e.made(e.svc.RollbackRelease(e.Context(), "shop", "prod", version, 0, "", appflags.Actor{}))
 }
 
 // want checks whether pay is killed in the latest release, for a backend

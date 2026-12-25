@@ -54,7 +54,7 @@ const attrs = (e: AuditEntry): Record<string, unknown> => {
 };
 
 // The details worth a line of their own; the rest shows on hover.
-const facts = ["name", "flag_count", "base_version", "target_version", "winning_variant", "field_count"] as const;
+const facts = ["unreadable_version", "name", "flag_count", "base_version", "target_version", "winning_variant", "field_count"] as const;
 
 const summary = (a: Record<string, unknown>, t: TFunction) => {
   if (typeof a.fields === "string") return t("audit.attrs.fields", { value: a.fields.split(", ").map((f) => t(`audit.fields.${f as "url"}`, { defaultValue: f })).join(t("audit.attrs.and")) });
@@ -122,7 +122,7 @@ function Log({ app }: { app: string }) {
       meta: { className: "max-w-xs @max-[44rem]/table:hidden" },
       cell: ({ row: { original: e } }) => (
         <Hint content={<pre className="font-mono text-xs">{JSON.stringify(attrs(e), null, 2)}</pre>}>
-          <span className="line-clamp-2 break-words text-muted-foreground">{[e.reason || summary(attrs(e), t), killed(e, t)].filter(Boolean).join(" · ") || "—"}</span>
+          <span className="line-clamp-2 break-words text-muted-foreground">{[e.reason || summary(attrs(e), t), e.reason && attrs(e).unreadable_version ? t("audit.attrs.unreadable_version", { value: String(attrs(e).unreadable_version) }) : "", killed(e, t)].filter(Boolean).join(" · ") || "—"}</span>
         </Hint>
       ),
     }),

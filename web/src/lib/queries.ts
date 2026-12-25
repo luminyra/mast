@@ -44,6 +44,9 @@ export interface Workspace {
   // active is the latest release; its version is 0 before the first.
   active: { version: number; comment: string; publishedBy: string; publishedAt: string | null };
   live: Doc;
+  // unreadable is the latest release when mast cannot read it. active is the
+  // last one before it that it can, or 0, and nothing but kills can be changed.
+  unreadable?: Release;
   // doc is the draft carried over to the latest release, or the release
   // itself when there is no draft.
   doc: Doc;
@@ -61,6 +64,9 @@ export interface Workspace {
 }
 
 export async function readWorkspace(scope: Scope): Promise<Workspace> {
+  const list = await api.get<{ releases?: Release[] }>(envPath(scope, "/releases"), { limit: 1 });
+  const latest = list.releases?.[0];
+  if (latest?.unreadable) return readBeside(scope, latest);
   const [draft, active] = await Promise.all([api.get<Draft>(envPath(scope, "/draft")), api.get<Release>(envPath(scope, "/releases/0"))]);
   const live = parseDoc(active.documentJson);
   // Without a saved draft mast answers with the latest release.
@@ -86,6 +92,32 @@ export async function readWorkspace(scope: Scope): Promise<Workspace> {
     updatedBy: draft.updatedBy,
     updatedAt: draft.updatedAt,
     changes: changes(live, doc),
+  };
+}
+
+// readBeside is the workspace while the latest release cannot be read. A saved
+// draft waits: what it was made from may be that release.
+async function readBeside(scope: Scope, latest: Release): Promise<Workspace> {
+  // Without a release that can be read there is none in use.
+  const active = await api.get<Release>(envPath(scope, "/releases/0")).catch((e: unknown) => {
+    if (e instanceof ApiError && e.status === 400) return null;
+    throw e;
+  });
+  const live = parseDoc(active?.documentJson);
+  const version = Number(active?.version ?? 0);
+  return {
+    active: { version, comment: active?.comment ?? "", publishedBy: active?.publishedBy ?? "", publishedAt: active?.publishedAt ?? null },
+    live,
+    unreadable: latest,
+    doc: live,
+    hasDraft: false,
+    revision: "0",
+    stale: false,
+    conflicts: [],
+    base: version,
+    updatedBy: "",
+    updatedAt: null,
+    changes: {},
   };
 }
 
@@ -169,8 +201,8 @@ export const releaseQuery = (scope: Scope, version: number) =>
   queryOptions({
     queryKey: ["release", scope.app, scope.env, version],
     queryFn: () => api.get<Release>(envPath(scope, `/releases/${version}`)),
-    // A release never changes.
-    staleTime: Infinity,
+    // A release never changes, but mast may come to read it.
+    staleTime: (query) => (query.state.data?.unreadable ? 0 : Infinity),
   });
 
 export const instancesQuery = (scope: Scope) =>

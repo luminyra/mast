@@ -83,6 +83,7 @@ export function DraftPage() {
               {t("draft.conflicts", { base: data.base, active: data.active.version })} <span className="font-mono text-[13px]">{data.conflicts.join(", ")}</span>
             </Note>
           )}
+          {data.unreadable && <Note>{t("draft.unreadable")}</Note>}
           {changed.length > 0 && !can("publisher") && <Note>{t("draft.needPublisher")}</Note>}
           <Tabs defaultValue="changes">
             <TabsList className="mb-2">

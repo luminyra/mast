@@ -25,11 +25,11 @@ export function Releases() {
   const scope = useScope();
   const list = useInfiniteQuery(releasePagesQuery(scope));
   const releases = list.data?.pages.flatMap((p) => p.items);
-  const active = releases?.[0]?.version;
+  const active = releases?.find((r) => !r.unreadable)?.version;
   // What each release changed against the one before it. The oldest that is
   // loaded has none to compare with, unless it is the first.
   const tallies = useMemo(() => {
-    const docs = new Map(list.data?.pages.flatMap((p) => p.items).map((r) => [Number(r.version), parseDoc(r.documentJson)]));
+    const docs = new Map(list.data?.pages.flatMap((p) => p.items).filter((r) => !r.unreadable).map((r) => [Number(r.version), parseDoc(r.documentJson)]));
     return new Map(
       [...docs].map(([v, doc]) => {
         const before = v === 1 ? { flags: {} } : docs.get(v - 1);
@@ -48,6 +48,7 @@ export function Releases() {
           <Link to={scope.to(`releases/${r.version}`)} className="font-medium text-link tabular-nums">
             v{r.version}
           </Link>
+          {r.unreadable && <Badge variant="destructive">{t("releases.unreadable")}</Badge>}
           {r.version === active && <Badge variant="success">{t("releases.active")}</Badge>}
         </span>
         </Named>

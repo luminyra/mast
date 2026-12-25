@@ -27,23 +27,47 @@ type Store interface {
 	SaveDraft(ctx context.Context, d domain.Draft) (int64, error)
 	DeleteDraft(ctx context.Context, appID, env string) (bool, error)
 
-	// LatestVersion returns the version of the latest release, 0 before the
-	// first.
-	LatestVersion(ctx context.Context, appID, env string) (int64, error)
-	LatestRelease(ctx context.Context, appID, env string) (domain.Release, bool, error)
+	// Latest returns which release is the latest, and the kills beside it.
+	Latest(ctx context.Context, appID, env string) (Latest, error)
+	// GetRelease returns a release. When its document cannot be read, the error
+	// matches domain.ErrUnreadable, and the release is there without it.
 	GetRelease(ctx context.Context, appID, env string, version int64) (domain.Release, bool, error)
-	// ListReleases returns the releases before a version, the newest first.
+	// ListReleases returns the releases before a version, the newest first, and
+	// those that cannot be read as Unreadable.
 	ListReleases(ctx context.Context, appID, env string, before int64, limit int) ([]domain.Release, error)
 	CreateRelease(ctx context.Context, r domain.Release) error
 	// KilledWhenLastReleased returns those of keys whose flag was killed in
 	// the latest release that has it.
 	KilledWhenLastReleased(ctx context.Context, appID, env string, keys []string) ([]string, error)
+	// ReleasedFlags returns the flags of a release and whether each is killed,
+	// as far as the database can tell: also of one that cannot be read.
+	ReleasedFlags(ctx context.Context, appID, env string, version int64) (map[string]bool, error)
+	// AddKill notes that a flag is killed, which no release says. DeleteKills
+	// takes such notes back.
+	AddKill(ctx context.Context, k Kill) error
+	DeleteKills(ctx context.Context, appID, env string, keys []string) error
 
 	UpsertInstance(ctx context.Context, st domain.InstanceStatus) error
 	// ListInstances returns the instances heard of since a time, and
 	// DeleteInstances removes those that were not.
 	ListInstances(ctx context.Context, appID, env string, since time.Time) ([]domain.InstanceStatus, error)
 	DeleteInstances(ctx context.Context, before time.Time) error
+}
+
+// Latest is how an environment stands in the database.
+type Latest struct {
+	// Version is of the latest release, 0 before the first.
+	Version int64
+	// Kills are the flags that were killed while the latest release could not be
+	// read, sorted, until a release has them.
+	Kills []string
+}
+
+// Kill is a kill that no release has.
+type Kill struct {
+	AppID, Env, Flag string
+	Comment, By      string
+	At               time.Time
 }
 
 // AuditEvent is written to the tamper-evident wake audit trail.

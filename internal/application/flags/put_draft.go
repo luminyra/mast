@@ -2,6 +2,7 @@ package flags
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/luminyra/mast/internal/domain/fault"
@@ -14,7 +15,7 @@ func (s *Service) GetDraft(ctx context.Context, appID, env string) (domain.Draft
 		return domain.Draft{}, err
 	}
 	if d, ok, err := s.store.GetDraft(ctx, appID, env); err != nil {
-		return domain.Draft{}, err
+		return domain.Draft{}, draftError(err)
 	} else if ok {
 		return d, nil
 	}
@@ -47,20 +48,23 @@ func (s *Service) PutDraft(ctx context.Context, appID, env, documentJSON string,
 	actor = actor.norm()
 	var saved domain.Draft
 	err = s.store.Tx(ctx, appID, env, func(ctx context.Context) error {
-		latest, _, err := s.store.LatestRelease(ctx, appID, env)
+		latest, err := s.read(ctx, appID, env)
 		if err != nil {
 			return err
+		}
+		if latest.unreadable > 0 {
+			return latest.errUnreadable("no draft can be made from it")
 		}
 		baseVer := latest.Version // 0 before the first
 		if expectedBase != baseVer {
 			return errReleased(baseVer)
 		}
 		if old, _, err := s.store.GetDraft(ctx, appID, env); err != nil {
-			return err
+			return draftError(err)
 		} else if old.Revision != expectedRevision {
 			return errDraftChanged()
 		}
-		kept, canon, _, err := s.keepKilled(ctx, latest, appID, env, doc)
+		kept, canon, _, err := s.keepKilled(ctx, latest, doc)
 		if err != nil {
 			return err
 		}
@@ -90,6 +94,14 @@ func (s *Service) PutDraft(ctx context.Context, appID, env, documentJSON string,
 	return saved, err
 }
 
+// draftError puts it in words that a saved draft cannot be read.
+func draftError(err error) error {
+	if errors.Is(err, domain.ErrUnreadable) {
+		return fault.Precondition("the saved draft cannot be read by this mast: discard it, or run a mast that can")
+	}
+	return err
+}
+
 // errReleased and errDraftChanged say that what a change was made from is no
 // longer how things stand.
 func errReleased(latest int64) error {
@@ -111,7 +123,7 @@ func (s *Service) DiscardDraft(ctx context.Context, appID, env string, expectedR
 	err := s.store.Tx(ctx, appID, env, func(ctx context.Context) error {
 		if expectedRevision != 0 {
 			if d, _, err := s.store.GetDraft(ctx, appID, env); err != nil {
-				return err
+				return draftError(err)
 			} else if d.Revision != expectedRevision {
 				return errDraftChanged()
 			}
@@ -145,7 +157,7 @@ func (s *Service) DiffDraft(ctx context.Context, appID, env string) (int64, []do
 	}
 	draft, ok, err := s.store.GetDraft(ctx, appID, env)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, draftError(err)
 	}
 	if !ok {
 		return rel.Version, nil, nil

@@ -21,9 +21,10 @@ type Publication struct {
 
 // PublishRelease publishes p as the next immutable release version. It is a
 // conflict when another release or draft than p names is current. A flag that
-// is killed stays so, whatever p says.
+// is killed stays so, whatever p says. While the latest release cannot be read,
+// nothing is published: what it changed would be undone without a word.
 func (s *Service) PublishRelease(ctx context.Context, appID, env string, p Publication, actor Actor) (domain.Release, error) {
-	return s.release(ctx, appID, env, actor.norm(), func(ctx context.Context, latest domain.Release, rel *domain.Release) (AuditEvent, error) {
+	return s.release(ctx, appID, env, 0, actor.norm(), func(ctx context.Context, latest view, rel *domain.Release) (AuditEvent, error) {
 		if p.BaseVersion != latest.Version {
 			return AuditEvent{}, errReleased(latest.Version)
 		}
@@ -32,7 +33,7 @@ func (s *Service) PublishRelease(ctx context.Context, appID, env string, p Publi
 			draft, ok, err := s.store.GetDraft(ctx, appID, env)
 			switch {
 			case err != nil:
-				return AuditEvent{}, err
+				return AuditEvent{}, draftError(err)
 			case !ok && p.DraftRevision == 0:
 				return AuditEvent{}, fault.Invalid("no draft to publish", nil)
 			case draft.Revision != p.DraftRevision:
@@ -47,7 +48,7 @@ func (s *Service) PublishRelease(ctx context.Context, appID, env string, p Publi
 		if err != nil {
 			return AuditEvent{}, err
 		}
-		if rel.Document, rel.RawJSON, rel.SHA256, err = s.keepKilled(ctx, latest, appID, env, doc); err != nil {
+		if rel.Document, rel.RawJSON, rel.SHA256, err = s.keepKilled(ctx, latest, doc); err != nil {
 			return AuditEvent{}, err
 		}
 		if p.DraftRevision != 0 {

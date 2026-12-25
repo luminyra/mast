@@ -102,7 +102,7 @@ func (s *Flags) RollbackRelease(ctx context.Context, r *mastv1.RollbackReleaseRe
 	if err != nil {
 		return nil, err
 	}
-	rel, err := s.Service.RollbackRelease(ctx, r.GetAppId(), r.GetEnv(), r.GetTargetVersion(), r.GetComment(), who.Actor)
+	rel, err := s.Service.RollbackRelease(ctx, r.GetAppId(), r.GetEnv(), r.GetTargetVersion(), r.GetOverUnreadableVersion(), r.GetComment(), who.Actor)
 	if err != nil {
 		return nil, err
 	}
@@ -664,6 +664,7 @@ func releaseToPB(r flagdomain.Release) *mastv1.Release {
 		Comment:      r.Comment,
 		PublishedBy:  r.PublishedBy,
 		PublishedAt:  ts(r.PublishedAt),
+		Unreadable:   r.Unreadable,
 	}
 }
 

@@ -11,7 +11,7 @@ import { NavUser } from "@/components/layout/nav-user";
 import { PageCrumbs } from "@/components/layout/page-crumbs";
 import { SessionContext, useSession } from "@/context/session";
 import type { Role } from "@/lib/api";
-import { appQuery, settingsQuery } from "@/lib/queries";
+import { appQuery, settingsQuery, workspaceQuery } from "@/lib/queries";
 import { rememberScope, useScope } from "@/lib/scope";
 
 // The command menu is its own chunk, loaded the first time it opens.
@@ -25,8 +25,13 @@ export function AuthenticatedLayout() {
   const session = useSession();
   const mast = useQuery(appQuery(app)).data;
   // Of an app whose events alone are taken, nobody changes anything.
-  const here = useMemo(() => ({ ...session, can: (role: Role) => session.can(role) && (role === "viewer" || !mast?.eventsOnly) }), [session, mast?.eventsOnly]);
   const page = pageOf(useLocation({ select: (l) => l.pathname }));
+  // Nor does anybody edit flags while the latest release cannot be read.
+  const unreadable = !!useQuery(workspaceQuery({ app, env })).data?.unreadable && ["flags", "draft"].includes(page.split("/")[0]);
+  const here = useMemo(
+    () => ({ ...session, can: (role: Role) => session.can(role) && (role === "viewer" || !mast?.eventsOnly) && (role !== "editor" || !unreadable) }),
+    [session, mast?.eventsOnly, unreadable],
+  );
   const unknown = !!envs && !envs.includes(env);
   useEffect(() => {
     if (envs?.includes(env)) rememberScope({ app, env });
@@ -38,7 +43,7 @@ export function AuthenticatedLayout() {
       ) : (
         <>
           <PageCrumbs />
-          {mast && !["apps", "settings", "audit"].includes(page.split("/")[0]) && <AppNotices app={mast} />}
+          {mast && !["apps", "settings", "audit"].includes(page.split("/")[0]) && <SessionContext value={here}><AppNotices app={mast} /></SessionContext>}
           <SessionContext value={here}>
             <Outlet />
           </SessionContext>

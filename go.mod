@@ -17,9 +17,9 @@ require (
 	github.com/luminyra/hail v0.10.0
 	github.com/luminyra/ioc v0.4.1
 	github.com/luminyra/lark/event v0.4.2-0.20261225184319-6ee8558eed34
-	github.com/luminyra/mast/api v0.1.1-0.20261225221129-b3d77968b524
+	github.com/luminyra/mast/api v0.1.1-0.20261225225737-cfe16609b16a
 	github.com/luminyra/mast/event v0.1.1-0.20261225133354-ec6f1c312c38
-	github.com/luminyra/mast/sdk v0.1.1-0.20261225221151-5b1d4c4dace6
+	github.com/luminyra/mast/sdk v0.1.1-0.20261225225737-4c1dbc5ea377
 	github.com/luminyra/murmur/event v0.1.1-0.20261225184318-cd4fbc33e8be
 	github.com/luminyra/obs/otelcask v0.1.5
 	github.com/luminyra/obs/oteldove v0.3.2-0.20261225153127-cfad67c3ed5f
