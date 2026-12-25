@@ -57,12 +57,17 @@ type FlagServiceClient interface {
 	RollbackRelease(ctx context.Context, in *RollbackReleaseRequest, opts ...grpc.CallOption) (*Release, error)
 	// KillFlag throws a flag's kill switch or, with killed false, restores the
 	// flag, which nothing else does. A restored flag serves by its rules in the
-	// latest release.
+	// latest release. While the app is turned off, a kill still reaches backends
+	// that sync, by PollRelease, and a restored flag does not; browsers and apps
+	// hear of neither until the app is on again.
 	KillFlag(ctx context.Context, in *KillFlagRequest, opts ...grpc.CallOption) (*Release, error)
 	GetRelease(ctx context.Context, in *GetReleaseRequest, opts ...grpc.CallOption) (*Release, error)
 	ListReleases(ctx context.Context, in *ListReleasesRequest, opts ...grpc.CallOption) (*ListReleasesResponse, error)
 	Evaluate(ctx context.Context, in *EvaluateRequest, opts ...grpc.CallOption) (*EvaluateResponse, error)
 	Snapshot(ctx context.Context, in *SnapshotRequest, opts ...grpc.CallOption) (*SnapshotResponse, error)
+	// PollRelease waits for a release newer than the one that a backend has. Of
+	// an app that is turned off it gives no release, and tells its keys only
+	// which flags are killed: the kill switch reaches backends all the same.
 	PollRelease(ctx context.Context, in *PollReleaseRequest, opts ...grpc.CallOption) (*PollReleaseResponse, error)
 	ReportInstance(ctx context.Context, in *ReportInstanceRequest, opts ...grpc.CallOption) (*InstanceStatus, error)
 	ListInstances(ctx context.Context, in *ListInstancesRequest, opts ...grpc.CallOption) (*ListInstancesResponse, error)
@@ -248,12 +253,17 @@ type FlagServiceServer interface {
 	RollbackRelease(context.Context, *RollbackReleaseRequest) (*Release, error)
 	// KillFlag throws a flag's kill switch or, with killed false, restores the
 	// flag, which nothing else does. A restored flag serves by its rules in the
-	// latest release.
+	// latest release. While the app is turned off, a kill still reaches backends
+	// that sync, by PollRelease, and a restored flag does not; browsers and apps
+	// hear of neither until the app is on again.
 	KillFlag(context.Context, *KillFlagRequest) (*Release, error)
 	GetRelease(context.Context, *GetReleaseRequest) (*Release, error)
 	ListReleases(context.Context, *ListReleasesRequest) (*ListReleasesResponse, error)
 	Evaluate(context.Context, *EvaluateRequest) (*EvaluateResponse, error)
 	Snapshot(context.Context, *SnapshotRequest) (*SnapshotResponse, error)
+	// PollRelease waits for a release newer than the one that a backend has. Of
+	// an app that is turned off it gives no release, and tells its keys only
+	// which flags are killed: the kill switch reaches backends all the same.
 	PollRelease(context.Context, *PollReleaseRequest) (*PollReleaseResponse, error)
 	ReportInstance(context.Context, *ReportInstanceRequest) (*InstanceStatus, error)
 	ListInstances(context.Context, *ListInstancesRequest) (*ListInstancesResponse, error)

@@ -1554,7 +1554,10 @@ type PollReleaseRequest struct {
 	Env          string                 `protobuf:"bytes,2,opt,name=env,proto3" json:"env,omitempty"`
 	SinceVersion int64                  `protobuf:"varint,3,opt,name=since_version,json=sinceVersion,proto3" json:"since_version,omitempty"`
 	// Seconds to wait before returning changed=false (capped at 55s).
-	WaitSeconds   int32 `protobuf:"varint,4,opt,name=wait_seconds,json=waitSeconds,proto3" json:"wait_seconds,omitempty"`
+	WaitSeconds int32 `protobuf:"varint,4,opt,name=wait_seconds,json=waitSeconds,proto3" json:"wait_seconds,omitempty"`
+	// The flags that the backend has as killed, by its release or because a poll
+	// told it so while the app was turned off.
+	KilledFlags   []string `protobuf:"bytes,5,rep,name=killed_flags,json=killedFlags,proto3" json:"killed_flags,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1617,10 +1620,24 @@ func (x *PollReleaseRequest) GetWaitSeconds() int32 {
 	return 0
 }
 
+func (x *PollReleaseRequest) GetKilledFlags() []string {
+	if x != nil {
+		return x.KilledFlags
+	}
+	return nil
+}
+
 type PollReleaseResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Changed       bool                   `protobuf:"varint,1,opt,name=changed,proto3" json:"changed,omitempty"`
-	Release       *Release               `protobuf:"bytes,2,opt,name=release,proto3" json:"release,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Whether there is a release. It is never set while the app is turned off.
+	Changed bool     `protobuf:"varint,1,opt,name=changed,proto3" json:"changed,omitempty"`
+	Release *Release `protobuf:"bytes,2,opt,name=release,proto3" json:"release,omitempty"`
+	// The app is turned off: the backend goes on with the release that it has.
+	AppDisabled bool `protobuf:"varint,3,opt,name=app_disabled,json=appDisabled,proto3" json:"app_disabled,omitempty"`
+	// Set only with app_disabled: all flags that are killed, when the request
+	// lacks one of them. The backend kills them in the release that it has, whose
+	// version stays, so that it gets the latest once the app is on again.
+	KilledFlags   []string `protobuf:"bytes,4,rep,name=killed_flags,json=killedFlags,proto3" json:"killed_flags,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1665,6 +1682,20 @@ func (x *PollReleaseResponse) GetChanged() bool {
 func (x *PollReleaseResponse) GetRelease() *Release {
 	if x != nil {
 		return x.Release
+	}
+	return nil
+}
+
+func (x *PollReleaseResponse) GetAppDisabled() bool {
+	if x != nil {
+		return x.AppDisabled
+	}
+	return false
+}
+
+func (x *PollReleaseResponse) GetKilledFlags() []string {
+	if x != nil {
+		return x.KilledFlags
 	}
 	return nil
 }
@@ -2118,15 +2149,18 @@ const file_mast_v1_flag_proto_rawDesc = "" +
 	"\n" +
 	"FlagsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12+\n" +
-	"\x05value\x18\x02 \x01(\v2\x15.mast.v1.SnapshotFlagR\x05value:\x028\x01\"\x85\x01\n" +
+	"\x05value\x18\x02 \x01(\v2\x15.mast.v1.SnapshotFlagR\x05value:\x028\x01\"\xa8\x01\n" +
 	"\x12PollReleaseRequest\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x10\n" +
 	"\x03env\x18\x02 \x01(\tR\x03env\x12#\n" +
 	"\rsince_version\x18\x03 \x01(\x03R\fsinceVersion\x12!\n" +
-	"\fwait_seconds\x18\x04 \x01(\x05R\vwaitSeconds\"[\n" +
+	"\fwait_seconds\x18\x04 \x01(\x05R\vwaitSeconds\x12!\n" +
+	"\fkilled_flags\x18\x05 \x03(\tR\vkilledFlags\"\xa1\x01\n" +
 	"\x13PollReleaseResponse\x12\x18\n" +
 	"\achanged\x18\x01 \x01(\bR\achanged\x12*\n" +
-	"\arelease\x18\x02 \x01(\v2\x10.mast.v1.ReleaseR\arelease\"\x95\x02\n" +
+	"\arelease\x18\x02 \x01(\v2\x10.mast.v1.ReleaseR\arelease\x12!\n" +
+	"\fapp_disabled\x18\x03 \x01(\bR\vappDisabled\x12!\n" +
+	"\fkilled_flags\x18\x04 \x03(\tR\vkilledFlags\"\x95\x02\n" +
 	"\x15ReportInstanceRequest\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x10\n" +
 	"\x03env\x18\x02 \x01(\tR\x03env\x12\x1f\n" +

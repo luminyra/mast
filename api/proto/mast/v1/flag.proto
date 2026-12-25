@@ -59,7 +59,9 @@ service FlagService {
 
   // KillFlag throws a flag's kill switch or, with killed false, restores the
   // flag, which nothing else does. A restored flag serves by its rules in the
-  // latest release.
+  // latest release. While the app is turned off, a kill still reaches backends
+  // that sync, by PollRelease, and a restored flag does not; browsers and apps
+  // hear of neither until the app is on again.
   rpc KillFlag(KillFlagRequest) returns (Release) {
     option (google.api.http) = {
       post: "/v1/apps/{app_id}/envs/{env}/flags/{flag_key}:kill"
@@ -94,6 +96,9 @@ service FlagService {
     option (trans.v1.access) = {};
   }
 
+  // PollRelease waits for a release newer than the one that a backend has. Of
+  // an app that is turned off it gives no release, and tells its keys only
+  // which flags are killed: the kill switch reaches backends all the same.
   rpc PollRelease(PollReleaseRequest) returns (PollReleaseResponse) {
     option (google.api.http) = {get: "/v1/apps/{app_id}/envs/{env}/sync"};
     option (trans.v1.access) = {};
@@ -301,11 +306,21 @@ message PollReleaseRequest {
   int64 since_version = 3;
   // Seconds to wait before returning changed=false (capped at 55s).
   int32 wait_seconds = 4;
+  // The flags that the backend has as killed, by its release or because a poll
+  // told it so while the app was turned off.
+  repeated string killed_flags = 5;
 }
 
 message PollReleaseResponse {
+  // Whether there is a release. It is never set while the app is turned off.
   bool changed = 1;
   Release release = 2;
+  // The app is turned off: the backend goes on with the release that it has.
+  bool app_disabled = 3;
+  // Set only with app_disabled: all flags that are killed, when the request
+  // lacks one of them. The backend kills them in the release that it has, whose
+  // version stays, so that it gets the latest once the app is on again.
+  repeated string killed_flags = 4;
 }
 
 message ReportInstanceRequest {

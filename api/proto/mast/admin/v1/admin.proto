@@ -51,12 +51,33 @@ service AdminService {
   // MAST_APP_DISABLED, its events are not taken and its webhook gets none. What
   // is stored stays, and can still be read and changed in the console. Users
   // whom ward deletes are still deleted. Backends go on with the flags that
-  // they have: to turn a feature off, kill its flag.
+  // they have, and of what changes hear only which flags are killed. Browsers
+  // and apps do not even hear that: kill what must be off before.
   rpc DisableApp(DisableAppRequest) returns (App) {
     option (google.api.http) = {
       post: "/v1/admin/apps/{app_id}:disable"
       body: "*"
     };
+    option (trans.v1.access) = {};
+  }
+
+  // SetEventsOnly limits an app to the events that the platform tells of it, or
+  // takes that back. Such an app has no keys and no webhook, which must be gone
+  // first; its flags, experiments and schemas cannot be changed, and its users
+  // get and report nothing. It is for apps that people operate services with,
+  // such as those of consoles.
+  rpc SetEventsOnly(SetEventsOnlyRequest) returns (App) {
+    option (google.api.http) = {
+      post: "/v1/admin/apps/{app_id}:setEventsOnly"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  // ListDeletedApps lists the apps that were deleted, the last first. Whoever
+  // may call it may also read their audit logs with ListAudit.
+  rpc ListDeletedApps(ListDeletedAppsRequest) returns (ListDeletedAppsResponse) {
+    option (google.api.http) = {get: "/v1/admin/deletedApps"};
     option (trans.v1.access) = {};
   }
 
@@ -149,6 +170,22 @@ message App {
   int64 revision = 8;
   google.protobuf.Timestamp create_time = 9;
   google.protobuf.Timestamp update_time = 10;
+  // Whether mast only takes the platform's events of the app.
+  bool events_only = 11;
+  // The environments whose latest release this replica does not serve.
+  repeated StaleFlags stale_flags = 12;
+}
+
+// StaleFlags is an environment whose latest release cannot be read, so that
+// flags are answered with the one before.
+message StaleFlags {
+  string env = 1;
+  google.protobuf.Timestamp since = 2;
+  // The release that is served, 0 when there is none: flags are errors then.
+  int64 version_in_use = 3;
+  // The release that cannot be read. 0 while the database does not even say
+  // which is the latest.
+  int64 unreadable_version = 4;
 }
 
 // AppKeyKind is what the holder of a key may do.
@@ -180,7 +217,9 @@ message AppKey {
 // Webhook is where mast posts an app's events.
 message Webhook {
   bool enabled = 1;
-  string url = 2;
+  // The host of the address, and how it ends. Many receivers have a token in
+  // their address, so that it is kept as a secret and not shown.
+  string url_hint = 2;
   // Patterns of event types, such as flag.*. Empty is all.
   repeated string event_types = 3;
   // How the signing secret ends.
@@ -210,6 +249,25 @@ message GetAppRequest {
 message CreateAppRequest {
   // The app's ID at ward.
   string app_id = 1;
+  // Only take the platform's events of it: see SetEventsOnly.
+  bool events_only = 2;
+}
+
+message SetEventsOnlyRequest {
+  string app_id = 1;
+  bool events_only = 2;
+}
+
+message ListDeletedAppsRequest {}
+
+message ListDeletedAppsResponse {
+  repeated DeletedApp apps = 1;
+}
+
+message DeletedApp {
+  string app_id = 1;
+  google.protobuf.Timestamp delete_time = 2;
+  string deleted_by = 3;
 }
 
 message EnableAppRequest {
@@ -228,8 +286,8 @@ message DeleteAppResponse {}
 
 message SetWardKeyRequest {
   string app_id = 1;
-  // A secret key of the app at ward, sk_, or rk_ for one that only reads,
-  // which is enough. Empty removes the one there is.
+  // A secret key of the app at ward that only reads, rk_. mast takes no other,
+  // since one can change users. Empty removes the one there is.
   string key = 2;
 }
 
@@ -268,7 +326,7 @@ message RevokeAppKeyResponse {}
 message SaveWebhookRequest {
   string app_id = 1;
   bool enabled = 2;
-  // An https address.
+  // An https address. Leave it out to keep the one there is.
   string url = 3;
   repeated string event_types = 4;
   // The revision that was read, and 0 for the first save. With another, it

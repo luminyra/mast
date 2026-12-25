@@ -96,9 +96,13 @@ type App struct {
 	// Why the stored key at ward cannot be used, in English. Empty when it can.
 	WardKeyProblem string `protobuf:"bytes,7,opt,name=ward_key_problem,json=wardKeyProblem,proto3" json:"ward_key_problem,omitempty"`
 	// The revision of all settings when the app was changed last.
-	Revision      int64                  `protobuf:"varint,8,opt,name=revision,proto3" json:"revision,omitempty"`
-	CreateTime    *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
-	UpdateTime    *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
+	Revision   int64                  `protobuf:"varint,8,opt,name=revision,proto3" json:"revision,omitempty"`
+	CreateTime *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	UpdateTime *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
+	// Whether mast only takes the platform's events of the app.
+	EventsOnly bool `protobuf:"varint,11,opt,name=events_only,json=eventsOnly,proto3" json:"events_only,omitempty"`
+	// The environments whose latest release this replica does not serve.
+	StaleFlags    []*StaleFlags `protobuf:"bytes,12,rep,name=stale_flags,json=staleFlags,proto3" json:"stale_flags,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -203,6 +207,93 @@ func (x *App) GetUpdateTime() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *App) GetEventsOnly() bool {
+	if x != nil {
+		return x.EventsOnly
+	}
+	return false
+}
+
+func (x *App) GetStaleFlags() []*StaleFlags {
+	if x != nil {
+		return x.StaleFlags
+	}
+	return nil
+}
+
+// StaleFlags is an environment whose latest release cannot be read, so that
+// flags are answered with the one before.
+type StaleFlags struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Env   string                 `protobuf:"bytes,1,opt,name=env,proto3" json:"env,omitempty"`
+	Since *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=since,proto3" json:"since,omitempty"`
+	// The release that is served, 0 when there is none: flags are errors then.
+	VersionInUse int64 `protobuf:"varint,3,opt,name=version_in_use,json=versionInUse,proto3" json:"version_in_use,omitempty"`
+	// The release that cannot be read. 0 while the database does not even say
+	// which is the latest.
+	UnreadableVersion int64 `protobuf:"varint,4,opt,name=unreadable_version,json=unreadableVersion,proto3" json:"unreadable_version,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *StaleFlags) Reset() {
+	*x = StaleFlags{}
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StaleFlags) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StaleFlags) ProtoMessage() {}
+
+func (x *StaleFlags) ProtoReflect() protoreflect.Message {
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StaleFlags.ProtoReflect.Descriptor instead.
+func (*StaleFlags) Descriptor() ([]byte, []int) {
+	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *StaleFlags) GetEnv() string {
+	if x != nil {
+		return x.Env
+	}
+	return ""
+}
+
+func (x *StaleFlags) GetSince() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Since
+	}
+	return nil
+}
+
+func (x *StaleFlags) GetVersionInUse() int64 {
+	if x != nil {
+		return x.VersionInUse
+	}
+	return 0
+}
+
+func (x *StaleFlags) GetUnreadableVersion() int64 {
+	if x != nil {
+		return x.UnreadableVersion
+	}
+	return 0
+}
+
 // AppKey is a key of an app's backends.
 type AppKey struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -223,7 +314,7 @@ type AppKey struct {
 
 func (x *AppKey) Reset() {
 	*x = AppKey{}
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[1]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -235,7 +326,7 @@ func (x *AppKey) String() string {
 func (*AppKey) ProtoMessage() {}
 
 func (x *AppKey) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[1]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -248,7 +339,7 @@ func (x *AppKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AppKey.ProtoReflect.Descriptor instead.
 func (*AppKey) Descriptor() ([]byte, []int) {
-	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{1}
+	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *AppKey) GetKeyId() string {
@@ -304,7 +395,9 @@ func (x *AppKey) GetCreatedBy() string {
 type Webhook struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Enabled bool                   `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
-	Url     string                 `protobuf:"bytes,2,opt,name=url,proto3" json:"url,omitempty"`
+	// The host of the address, and how it ends. Many receivers have a token in
+	// their address, so that it is kept as a secret and not shown.
+	UrlHint string `protobuf:"bytes,2,opt,name=url_hint,json=urlHint,proto3" json:"url_hint,omitempty"`
 	// Patterns of event types, such as flag.*. Empty is all.
 	EventTypes []string `protobuf:"bytes,3,rep,name=event_types,json=eventTypes,proto3" json:"event_types,omitempty"`
 	// How the signing secret ends.
@@ -324,7 +417,7 @@ type Webhook struct {
 
 func (x *Webhook) Reset() {
 	*x = Webhook{}
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[2]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -336,7 +429,7 @@ func (x *Webhook) String() string {
 func (*Webhook) ProtoMessage() {}
 
 func (x *Webhook) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[2]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -349,7 +442,7 @@ func (x *Webhook) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Webhook.ProtoReflect.Descriptor instead.
 func (*Webhook) Descriptor() ([]byte, []int) {
-	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{2}
+	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *Webhook) GetEnabled() bool {
@@ -359,9 +452,9 @@ func (x *Webhook) GetEnabled() bool {
 	return false
 }
 
-func (x *Webhook) GetUrl() string {
+func (x *Webhook) GetUrlHint() string {
 	if x != nil {
-		return x.Url
+		return x.UrlHint
 	}
 	return ""
 }
@@ -416,7 +509,7 @@ type ListAppsRequest struct {
 
 func (x *ListAppsRequest) Reset() {
 	*x = ListAppsRequest{}
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[3]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -428,7 +521,7 @@ func (x *ListAppsRequest) String() string {
 func (*ListAppsRequest) ProtoMessage() {}
 
 func (x *ListAppsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[3]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -441,7 +534,7 @@ func (x *ListAppsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAppsRequest.ProtoReflect.Descriptor instead.
 func (*ListAppsRequest) Descriptor() ([]byte, []int) {
-	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{3}
+	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{4}
 }
 
 type ListAppsResponse struct {
@@ -454,7 +547,7 @@ type ListAppsResponse struct {
 
 func (x *ListAppsResponse) Reset() {
 	*x = ListAppsResponse{}
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[4]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -466,7 +559,7 @@ func (x *ListAppsResponse) String() string {
 func (*ListAppsResponse) ProtoMessage() {}
 
 func (x *ListAppsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[4]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -479,7 +572,7 @@ func (x *ListAppsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAppsResponse.ProtoReflect.Descriptor instead.
 func (*ListAppsResponse) Descriptor() ([]byte, []int) {
-	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{4}
+	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ListAppsResponse) GetApps() []*App {
@@ -498,7 +591,7 @@ type GetAppRequest struct {
 
 func (x *GetAppRequest) Reset() {
 	*x = GetAppRequest{}
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[5]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -510,7 +603,7 @@ func (x *GetAppRequest) String() string {
 func (*GetAppRequest) ProtoMessage() {}
 
 func (x *GetAppRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[5]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -523,7 +616,7 @@ func (x *GetAppRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAppRequest.ProtoReflect.Descriptor instead.
 func (*GetAppRequest) Descriptor() ([]byte, []int) {
-	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{5}
+	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *GetAppRequest) GetAppId() string {
@@ -536,14 +629,16 @@ func (x *GetAppRequest) GetAppId() string {
 type CreateAppRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The app's ID at ward.
-	AppId         string `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	AppId string `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	// Only take the platform's events of it: see SetEventsOnly.
+	EventsOnly    bool `protobuf:"varint,2,opt,name=events_only,json=eventsOnly,proto3" json:"events_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CreateAppRequest) Reset() {
 	*x = CreateAppRequest{}
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[6]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -555,7 +650,7 @@ func (x *CreateAppRequest) String() string {
 func (*CreateAppRequest) ProtoMessage() {}
 
 func (x *CreateAppRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[6]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -568,12 +663,211 @@ func (x *CreateAppRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateAppRequest.ProtoReflect.Descriptor instead.
 func (*CreateAppRequest) Descriptor() ([]byte, []int) {
-	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{6}
+	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *CreateAppRequest) GetAppId() string {
 	if x != nil {
 		return x.AppId
+	}
+	return ""
+}
+
+func (x *CreateAppRequest) GetEventsOnly() bool {
+	if x != nil {
+		return x.EventsOnly
+	}
+	return false
+}
+
+type SetEventsOnlyRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AppId         string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	EventsOnly    bool                   `protobuf:"varint,2,opt,name=events_only,json=eventsOnly,proto3" json:"events_only,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetEventsOnlyRequest) Reset() {
+	*x = SetEventsOnlyRequest{}
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetEventsOnlyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetEventsOnlyRequest) ProtoMessage() {}
+
+func (x *SetEventsOnlyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetEventsOnlyRequest.ProtoReflect.Descriptor instead.
+func (*SetEventsOnlyRequest) Descriptor() ([]byte, []int) {
+	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *SetEventsOnlyRequest) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *SetEventsOnlyRequest) GetEventsOnly() bool {
+	if x != nil {
+		return x.EventsOnly
+	}
+	return false
+}
+
+type ListDeletedAppsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListDeletedAppsRequest) Reset() {
+	*x = ListDeletedAppsRequest{}
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListDeletedAppsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListDeletedAppsRequest) ProtoMessage() {}
+
+func (x *ListDeletedAppsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListDeletedAppsRequest.ProtoReflect.Descriptor instead.
+func (*ListDeletedAppsRequest) Descriptor() ([]byte, []int) {
+	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{9}
+}
+
+type ListDeletedAppsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Apps          []*DeletedApp          `protobuf:"bytes,1,rep,name=apps,proto3" json:"apps,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListDeletedAppsResponse) Reset() {
+	*x = ListDeletedAppsResponse{}
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListDeletedAppsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListDeletedAppsResponse) ProtoMessage() {}
+
+func (x *ListDeletedAppsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListDeletedAppsResponse.ProtoReflect.Descriptor instead.
+func (*ListDeletedAppsResponse) Descriptor() ([]byte, []int) {
+	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *ListDeletedAppsResponse) GetApps() []*DeletedApp {
+	if x != nil {
+		return x.Apps
+	}
+	return nil
+}
+
+type DeletedApp struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AppId         string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	DeleteTime    *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=delete_time,json=deleteTime,proto3" json:"delete_time,omitempty"`
+	DeletedBy     string                 `protobuf:"bytes,3,opt,name=deleted_by,json=deletedBy,proto3" json:"deleted_by,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeletedApp) Reset() {
+	*x = DeletedApp{}
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeletedApp) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeletedApp) ProtoMessage() {}
+
+func (x *DeletedApp) ProtoReflect() protoreflect.Message {
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeletedApp.ProtoReflect.Descriptor instead.
+func (*DeletedApp) Descriptor() ([]byte, []int) {
+	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *DeletedApp) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *DeletedApp) GetDeleteTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.DeleteTime
+	}
+	return nil
+}
+
+func (x *DeletedApp) GetDeletedBy() string {
+	if x != nil {
+		return x.DeletedBy
 	}
 	return ""
 }
@@ -587,7 +881,7 @@ type EnableAppRequest struct {
 
 func (x *EnableAppRequest) Reset() {
 	*x = EnableAppRequest{}
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[7]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -599,7 +893,7 @@ func (x *EnableAppRequest) String() string {
 func (*EnableAppRequest) ProtoMessage() {}
 
 func (x *EnableAppRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[7]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -612,7 +906,7 @@ func (x *EnableAppRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnableAppRequest.ProtoReflect.Descriptor instead.
 func (*EnableAppRequest) Descriptor() ([]byte, []int) {
-	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{7}
+	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *EnableAppRequest) GetAppId() string {
@@ -631,7 +925,7 @@ type DisableAppRequest struct {
 
 func (x *DisableAppRequest) Reset() {
 	*x = DisableAppRequest{}
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[8]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -643,7 +937,7 @@ func (x *DisableAppRequest) String() string {
 func (*DisableAppRequest) ProtoMessage() {}
 
 func (x *DisableAppRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[8]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -656,7 +950,7 @@ func (x *DisableAppRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DisableAppRequest.ProtoReflect.Descriptor instead.
 func (*DisableAppRequest) Descriptor() ([]byte, []int) {
-	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{8}
+	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *DisableAppRequest) GetAppId() string {
@@ -675,7 +969,7 @@ type DeleteAppRequest struct {
 
 func (x *DeleteAppRequest) Reset() {
 	*x = DeleteAppRequest{}
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[9]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -687,7 +981,7 @@ func (x *DeleteAppRequest) String() string {
 func (*DeleteAppRequest) ProtoMessage() {}
 
 func (x *DeleteAppRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[9]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -700,7 +994,7 @@ func (x *DeleteAppRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteAppRequest.ProtoReflect.Descriptor instead.
 func (*DeleteAppRequest) Descriptor() ([]byte, []int) {
-	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{9}
+	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *DeleteAppRequest) GetAppId() string {
@@ -718,7 +1012,7 @@ type DeleteAppResponse struct {
 
 func (x *DeleteAppResponse) Reset() {
 	*x = DeleteAppResponse{}
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[10]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -730,7 +1024,7 @@ func (x *DeleteAppResponse) String() string {
 func (*DeleteAppResponse) ProtoMessage() {}
 
 func (x *DeleteAppResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[10]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -743,14 +1037,14 @@ func (x *DeleteAppResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteAppResponse.ProtoReflect.Descriptor instead.
 func (*DeleteAppResponse) Descriptor() ([]byte, []int) {
-	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{10}
+	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{15}
 }
 
 type SetWardKeyRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	AppId string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
-	// A secret key of the app at ward, sk_, or rk_ for one that only reads,
-	// which is enough. Empty removes the one there is.
+	// A secret key of the app at ward that only reads, rk_. mast takes no other,
+	// since one can change users. Empty removes the one there is.
 	Key           string `protobuf:"bytes,2,opt,name=key,proto3" json:"key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -758,7 +1052,7 @@ type SetWardKeyRequest struct {
 
 func (x *SetWardKeyRequest) Reset() {
 	*x = SetWardKeyRequest{}
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[11]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -770,7 +1064,7 @@ func (x *SetWardKeyRequest) String() string {
 func (*SetWardKeyRequest) ProtoMessage() {}
 
 func (x *SetWardKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[11]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -783,7 +1077,7 @@ func (x *SetWardKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetWardKeyRequest.ProtoReflect.Descriptor instead.
 func (*SetWardKeyRequest) Descriptor() ([]byte, []int) {
-	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{11}
+	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *SetWardKeyRequest) GetAppId() string {
@@ -809,7 +1103,7 @@ type ListAppKeysRequest struct {
 
 func (x *ListAppKeysRequest) Reset() {
 	*x = ListAppKeysRequest{}
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[12]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -821,7 +1115,7 @@ func (x *ListAppKeysRequest) String() string {
 func (*ListAppKeysRequest) ProtoMessage() {}
 
 func (x *ListAppKeysRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[12]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -834,7 +1128,7 @@ func (x *ListAppKeysRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAppKeysRequest.ProtoReflect.Descriptor instead.
 func (*ListAppKeysRequest) Descriptor() ([]byte, []int) {
-	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{12}
+	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ListAppKeysRequest) GetAppId() string {
@@ -854,7 +1148,7 @@ type ListAppKeysResponse struct {
 
 func (x *ListAppKeysResponse) Reset() {
 	*x = ListAppKeysResponse{}
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[13]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -866,7 +1160,7 @@ func (x *ListAppKeysResponse) String() string {
 func (*ListAppKeysResponse) ProtoMessage() {}
 
 func (x *ListAppKeysResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[13]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -879,7 +1173,7 @@ func (x *ListAppKeysResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAppKeysResponse.ProtoReflect.Descriptor instead.
 func (*ListAppKeysResponse) Descriptor() ([]byte, []int) {
-	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{13}
+	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ListAppKeysResponse) GetKeys() []*AppKey {
@@ -904,7 +1198,7 @@ type CreateAppKeyRequest struct {
 
 func (x *CreateAppKeyRequest) Reset() {
 	*x = CreateAppKeyRequest{}
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[14]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -916,7 +1210,7 @@ func (x *CreateAppKeyRequest) String() string {
 func (*CreateAppKeyRequest) ProtoMessage() {}
 
 func (x *CreateAppKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[14]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -929,7 +1223,7 @@ func (x *CreateAppKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateAppKeyRequest.ProtoReflect.Descriptor instead.
 func (*CreateAppKeyRequest) Descriptor() ([]byte, []int) {
-	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{14}
+	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *CreateAppKeyRequest) GetAppId() string {
@@ -971,7 +1265,7 @@ type CreateAppKeyResponse struct {
 
 func (x *CreateAppKeyResponse) Reset() {
 	*x = CreateAppKeyResponse{}
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[15]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -983,7 +1277,7 @@ func (x *CreateAppKeyResponse) String() string {
 func (*CreateAppKeyResponse) ProtoMessage() {}
 
 func (x *CreateAppKeyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[15]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -996,7 +1290,7 @@ func (x *CreateAppKeyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateAppKeyResponse.ProtoReflect.Descriptor instead.
 func (*CreateAppKeyResponse) Descriptor() ([]byte, []int) {
-	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{15}
+	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *CreateAppKeyResponse) GetKey() *AppKey {
@@ -1023,7 +1317,7 @@ type RevokeAppKeyRequest struct {
 
 func (x *RevokeAppKeyRequest) Reset() {
 	*x = RevokeAppKeyRequest{}
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[16]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1035,7 +1329,7 @@ func (x *RevokeAppKeyRequest) String() string {
 func (*RevokeAppKeyRequest) ProtoMessage() {}
 
 func (x *RevokeAppKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[16]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1048,7 +1342,7 @@ func (x *RevokeAppKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeAppKeyRequest.ProtoReflect.Descriptor instead.
 func (*RevokeAppKeyRequest) Descriptor() ([]byte, []int) {
-	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{16}
+	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *RevokeAppKeyRequest) GetAppId() string {
@@ -1073,7 +1367,7 @@ type RevokeAppKeyResponse struct {
 
 func (x *RevokeAppKeyResponse) Reset() {
 	*x = RevokeAppKeyResponse{}
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[17]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1085,7 +1379,7 @@ func (x *RevokeAppKeyResponse) String() string {
 func (*RevokeAppKeyResponse) ProtoMessage() {}
 
 func (x *RevokeAppKeyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[17]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1098,14 +1392,14 @@ func (x *RevokeAppKeyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeAppKeyResponse.ProtoReflect.Descriptor instead.
 func (*RevokeAppKeyResponse) Descriptor() ([]byte, []int) {
-	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{17}
+	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{22}
 }
 
 type SaveWebhookRequest struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	AppId   string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
 	Enabled bool                   `protobuf:"varint,2,opt,name=enabled,proto3" json:"enabled,omitempty"`
-	// An https address.
+	// An https address. Leave it out to keep the one there is.
 	Url        string   `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`
 	EventTypes []string `protobuf:"bytes,4,rep,name=event_types,json=eventTypes,proto3" json:"event_types,omitempty"`
 	// The revision that was read, and 0 for the first save. With another, it
@@ -1117,7 +1411,7 @@ type SaveWebhookRequest struct {
 
 func (x *SaveWebhookRequest) Reset() {
 	*x = SaveWebhookRequest{}
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[18]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1129,7 +1423,7 @@ func (x *SaveWebhookRequest) String() string {
 func (*SaveWebhookRequest) ProtoMessage() {}
 
 func (x *SaveWebhookRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[18]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1142,7 +1436,7 @@ func (x *SaveWebhookRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveWebhookRequest.ProtoReflect.Descriptor instead.
 func (*SaveWebhookRequest) Descriptor() ([]byte, []int) {
-	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{18}
+	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *SaveWebhookRequest) GetAppId() string {
@@ -1191,7 +1485,7 @@ type SaveWebhookResponse struct {
 
 func (x *SaveWebhookResponse) Reset() {
 	*x = SaveWebhookResponse{}
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[19]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1203,7 +1497,7 @@ func (x *SaveWebhookResponse) String() string {
 func (*SaveWebhookResponse) ProtoMessage() {}
 
 func (x *SaveWebhookResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[19]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1216,7 +1510,7 @@ func (x *SaveWebhookResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveWebhookResponse.ProtoReflect.Descriptor instead.
 func (*SaveWebhookResponse) Descriptor() ([]byte, []int) {
-	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{19}
+	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *SaveWebhookResponse) GetWebhook() *Webhook {
@@ -1244,7 +1538,7 @@ type RotateWebhookSecretRequest struct {
 
 func (x *RotateWebhookSecretRequest) Reset() {
 	*x = RotateWebhookSecretRequest{}
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[20]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1256,7 +1550,7 @@ func (x *RotateWebhookSecretRequest) String() string {
 func (*RotateWebhookSecretRequest) ProtoMessage() {}
 
 func (x *RotateWebhookSecretRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[20]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1269,7 +1563,7 @@ func (x *RotateWebhookSecretRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RotateWebhookSecretRequest.ProtoReflect.Descriptor instead.
 func (*RotateWebhookSecretRequest) Descriptor() ([]byte, []int) {
-	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{20}
+	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *RotateWebhookSecretRequest) GetAppId() string {
@@ -1295,7 +1589,7 @@ type DeleteWebhookRequest struct {
 
 func (x *DeleteWebhookRequest) Reset() {
 	*x = DeleteWebhookRequest{}
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[21]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1307,7 +1601,7 @@ func (x *DeleteWebhookRequest) String() string {
 func (*DeleteWebhookRequest) ProtoMessage() {}
 
 func (x *DeleteWebhookRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[21]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1320,7 +1614,7 @@ func (x *DeleteWebhookRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteWebhookRequest.ProtoReflect.Descriptor instead.
 func (*DeleteWebhookRequest) Descriptor() ([]byte, []int) {
-	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{21}
+	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *DeleteWebhookRequest) GetAppId() string {
@@ -1338,7 +1632,7 @@ type DeleteWebhookResponse struct {
 
 func (x *DeleteWebhookResponse) Reset() {
 	*x = DeleteWebhookResponse{}
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[22]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1350,7 +1644,7 @@ func (x *DeleteWebhookResponse) String() string {
 func (*DeleteWebhookResponse) ProtoMessage() {}
 
 func (x *DeleteWebhookResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_mast_admin_v1_admin_proto_msgTypes[22]
+	mi := &file_mast_admin_v1_admin_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1363,14 +1657,14 @@ func (x *DeleteWebhookResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteWebhookResponse.ProtoReflect.Descriptor instead.
 func (*DeleteWebhookResponse) Descriptor() ([]byte, []int) {
-	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{22}
+	return file_mast_admin_v1_admin_proto_rawDescGZIP(), []int{27}
 }
 
 var File_mast_admin_v1_admin_proto protoreflect.FileDescriptor
 
 const file_mast_admin_v1_admin_proto_rawDesc = "" +
 	"\n" +
-	"\x19mast/admin/v1/admin.proto\x12\rmast.admin.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15trans/v1/access.proto\"\x83\x03\n" +
+	"\x19mast/admin/v1/admin.proto\x12\rmast.admin.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15trans/v1/access.proto\"\xe0\x03\n" +
 	"\x03App\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x18\n" +
 	"\aenabled\x18\x02 \x01(\bR\aenabled\x12\x18\n" +
@@ -1384,7 +1678,17 @@ const file_mast_admin_v1_admin_proto_rawDesc = "" +
 	"createTime\x12;\n" +
 	"\vupdate_time\x18\n" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"updateTime\"\xe4\x01\n" +
+	"updateTime\x12\x1f\n" +
+	"\vevents_only\x18\v \x01(\bR\n" +
+	"eventsOnly\x12:\n" +
+	"\vstale_flags\x18\f \x03(\v2\x19.mast.admin.v1.StaleFlagsR\n" +
+	"staleFlags\"\xa5\x01\n" +
+	"\n" +
+	"StaleFlags\x12\x10\n" +
+	"\x03env\x18\x01 \x01(\tR\x03env\x120\n" +
+	"\x05since\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\x12$\n" +
+	"\x0eversion_in_use\x18\x03 \x01(\x03R\fversionInUse\x12-\n" +
+	"\x12unreadable_version\x18\x04 \x01(\x03R\x11unreadableVersion\"\xe4\x01\n" +
 	"\x06AppKey\x12\x15\n" +
 	"\x06key_id\x18\x01 \x01(\tR\x05keyId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12-\n" +
@@ -1394,10 +1698,10 @@ const file_mast_admin_v1_admin_proto_rawDesc = "" +
 	"\vcreate_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"createTime\x12\x1d\n" +
 	"\n" +
-	"created_by\x18\a \x01(\tR\tcreatedBy\"\xba\x02\n" +
+	"created_by\x18\a \x01(\tR\tcreatedBy\"\xc3\x02\n" +
 	"\aWebhook\x12\x18\n" +
-	"\aenabled\x18\x01 \x01(\bR\aenabled\x12\x10\n" +
-	"\x03url\x18\x02 \x01(\tR\x03url\x12\x1f\n" +
+	"\aenabled\x18\x01 \x01(\bR\aenabled\x12\x19\n" +
+	"\burl_hint\x18\x02 \x01(\tR\aurlHint\x12\x1f\n" +
 	"\vevent_types\x18\x03 \x03(\tR\n" +
 	"eventTypes\x12\x1f\n" +
 	"\vsecret_hint\x18\x04 \x01(\tR\n" +
@@ -1411,9 +1715,25 @@ const file_mast_admin_v1_admin_proto_rawDesc = "" +
 	"\x10ListAppsResponse\x12&\n" +
 	"\x04apps\x18\x01 \x03(\v2\x12.mast.admin.v1.AppR\x04apps\"&\n" +
 	"\rGetAppRequest\x12\x15\n" +
-	"\x06app_id\x18\x01 \x01(\tR\x05appId\")\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\"J\n" +
 	"\x10CreateAppRequest\x12\x15\n" +
-	"\x06app_id\x18\x01 \x01(\tR\x05appId\")\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x1f\n" +
+	"\vevents_only\x18\x02 \x01(\bR\n" +
+	"eventsOnly\"N\n" +
+	"\x14SetEventsOnlyRequest\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x1f\n" +
+	"\vevents_only\x18\x02 \x01(\bR\n" +
+	"eventsOnly\"\x18\n" +
+	"\x16ListDeletedAppsRequest\"H\n" +
+	"\x17ListDeletedAppsResponse\x12-\n" +
+	"\x04apps\x18\x01 \x03(\v2\x19.mast.admin.v1.DeletedAppR\x04apps\"\x7f\n" +
+	"\n" +
+	"DeletedApp\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12;\n" +
+	"\vdelete_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"deleteTime\x12\x1d\n" +
+	"\n" +
+	"deleted_by\x18\x03 \x01(\tR\tdeletedBy\")\n" +
 	"\x10EnableAppRequest\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\"*\n" +
 	"\x11DisableAppRequest\x12\x15\n" +
@@ -1460,14 +1780,16 @@ const file_mast_admin_v1_admin_proto_rawDesc = "" +
 	"AppKeyKind\x12\x1c\n" +
 	"\x18APP_KEY_KIND_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11APP_KEY_KIND_READ\x10\x01\x12\x18\n" +
-	"\x14APP_KEY_KIND_PUBLISH\x10\x022\xd3\f\n" +
+	"\x14APP_KEY_KIND_PUBLISH\x10\x022\xd9\x0e\n" +
 	"\fAdminService\x12g\n" +
 	"\bListApps\x12\x1e.mast.admin.v1.ListAppsRequest\x1a\x1f.mast.admin.v1.ListAppsResponse\"\x1a\x9a\xff\x1a\x00\x82\xd3\xe4\x93\x02\x10\x12\x0e/v1/admin/apps\x12_\n" +
 	"\x06GetApp\x12\x1c.mast.admin.v1.GetAppRequest\x1a\x12.mast.admin.v1.App\"#\x9a\xff\x1a\x00\x82\xd3\xe4\x93\x02\x19\x12\x17/v1/admin/apps/{app_id}\x12_\n" +
 	"\tCreateApp\x12\x1f.mast.admin.v1.CreateAppRequest\x1a\x12.mast.admin.v1.App\"\x1d\x9a\xff\x1a\x00\x82\xd3\xe4\x93\x02\x13:\x01*\"\x0e/v1/admin/apps\x12o\n" +
 	"\tEnableApp\x12\x1f.mast.admin.v1.EnableAppRequest\x1a\x12.mast.admin.v1.App\"-\x9a\xff\x1a\x00\x82\xd3\xe4\x93\x02#:\x01*\"\x1e/v1/admin/apps/{app_id}:enable\x12r\n" +
 	"\n" +
-	"DisableApp\x12 .mast.admin.v1.DisableAppRequest\x1a\x12.mast.admin.v1.App\".\x9a\xff\x1a\x00\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/v1/admin/apps/{app_id}:disable\x12s\n" +
+	"DisableApp\x12 .mast.admin.v1.DisableAppRequest\x1a\x12.mast.admin.v1.App\".\x9a\xff\x1a\x00\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/v1/admin/apps/{app_id}:disable\x12~\n" +
+	"\rSetEventsOnly\x12#.mast.admin.v1.SetEventsOnlyRequest\x1a\x12.mast.admin.v1.App\"4\x9a\xff\x1a\x00\x82\xd3\xe4\x93\x02*:\x01*\"%/v1/admin/apps/{app_id}:setEventsOnly\x12\x83\x01\n" +
+	"\x0fListDeletedApps\x12%.mast.admin.v1.ListDeletedAppsRequest\x1a&.mast.admin.v1.ListDeletedAppsResponse\"!\x9a\xff\x1a\x00\x82\xd3\xe4\x93\x02\x17\x12\x15/v1/admin/deletedApps\x12s\n" +
 	"\tDeleteApp\x12\x1f.mast.admin.v1.DeleteAppRequest\x1a .mast.admin.v1.DeleteAppResponse\"#\x9a\xff\x1a\x00\x82\xd3\xe4\x93\x02\x19*\x17/v1/admin/apps/{app_id}\x12u\n" +
 	"\n" +
 	"SetWardKey\x12 .mast.admin.v1.SetWardKeyRequest\x1a\x12.mast.admin.v1.App\"1\x9a\xff\x1a\x00\x82\xd3\xe4\x93\x02':\x01*\"\"/v1/admin/apps/{app_id}:setWardKey\x12~\n" +
@@ -1491,78 +1813,91 @@ func file_mast_admin_v1_admin_proto_rawDescGZIP() []byte {
 }
 
 var file_mast_admin_v1_admin_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_mast_admin_v1_admin_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
+var file_mast_admin_v1_admin_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
 var file_mast_admin_v1_admin_proto_goTypes = []any{
 	(AppKeyKind)(0),                    // 0: mast.admin.v1.AppKeyKind
 	(*App)(nil),                        // 1: mast.admin.v1.App
-	(*AppKey)(nil),                     // 2: mast.admin.v1.AppKey
-	(*Webhook)(nil),                    // 3: mast.admin.v1.Webhook
-	(*ListAppsRequest)(nil),            // 4: mast.admin.v1.ListAppsRequest
-	(*ListAppsResponse)(nil),           // 5: mast.admin.v1.ListAppsResponse
-	(*GetAppRequest)(nil),              // 6: mast.admin.v1.GetAppRequest
-	(*CreateAppRequest)(nil),           // 7: mast.admin.v1.CreateAppRequest
-	(*EnableAppRequest)(nil),           // 8: mast.admin.v1.EnableAppRequest
-	(*DisableAppRequest)(nil),          // 9: mast.admin.v1.DisableAppRequest
-	(*DeleteAppRequest)(nil),           // 10: mast.admin.v1.DeleteAppRequest
-	(*DeleteAppResponse)(nil),          // 11: mast.admin.v1.DeleteAppResponse
-	(*SetWardKeyRequest)(nil),          // 12: mast.admin.v1.SetWardKeyRequest
-	(*ListAppKeysRequest)(nil),         // 13: mast.admin.v1.ListAppKeysRequest
-	(*ListAppKeysResponse)(nil),        // 14: mast.admin.v1.ListAppKeysResponse
-	(*CreateAppKeyRequest)(nil),        // 15: mast.admin.v1.CreateAppKeyRequest
-	(*CreateAppKeyResponse)(nil),       // 16: mast.admin.v1.CreateAppKeyResponse
-	(*RevokeAppKeyRequest)(nil),        // 17: mast.admin.v1.RevokeAppKeyRequest
-	(*RevokeAppKeyResponse)(nil),       // 18: mast.admin.v1.RevokeAppKeyResponse
-	(*SaveWebhookRequest)(nil),         // 19: mast.admin.v1.SaveWebhookRequest
-	(*SaveWebhookResponse)(nil),        // 20: mast.admin.v1.SaveWebhookResponse
-	(*RotateWebhookSecretRequest)(nil), // 21: mast.admin.v1.RotateWebhookSecretRequest
-	(*DeleteWebhookRequest)(nil),       // 22: mast.admin.v1.DeleteWebhookRequest
-	(*DeleteWebhookResponse)(nil),      // 23: mast.admin.v1.DeleteWebhookResponse
-	(*timestamppb.Timestamp)(nil),      // 24: google.protobuf.Timestamp
+	(*StaleFlags)(nil),                 // 2: mast.admin.v1.StaleFlags
+	(*AppKey)(nil),                     // 3: mast.admin.v1.AppKey
+	(*Webhook)(nil),                    // 4: mast.admin.v1.Webhook
+	(*ListAppsRequest)(nil),            // 5: mast.admin.v1.ListAppsRequest
+	(*ListAppsResponse)(nil),           // 6: mast.admin.v1.ListAppsResponse
+	(*GetAppRequest)(nil),              // 7: mast.admin.v1.GetAppRequest
+	(*CreateAppRequest)(nil),           // 8: mast.admin.v1.CreateAppRequest
+	(*SetEventsOnlyRequest)(nil),       // 9: mast.admin.v1.SetEventsOnlyRequest
+	(*ListDeletedAppsRequest)(nil),     // 10: mast.admin.v1.ListDeletedAppsRequest
+	(*ListDeletedAppsResponse)(nil),    // 11: mast.admin.v1.ListDeletedAppsResponse
+	(*DeletedApp)(nil),                 // 12: mast.admin.v1.DeletedApp
+	(*EnableAppRequest)(nil),           // 13: mast.admin.v1.EnableAppRequest
+	(*DisableAppRequest)(nil),          // 14: mast.admin.v1.DisableAppRequest
+	(*DeleteAppRequest)(nil),           // 15: mast.admin.v1.DeleteAppRequest
+	(*DeleteAppResponse)(nil),          // 16: mast.admin.v1.DeleteAppResponse
+	(*SetWardKeyRequest)(nil),          // 17: mast.admin.v1.SetWardKeyRequest
+	(*ListAppKeysRequest)(nil),         // 18: mast.admin.v1.ListAppKeysRequest
+	(*ListAppKeysResponse)(nil),        // 19: mast.admin.v1.ListAppKeysResponse
+	(*CreateAppKeyRequest)(nil),        // 20: mast.admin.v1.CreateAppKeyRequest
+	(*CreateAppKeyResponse)(nil),       // 21: mast.admin.v1.CreateAppKeyResponse
+	(*RevokeAppKeyRequest)(nil),        // 22: mast.admin.v1.RevokeAppKeyRequest
+	(*RevokeAppKeyResponse)(nil),       // 23: mast.admin.v1.RevokeAppKeyResponse
+	(*SaveWebhookRequest)(nil),         // 24: mast.admin.v1.SaveWebhookRequest
+	(*SaveWebhookResponse)(nil),        // 25: mast.admin.v1.SaveWebhookResponse
+	(*RotateWebhookSecretRequest)(nil), // 26: mast.admin.v1.RotateWebhookSecretRequest
+	(*DeleteWebhookRequest)(nil),       // 27: mast.admin.v1.DeleteWebhookRequest
+	(*DeleteWebhookResponse)(nil),      // 28: mast.admin.v1.DeleteWebhookResponse
+	(*timestamppb.Timestamp)(nil),      // 29: google.protobuf.Timestamp
 }
 var file_mast_admin_v1_admin_proto_depIdxs = []int32{
-	3,  // 0: mast.admin.v1.App.webhook:type_name -> mast.admin.v1.Webhook
-	24, // 1: mast.admin.v1.App.create_time:type_name -> google.protobuf.Timestamp
-	24, // 2: mast.admin.v1.App.update_time:type_name -> google.protobuf.Timestamp
-	0,  // 3: mast.admin.v1.AppKey.kind:type_name -> mast.admin.v1.AppKeyKind
-	24, // 4: mast.admin.v1.AppKey.create_time:type_name -> google.protobuf.Timestamp
-	24, // 5: mast.admin.v1.Webhook.previous_secret_until:type_name -> google.protobuf.Timestamp
-	24, // 6: mast.admin.v1.Webhook.update_time:type_name -> google.protobuf.Timestamp
-	1,  // 7: mast.admin.v1.ListAppsResponse.apps:type_name -> mast.admin.v1.App
-	2,  // 8: mast.admin.v1.ListAppKeysResponse.keys:type_name -> mast.admin.v1.AppKey
-	0,  // 9: mast.admin.v1.CreateAppKeyRequest.kind:type_name -> mast.admin.v1.AppKeyKind
-	2,  // 10: mast.admin.v1.CreateAppKeyResponse.key:type_name -> mast.admin.v1.AppKey
-	3,  // 11: mast.admin.v1.SaveWebhookResponse.webhook:type_name -> mast.admin.v1.Webhook
-	4,  // 12: mast.admin.v1.AdminService.ListApps:input_type -> mast.admin.v1.ListAppsRequest
-	6,  // 13: mast.admin.v1.AdminService.GetApp:input_type -> mast.admin.v1.GetAppRequest
-	7,  // 14: mast.admin.v1.AdminService.CreateApp:input_type -> mast.admin.v1.CreateAppRequest
-	8,  // 15: mast.admin.v1.AdminService.EnableApp:input_type -> mast.admin.v1.EnableAppRequest
-	9,  // 16: mast.admin.v1.AdminService.DisableApp:input_type -> mast.admin.v1.DisableAppRequest
-	10, // 17: mast.admin.v1.AdminService.DeleteApp:input_type -> mast.admin.v1.DeleteAppRequest
-	12, // 18: mast.admin.v1.AdminService.SetWardKey:input_type -> mast.admin.v1.SetWardKeyRequest
-	13, // 19: mast.admin.v1.AdminService.ListAppKeys:input_type -> mast.admin.v1.ListAppKeysRequest
-	15, // 20: mast.admin.v1.AdminService.CreateAppKey:input_type -> mast.admin.v1.CreateAppKeyRequest
-	17, // 21: mast.admin.v1.AdminService.RevokeAppKey:input_type -> mast.admin.v1.RevokeAppKeyRequest
-	19, // 22: mast.admin.v1.AdminService.SaveWebhook:input_type -> mast.admin.v1.SaveWebhookRequest
-	21, // 23: mast.admin.v1.AdminService.RotateWebhookSecret:input_type -> mast.admin.v1.RotateWebhookSecretRequest
-	22, // 24: mast.admin.v1.AdminService.DeleteWebhook:input_type -> mast.admin.v1.DeleteWebhookRequest
-	5,  // 25: mast.admin.v1.AdminService.ListApps:output_type -> mast.admin.v1.ListAppsResponse
-	1,  // 26: mast.admin.v1.AdminService.GetApp:output_type -> mast.admin.v1.App
-	1,  // 27: mast.admin.v1.AdminService.CreateApp:output_type -> mast.admin.v1.App
-	1,  // 28: mast.admin.v1.AdminService.EnableApp:output_type -> mast.admin.v1.App
-	1,  // 29: mast.admin.v1.AdminService.DisableApp:output_type -> mast.admin.v1.App
-	11, // 30: mast.admin.v1.AdminService.DeleteApp:output_type -> mast.admin.v1.DeleteAppResponse
-	1,  // 31: mast.admin.v1.AdminService.SetWardKey:output_type -> mast.admin.v1.App
-	14, // 32: mast.admin.v1.AdminService.ListAppKeys:output_type -> mast.admin.v1.ListAppKeysResponse
-	16, // 33: mast.admin.v1.AdminService.CreateAppKey:output_type -> mast.admin.v1.CreateAppKeyResponse
-	18, // 34: mast.admin.v1.AdminService.RevokeAppKey:output_type -> mast.admin.v1.RevokeAppKeyResponse
-	20, // 35: mast.admin.v1.AdminService.SaveWebhook:output_type -> mast.admin.v1.SaveWebhookResponse
-	20, // 36: mast.admin.v1.AdminService.RotateWebhookSecret:output_type -> mast.admin.v1.SaveWebhookResponse
-	23, // 37: mast.admin.v1.AdminService.DeleteWebhook:output_type -> mast.admin.v1.DeleteWebhookResponse
-	25, // [25:38] is the sub-list for method output_type
-	12, // [12:25] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	4,  // 0: mast.admin.v1.App.webhook:type_name -> mast.admin.v1.Webhook
+	29, // 1: mast.admin.v1.App.create_time:type_name -> google.protobuf.Timestamp
+	29, // 2: mast.admin.v1.App.update_time:type_name -> google.protobuf.Timestamp
+	2,  // 3: mast.admin.v1.App.stale_flags:type_name -> mast.admin.v1.StaleFlags
+	29, // 4: mast.admin.v1.StaleFlags.since:type_name -> google.protobuf.Timestamp
+	0,  // 5: mast.admin.v1.AppKey.kind:type_name -> mast.admin.v1.AppKeyKind
+	29, // 6: mast.admin.v1.AppKey.create_time:type_name -> google.protobuf.Timestamp
+	29, // 7: mast.admin.v1.Webhook.previous_secret_until:type_name -> google.protobuf.Timestamp
+	29, // 8: mast.admin.v1.Webhook.update_time:type_name -> google.protobuf.Timestamp
+	1,  // 9: mast.admin.v1.ListAppsResponse.apps:type_name -> mast.admin.v1.App
+	12, // 10: mast.admin.v1.ListDeletedAppsResponse.apps:type_name -> mast.admin.v1.DeletedApp
+	29, // 11: mast.admin.v1.DeletedApp.delete_time:type_name -> google.protobuf.Timestamp
+	3,  // 12: mast.admin.v1.ListAppKeysResponse.keys:type_name -> mast.admin.v1.AppKey
+	0,  // 13: mast.admin.v1.CreateAppKeyRequest.kind:type_name -> mast.admin.v1.AppKeyKind
+	3,  // 14: mast.admin.v1.CreateAppKeyResponse.key:type_name -> mast.admin.v1.AppKey
+	4,  // 15: mast.admin.v1.SaveWebhookResponse.webhook:type_name -> mast.admin.v1.Webhook
+	5,  // 16: mast.admin.v1.AdminService.ListApps:input_type -> mast.admin.v1.ListAppsRequest
+	7,  // 17: mast.admin.v1.AdminService.GetApp:input_type -> mast.admin.v1.GetAppRequest
+	8,  // 18: mast.admin.v1.AdminService.CreateApp:input_type -> mast.admin.v1.CreateAppRequest
+	13, // 19: mast.admin.v1.AdminService.EnableApp:input_type -> mast.admin.v1.EnableAppRequest
+	14, // 20: mast.admin.v1.AdminService.DisableApp:input_type -> mast.admin.v1.DisableAppRequest
+	9,  // 21: mast.admin.v1.AdminService.SetEventsOnly:input_type -> mast.admin.v1.SetEventsOnlyRequest
+	10, // 22: mast.admin.v1.AdminService.ListDeletedApps:input_type -> mast.admin.v1.ListDeletedAppsRequest
+	15, // 23: mast.admin.v1.AdminService.DeleteApp:input_type -> mast.admin.v1.DeleteAppRequest
+	17, // 24: mast.admin.v1.AdminService.SetWardKey:input_type -> mast.admin.v1.SetWardKeyRequest
+	18, // 25: mast.admin.v1.AdminService.ListAppKeys:input_type -> mast.admin.v1.ListAppKeysRequest
+	20, // 26: mast.admin.v1.AdminService.CreateAppKey:input_type -> mast.admin.v1.CreateAppKeyRequest
+	22, // 27: mast.admin.v1.AdminService.RevokeAppKey:input_type -> mast.admin.v1.RevokeAppKeyRequest
+	24, // 28: mast.admin.v1.AdminService.SaveWebhook:input_type -> mast.admin.v1.SaveWebhookRequest
+	26, // 29: mast.admin.v1.AdminService.RotateWebhookSecret:input_type -> mast.admin.v1.RotateWebhookSecretRequest
+	27, // 30: mast.admin.v1.AdminService.DeleteWebhook:input_type -> mast.admin.v1.DeleteWebhookRequest
+	6,  // 31: mast.admin.v1.AdminService.ListApps:output_type -> mast.admin.v1.ListAppsResponse
+	1,  // 32: mast.admin.v1.AdminService.GetApp:output_type -> mast.admin.v1.App
+	1,  // 33: mast.admin.v1.AdminService.CreateApp:output_type -> mast.admin.v1.App
+	1,  // 34: mast.admin.v1.AdminService.EnableApp:output_type -> mast.admin.v1.App
+	1,  // 35: mast.admin.v1.AdminService.DisableApp:output_type -> mast.admin.v1.App
+	1,  // 36: mast.admin.v1.AdminService.SetEventsOnly:output_type -> mast.admin.v1.App
+	11, // 37: mast.admin.v1.AdminService.ListDeletedApps:output_type -> mast.admin.v1.ListDeletedAppsResponse
+	16, // 38: mast.admin.v1.AdminService.DeleteApp:output_type -> mast.admin.v1.DeleteAppResponse
+	1,  // 39: mast.admin.v1.AdminService.SetWardKey:output_type -> mast.admin.v1.App
+	19, // 40: mast.admin.v1.AdminService.ListAppKeys:output_type -> mast.admin.v1.ListAppKeysResponse
+	21, // 41: mast.admin.v1.AdminService.CreateAppKey:output_type -> mast.admin.v1.CreateAppKeyResponse
+	23, // 42: mast.admin.v1.AdminService.RevokeAppKey:output_type -> mast.admin.v1.RevokeAppKeyResponse
+	25, // 43: mast.admin.v1.AdminService.SaveWebhook:output_type -> mast.admin.v1.SaveWebhookResponse
+	25, // 44: mast.admin.v1.AdminService.RotateWebhookSecret:output_type -> mast.admin.v1.SaveWebhookResponse
+	28, // 45: mast.admin.v1.AdminService.DeleteWebhook:output_type -> mast.admin.v1.DeleteWebhookResponse
+	31, // [31:46] is the sub-list for method output_type
+	16, // [16:31] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_mast_admin_v1_admin_proto_init() }
@@ -1576,7 +1911,7 @@ func file_mast_admin_v1_admin_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_mast_admin_v1_admin_proto_rawDesc), len(file_mast_admin_v1_admin_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   23,
+			NumMessages:   28,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
