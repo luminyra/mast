@@ -40,6 +40,12 @@ read_keys.prod = ["mr_change_me_to_what_mast_key_read_only_prints"]
 # app that is for mast alone. See web/README.md.
 # console_app = ""
 
+# For "mast user delete" alone, which asks ward whose deletion mast missed. The
+# address of ward, when it is not auth.issuer, and a secret key of each app.
+# [ward]
+# origin = "https://ward.internal:8443"
+# secret_keys = { demo = "sk_change_me" }
+
 [events]
 enabled = false
 stream = "MAST_EVENTS"
@@ -71,6 +77,9 @@ dir = "./tmp/archive"
 every = "10m"
 hot_max_age = "720h"
 batch_size = 10000
+# Deleted users are taken out of the archive at most this often, for all of
+# an app's archive is read for it. With S3 the key has to list and get too.
+erase_every = "24h"
 
 [retention]
 # How long a backend is listed after its last report, and an event that mast

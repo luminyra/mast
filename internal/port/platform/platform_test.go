@@ -1,8 +1,10 @@
 package platform
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"reflect"
 	"slices"
 	"testing"
@@ -11,6 +13,7 @@ import (
 	"github.com/luminyra/dove"
 	lark "github.com/luminyra/lark/event"
 	evdomain "github.com/luminyra/mast/internal/domain/events"
+	"github.com/luminyra/mast/internal/domain/fault"
 	till "github.com/luminyra/till/event"
 	ward "github.com/luminyra/ward/event"
 )
@@ -53,7 +56,7 @@ func TestDecode(t *testing.T) {
 			AppID: "shop", Machine: ward.Machine{MachineID: "machine_1", Kind: "agent", OwnerUserID: "u1", OrganizationID: "o1", Disabled: true},
 		}}, evdomain.Event{
 			Name: "ward.machine.updated", SubjectID: "machine_1", OrgID: "o1",
-			Properties: map[string]any{"kind": "agent", "owner_user_id": "u1", "disabled": true},
+			Properties: map[string]any{"kind": "agent", "disabled": true},
 		}},
 		"payment": {"till", till.Message[till.PaymentData]{Type: till.PaymentSucceeded, Timestamp: at, Data: till.PaymentData{AppID: "shop", UserID: "u1", Payment: payment}}, evdomain.Event{
 			Name: "till.payment.succeeded", SubjectID: "u1", Value: new(4999.0),
@@ -150,5 +153,44 @@ func TestDecodeRefuses(t *testing.T) {
 	// Those that are not in Platforms an app could forge.
 	if s := Sources(); !slices.Equal(s, evdomain.Platforms) {
 		t.Errorf("Sources = %s, want %s", s, evdomain.Platforms)
+	}
+}
+
+// deletion records whom ward says was deleted.
+type deletion struct {
+	Events
+	app, user string
+	told      evdomain.Event
+	err       error
+}
+
+func (d *deletion) DeleteUser(_ context.Context, app, user string, told evdomain.Event) (bool, error) {
+	d.app, d.user, d.told = app, user, told
+	return true, d.err
+}
+
+// A deleted user is deleted, in the apps that mast serves alone. What fails
+// is tried again, unless no retry would help.
+func TestDeletedUser(t *testing.T) {
+	gone := func(app, user string) dove.Message {
+		return message(t, ward.Message[ward.UserData]{Type: ward.UserDeleted, Timestamp: at, Data: ward.UserData{AppID: app, User: ward.User{UserID: user}}})
+	}
+	away := errors.New("the database is away")
+	for name, tt := range map[string]struct {
+		msg      dove.Message
+		fail     error
+		user     string
+		retrying bool
+	}{
+		"deleted":     {gone("shop", "u1"), nil, "u1", false},
+		"another app": {gone("blog", "u1"), nil, "", false},
+		"failed":      {gone("shop", "u1"), away, "u1", true},
+		"no user":     {gone("shop", ""), fault.Invalid("no user", nil), "system:ward", false},
+	} {
+		d := &deletion{err: tt.fail}
+		err := handler(SourceConfig{Name: "ward"}, d, []string{"shop"}, slog.New(slog.DiscardHandler))(t.Context(), tt.msg)
+		if (err != nil) != tt.retrying || d.user != tt.user || tt.user != "" && (d.app != "shop" || d.told.EventID != "ward:m1" || !d.told.OccurredAt.Equal(at) || d.told.Env != "prod") {
+			t.Errorf("%s = %v, %+v", name, err, d)
+		}
 	}
 }

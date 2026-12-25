@@ -3,7 +3,8 @@ module github.com/luminyra/mast/sdk
 go 1.27
 
 require (
-	github.com/luminyra/dove/envelope v0.1.1-0.20261225145438-6a4a9a5d2136
+	github.com/luminyra/dove v0.6.0
+	github.com/luminyra/dove/envelope v0.1.1-0.20261225162639-6fc54e060407
 	github.com/luminyra/hail v0.10.0
 	github.com/luminyra/mast/api v0.1.0
 	github.com/luminyra/mast/event v0.1.1-0.20261225133354-ec6f1c312c38
@@ -15,11 +16,13 @@ require (
 )
 
 require (
+	github.com/luminyra/codec v0.5.1 // indirect
 	github.com/luminyra/coll v0.1.2 // indirect
 	github.com/luminyra/conc v0.6.0 // indirect
 	github.com/luminyra/disc v0.5.2 // indirect
 	github.com/luminyra/errs v0.2.0 // indirect
 	github.com/luminyra/fp v0.3.0 // indirect
+	github.com/luminyra/rx v0.3.1 // indirect
 	github.com/luminyra/seal v0.8.0 // indirect
 	github.com/luminyra/trans v0.8.0 // indirect
 	github.com/luminyra/trans/proto v0.3.4 // indirect

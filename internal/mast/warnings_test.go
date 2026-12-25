@@ -2,12 +2,19 @@ package mast
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/luminyra/mast/internal/adapter/limits"
+	appevents "github.com/luminyra/mast/internal/application/events"
 )
 
 // The console's app is one that ward knows and that mast does not serve.
@@ -78,22 +85,72 @@ func TestWarnings(t *testing.T) {
 	}
 }
 
-// mast says once that it stands behind a proxy it was not told of.
+// mast says once that it stands behind a proxy it was not told of, also when
+// it was told of others.
 func TestWarnsOfAProxyOnce(t *testing.T) {
-	var log bytes.Buffer
-	served := 0
-	h := warnOfProxy(slog.New(slog.NewTextHandler(&log, nil)))(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { served++ }))
-	for _, forwarded := range []string{"", "192.0.2.1", "192.0.2.2"} {
-		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
-		if forwarded != "" {
-			r.Header.Set("X-Forwarded-For", forwarded)
+	prefixes := func(list ...string) (out []netip.Prefix) {
+		for _, p := range list {
+			out = append(out, netip.MustParsePrefix(p))
 		}
-		h.ServeHTTP(httptest.NewRecorder(), r)
-		if n := strings.Count(log.String(), "http.trusted_proxies"); n != min(served-1, 1) {
-			t.Errorf("after %d requests: %d warnings: %s", served, n, &log)
-		}
+		return out
 	}
-	if served != 3 {
-		t.Errorf("%d requests served, want all 3", served)
+	for name, tt := range map[string]struct {
+		trusted []netip.Prefix
+		peer    string
+		warns   int
+		from    string // what the log says of the peer
+	}{
+		// It may be a visitor's, who sent the header without any proxy.
+		"none listed":         {nil, "198.51.100.7:1234", 1, `from="a public address"`},
+		"another listed":      {prefixes("192.168.0.0/16", "2001:db8::/32"), "10.0.0.7:1234", 1, "from=10.0.0.7"},
+		"listed":              {prefixes("10.0.0.0/8", "198.51.100.0/24"), "198.51.100.7:1234", 0, ""},
+		"listed, mapped":      {prefixes("198.51.100.0/24"), "[::ffff:198.51.100.7]:1234", 0, ""},
+		"listed, with a zone": {prefixes("fe80::/10"), "[fe80::1%eth0]:1234", 0, ""},
+		"no address":          {prefixes("0.0.0.0/0"), "@", 1, `from="no address`},
+	} {
+		var log bytes.Buffer
+		served := 0
+		h := warnOfProxy(tt.trusted, slog.New(slog.NewTextHandler(&log, nil)))(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { served++ }))
+		for _, forwarded := range []string{"", "192.0.2.1", "192.0.2.2"} {
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+			r.RemoteAddr = tt.peer
+			if forwarded != "" {
+				r.Header.Set("X-Forwarded-For", forwarded)
+			}
+			h.ServeHTTP(httptest.NewRecorder(), r)
+			if n := strings.Count(log.String(), "http.trusted_proxies"); n != min(served-1, tt.warns) {
+				t.Errorf("%s, after %d requests: %d warnings: %s", name, served, n, &log)
+			}
+		}
+		if !strings.Contains(log.String(), tt.from) || strings.Contains(log.String(), "198.51.100") {
+			t.Errorf("%s: the log says %s", name, &log)
+		}
+		if served != 3 {
+			t.Errorf("%s: %d requests served, want all 3", name, served)
+		}
 	}
 }
+
+// When events cannot be counted, the log says why and not whose they are.
+func TestLimitsLogNobody(t *testing.T) {
+	var log bytes.Buffer
+	limiter, err := limits.New(away{}, limits.Config{Client: 500, Window: time.Hour}, warnOfLimits(slog.New(slog.NewTextHandler(&log, nil))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := limiter.Allow(t.Context(), appevents.LimitClient, "shop:address:203.0.113.1", 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := log.String(); !strings.Contains(got, "the database is away") || strings.Contains(got, "203.0.113.1") {
+		t.Errorf("the log says %s", got)
+	}
+}
+
+// away is a store of counters that does not answer.
+type away struct{}
+
+func (away) Add(_ context.Context, key string, _ int64, _ time.Duration) (int64, error) {
+	return 0, fmt.Errorf("add to counter %q: %w", key, errors.New("the database is away"))
+}
+
+func (a away) Load(ctx context.Context, key string) (int64, error) { return a.Add(ctx, key, 0, 0) }

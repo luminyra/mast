@@ -24,7 +24,24 @@ type Options struct {
 }
 
 // Run loads configuration, wires mast via ioc, and runs until ctx ends.
-func Run(ctx context.Context, args []string, o Options) (err error) {
+func Run(ctx context.Context, args []string, o Options) error {
+	return assemble(ctx, args, o, func(c *ioc.Container) error {
+		service, err := c.Resolve[*Service]()
+		if err != nil {
+			return err
+		}
+		live, err := c.Resolve[*conf.Live[Config]]()
+		if err != nil {
+			return err
+		}
+		service.Watch(live)
+		return service.Run(ctx)
+	})
+}
+
+// assemble loads the configuration, runs fn with the providers of mast and
+// closes what they made.
+func assemble(ctx context.Context, args []string, o Options, fn func(*ioc.Container) error) (err error) {
 	out := o.Log
 	if out == nil {
 		out = os.Stderr
@@ -44,12 +61,7 @@ func Run(ctx context.Context, args []string, o Options) (err error) {
 		defer cancel()
 		err = errors.Join(err, c.Close(ctx))
 	}()
-	service, err := c.Resolve[*Service]()
-	if err != nil {
-		return err
-	}
-	service.Watch(live)
-	return service.Run(ctx)
+	return fn(c)
 }
 
 // Register registers every provider of mast in c.

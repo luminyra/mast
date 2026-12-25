@@ -75,10 +75,41 @@ func (s *Service) ArchiveBefore(ctx context.Context, before time.Time, batchSize
 	}
 }
 
-// archivePart writes list, then deletes it. The object is named after the
-// events in it, so when they could not be deleted the next run writes the
-// same one again rather than another copy.
+// The content type of the objects, and what their keys end with.
+const (
+	archiveType   = "application/gzip"
+	archiveSuffix = ".jsonl.gz"
+)
+
+// archivePart writes those of list that are still stored, then deletes them.
+// It holds them meanwhile and takes them as they are by then: a user may have
+// been deleted since they were listed. The object is named after the events in
+// it, so when they could not be deleted the next run writes the same one again
+// rather than another copy.
 func (s *Service) archivePart(ctx context.Context, app, day string, list []domain.Event) error {
+	return s.store.Tx(ctx, func(ctx context.Context) error {
+		ids := make([]string, len(list))
+		for i, ev := range list {
+			ids[i] = ev.EventID
+		}
+		stored, err := s.store.LockEvents(ctx, app, ids)
+		if err != nil {
+			return err
+		}
+		now := make([]domain.Event, 0, len(stored))
+		for _, id := range ids {
+			if ev, ok := stored[id]; ok {
+				now = append(now, ev)
+			}
+		}
+		if len(now) == 0 {
+			return nil
+		}
+		return s.writePart(ctx, app, day, now)
+	})
+}
+
+func (s *Service) writePart(ctx context.Context, app, day string, list []domain.Event) error {
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
 	enc := json.NewEncoder(gz)
@@ -94,8 +125,8 @@ func (s *Service) archivePart(ctx context.Context, app, day string, list []domai
 	if err := gz.Close(); err != nil {
 		return err
 	}
-	key := "events/" + app + "/dt=" + day + "/" + hex.EncodeToString(digest.Sum(nil)[:16]) + ".jsonl.gz"
-	if err := s.archive.PutObject(ctx, key, "application/gzip", &buf, int64(buf.Len())); err != nil {
+	key := "events/" + app + "/dt=" + day + "/" + hex.EncodeToString(digest.Sum(nil)[:16]) + archiveSuffix
+	if err := s.archive.PutObject(ctx, key, archiveType, &buf, int64(buf.Len())); err != nil {
 		return err
 	}
 	return s.store.DeleteArchivedEvents(ctx, app, ids)

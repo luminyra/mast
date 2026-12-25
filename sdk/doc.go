@@ -13,6 +13,6 @@
 //	    AppID: "demo", Env: "prod", Service: "checkout", CachePath: "/var/cache/mast/flags.json",
 //	})
 //
-// Webhook receives mast's own events, such as a published release, at the
-// app's webhook URL.
+// Events are the functions told of mast's own events, such as a published
+// release: by Webhook at the app's webhook URL, or by NewConsumer over NATS.
 package mast

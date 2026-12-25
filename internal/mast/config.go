@@ -33,6 +33,7 @@ type Config struct {
 	Apps      []App                   `toml:"apps" reload:"restart"`
 	Operators map[string]string       `toml:"operators" secret:"true" reload:"restart"`
 	Auth      Auth                    `toml:"auth" env:"AUTH" reload:"restart"`
+	Ward      Ward                    `toml:"ward" env:"WARD" reload:"restart"`
 	Database  cask.PoolConfig         `toml:"database" env:"DATABASE" reload:"restart"`
 	NATS      dovenats.Connection     `toml:"nats" env:"NATS" reload:"restart"`
 	Events    EventsConfig            `toml:"events" env:"EVENTS" reload:"restart"`
@@ -83,6 +84,16 @@ type Auth struct {
 	ConsoleApp string `toml:"console_app" env:"CONSOLE_APP"`
 }
 
+// Ward is how "mast user delete" asks ward who was deleted. The mast that
+// serves does not use it.
+type Ward struct {
+	// Origin is ward's HTTP address, such as inside the cluster. Empty means
+	// auth.issuer.
+	Origin string `toml:"origin" env:"ORIGIN"`
+	// SecretKeys are the apps' sk_ secret keys at ward, by app ID.
+	SecretKeys map[string]string `toml:"secret_keys" secret:"true"`
+}
+
 // EventsConfig controls mast's outbound JetStream event publishing.
 type EventsConfig struct {
 	Enabled       bool          `toml:"enabled" env:"ENABLED"`
@@ -110,6 +121,9 @@ type ArchiveConfig struct {
 	Every     time.Duration     `toml:"every" env:"EVERY" default:"10m"`
 	HotMaxAge time.Duration     `toml:"hot_max_age" env:"HOT_MAX_AGE" default:"720h"`
 	BatchSize int               `toml:"batch_size" env:"BATCH_SIZE" default:"10000"`
+	// EraseEvery is how often deleted users are taken out of the archive, all
+	// that there are by then: it reads every object of their app.
+	EraseEvery time.Duration `toml:"erase_every" env:"ERASE_EVERY" default:"24h"`
 }
 
 // SiloArchiveConfig holds optional S3/R2/MinIO credentials when archive.enabled is true.

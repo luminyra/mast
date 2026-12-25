@@ -4,6 +4,8 @@
 //	mast -config deploy/mast.toml        serve
 //	mast check -config deploy/mast.toml  validate configuration and exit
 //	mast key [-read-only|-operator]      generate an mk_ app key, or an mr_ read-only or mo_ operator key
+//	mast user delete APP [ID...] [-yes]  delete users that ward deleted and mast missed
+//	mast user status APP                 deletions under way, and flag rules that name deleted users
 //	mast version                         print the version
 //
 // MAST_CONFIG names the configuration file too, deploy/mast.toml is the
@@ -22,6 +24,7 @@ import (
 
 	"github.com/luminyra/mast/internal/mast"
 	"github.com/luminyra/srv"
+	"github.com/luminyra/ward/sdk/leavers"
 )
 
 func main() {
@@ -38,6 +41,8 @@ func run(ctx context.Context, args []string, stdout io.Writer, lookup func(strin
 		return check(ctx, args[1:], stdout, lookup)
 	case "key":
 		return genKey(args[1:], stdout)
+	case "user":
+		return user(ctx, args[1:], stdout, lookup)
 	case "version":
 		_, err := fmt.Fprintln(stdout, srv.Version())
 		return err
@@ -57,6 +62,23 @@ func check(ctx context.Context, args []string, stdout io.Writer, lookup func(str
 	}
 	_, err = fmt.Fprintf(stdout, "configuration ok: %d apps\n", len(cfg.Apps))
 	return err
+}
+
+// user takes "delete APP [ID...]" or "status APP", and the flags after them.
+func user(ctx context.Context, args []string, stdout io.Writer, lookup func(string) (string, bool)) error {
+	usage := srv.UsageError(errors.New("usage: mast user delete APP [ID...] [-yes] [flags], or mast user status APP [flags]"))
+	if len(args) == 0 || args[0] != "delete" && args[0] != "status" {
+		return usage
+	}
+	app, ids, yes, flags, err := leavers.Args(args[1:])
+	o := mast.Options{Version: srv.Version(), Lookup: lookup}
+	switch {
+	case err != nil, args[0] == "status" && (len(ids) > 0 || yes):
+		return usage
+	case args[0] == "status":
+		return mast.UserStatus(ctx, flags, o, app, stdout)
+	}
+	return mast.EraseUsers(ctx, flags, o, app, ids, yes, stdout)
 }
 
 func genKey(args []string, stdout io.Writer) error {

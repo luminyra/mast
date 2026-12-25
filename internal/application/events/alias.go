@@ -16,7 +16,24 @@ func (s *Service) AliasIdentity(ctx context.Context, appID, anonymousID, subject
 	if err != nil {
 		return err
 	}
-	return s.store.UpsertAlias(ctx, a)
+	return s.link(ctx, a, func(ctx context.Context) error { return s.store.UpsertAlias(ctx, a) })
+}
+
+// link runs store, which links a, unless a's user was deleted.
+func (s *Service) link(ctx context.Context, a domain.Alias, store func(context.Context) error) error {
+	return s.store.Tx(ctx, func(ctx context.Context) error {
+		if err := s.store.LockIdentities(ctx, a.AppID, false); err != nil {
+			return err
+		}
+		gone, _, err := s.store.ErasedIdentities(ctx, a.AppID, []string{a.SubjectID}, nil)
+		if err != nil {
+			return err
+		}
+		if len(gone) > 0 {
+			return fault.Conflict("the user was deleted")
+		}
+		return store(ctx)
+	})
 }
 
 // ClaimIdentity is AliasIdentity for a user who links an anonymous_id to
@@ -26,11 +43,13 @@ func (s *Service) ClaimIdentity(ctx context.Context, appID, anonymousID, subject
 	if err != nil {
 		return err
 	}
-	ok, err := s.store.ClaimAlias(ctx, a)
-	if err == nil && !ok {
-		err = fault.Conflict("anonymous_id is linked to another user")
-	}
-	return err
+	return s.link(ctx, a, func(ctx context.Context) error {
+		ok, err := s.store.ClaimAlias(ctx, a)
+		if err == nil && !ok {
+			err = fault.Conflict("anonymous_id is linked to another user")
+		}
+		return err
+	})
 }
 
 func (s *Service) alias(appID, anonymousID, subjectID string) (domain.Alias, error) {

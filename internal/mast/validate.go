@@ -61,6 +61,19 @@ func (c Config) Validate() error {
 	}
 	c.validateKeys(&p)
 	p.Check("auth", c.Auth.validate())
+	if c.Ward.Origin != "" {
+		httpURL(&p, "ward.origin", c.Ward.Origin)
+		if u, err := url.Parse(c.Ward.Origin); err == nil && u.Scheme == "http" && !c.Auth.JWKS.AllowHTTP && !veto.Loopback(u.Hostname()) {
+			p.Addf("ward.origin", "must be https, since the secret keys are sent there, or set auth.jwks.allow_http")
+		}
+	}
+	for _, app := range slices.Sorted(maps.Keys(c.Ward.SecretKeys)) {
+		if !slices.Contains(c.AppIDs(), app) {
+			p.Addf("ward.secret_keys."+app, "names no app in apps")
+		} else if !strings.HasPrefix(c.Ward.SecretKeys[app], "sk_") {
+			p.Addf("ward.secret_keys."+app, "must be a secret key that ward issued, sk_")
+		}
+	}
 	if (c.Events.Enabled || len(c.Platform) > 0) && c.NATS.URL == "" {
 		p.Addf("nats.url", "is required with events.enabled and platform")
 	}
@@ -244,6 +257,7 @@ func (a ArchiveConfig) validate() error {
 	var p veto.Collector
 	positive(&p, "every", a.Every)
 	positive(&p, "hot_max_age", a.HotMaxAge)
+	positive(&p, "erase_every", a.EraseEvery)
 	if a.BatchSize <= 0 {
 		p.Addf("batch_size", "must be positive")
 	}
