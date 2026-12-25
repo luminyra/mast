@@ -61,7 +61,7 @@ interval = "1s"
 concurrency = 4
 retention = "24h"
 
-# Optional NATS streams of ward, till and lark to ingest. subject_prefix is
+# Optional NATS streams of ward, till, lark and murmur to ingest. subject_prefix is
 # needed only where the service sets its own:
 # [[platform]]
 # name = "till"

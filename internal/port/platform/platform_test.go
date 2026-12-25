@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	lark "github.com/luminyra/lark/event"
 	evdomain "github.com/luminyra/mast/internal/domain/events"
 	"github.com/luminyra/mast/internal/domain/fault"
+	murmur "github.com/luminyra/murmur/event"
 	till "github.com/luminyra/till/event"
 	ward "github.com/luminyra/ward/event"
 )
@@ -96,6 +98,52 @@ func TestDecode(t *testing.T) {
 			Name: "lark.conversation.attributes_changed", SubjectID: "system:lark",
 			Properties: map[string]any{"conversation_id": "1152921504606846976", "conversation_type": "group", "member_count": 0},
 		}},
+		"last subscription": {"till", till.Message[till.SubscriptionData]{Type: till.SubscriptionCancellationNeeded, Timestamp: at, Data: till.SubscriptionData{AppID: "shop", UserID: "u1", Subscription: sub}}, evdomain.Event{
+			Name: "till.subscription.cancellation_needed", SubjectID: "u1",
+			Properties: map[string]any{"subscription_id": "sub_1", "plan_id": "pro", "status": "active", "cancel_at_period_end": false},
+		}},
+		"reported messages": {"lark", lark.Message[lark.ReportData]{Type: lark.ReportCreated, Timestamp: at, Data: lark.ReportData{
+			Conversation: conv, ReportID: 1 << 60, Kind: "spam", ReporterID: "u1", UserIDs: []string{"u2", "u3"}, MessageCount: 4,
+		}}, evdomain.Event{
+			Name: "lark.report.created", SubjectID: "u1",
+			Properties: map[string]any{"conversation_id": "1152921504606846976", "conversation_type": "group", "report_id": "1152921504606846976", "kind": "spam", "message_count": 4, "member_count": 2, "outcome": ""},
+		}},
+		"settled messages": {"lark", lark.Message[lark.ReportData]{Type: lark.ReportSettled, Timestamp: at, Data: lark.ReportData{
+			Conversation: conv, ReportID: 5, Kind: "spam", UserIDs: []string{"u2"}, MessageCount: 1, Outcome: lark.Upheld, RecalledCount: 1, SilencedIDs: []string{"u2"},
+		}}, evdomain.Event{
+			Name: "lark.report.settled", SubjectID: "system:lark",
+			Properties: map[string]any{"conversation_id": "1152921504606846976", "conversation_type": "group", "report_id": "5", "kind": "spam", "message_count": 1, "member_count": 1, "outcome": "upheld"},
+		}},
+		"post": {"murmur", murmur.Message[murmur.PostData]{Type: murmur.PostDeleted, Timestamp: at, Data: murmur.PostData{
+			AppID: "shop", PostID: "p1", AuthorID: "u1", UserID: "u1", Visibility: murmur.Everyone, Refs: []murmur.Ref{{Kind: "event", ID: "7"}},
+			Attachments: []murmur.Attachment{{Key: "u1/1.webp"}}, DeletedBy: murmur.ByBackend, Reason: "rude to Ada",
+		}}, evdomain.Event{
+			Name: "murmur.post.deleted", SubjectID: "u1",
+			Properties: map[string]any{"post_id": "p1", "visibility": "everyone", "attachment_count": 1, "deleted_by": "backend"},
+		}},
+		"comment": {"murmur", murmur.Message[murmur.CommentData]{Type: murmur.CommentCreated, Timestamp: at, Data: murmur.CommentData{
+			AppID: "shop", CommentID: "c1", PostID: "p1", PostAuthorID: "u2", AuthorID: "u1", UserID: "u1", ReplyTo: "c0", ReplyToAuthorID: "u3",
+		}}, evdomain.Event{
+			Name: "murmur.comment.created", SubjectID: "u1",
+			Properties: map[string]any{"comment_id": "c1", "post_id": "p1", "reply": true, "deleted_by": ""},
+		}},
+		"reaction": {"murmur", murmur.Message[murmur.ReactionData]{Type: murmur.ReactionAdded, Timestamp: at, Data: murmur.ReactionData{
+			AppID: "shop", PostID: "p1", PostAuthorID: "u2", UserID: "u1", Reaction: "like",
+		}}, evdomain.Event{
+			Name: "murmur.reaction.added", SubjectID: "u1", Properties: map[string]any{"post_id": "p1", "reaction": "like"},
+		}},
+		"reported post": {"murmur", murmur.Message[murmur.ReportData]{Type: murmur.ReportCreated, Timestamp: at, Data: murmur.ReportData{
+			AppID: "shop", CaseID: "k1", ReportID: "r1", UserID: "u1", PostID: "p1", AuthorID: "u2", Kind: "spam",
+		}}, evdomain.Event{
+			Name: "murmur.report.created", SubjectID: "u1",
+			Properties: map[string]any{"case_id": "k1", "post_id": "p1", "comment_id": "", "kind": "spam"},
+		}},
+		"settled post": {"murmur", murmur.Message[murmur.SettledData]{Type: murmur.ReportSettled, Timestamp: at, Data: murmur.SettledData{
+			AppID: "shop", CaseID: "k1", PostID: "p1", AuthorID: "u2", UserID: "u2", Resolution: murmur.TakenDown, Reason: "rude to Ada", ReportCount: 3,
+		}}, evdomain.Event{
+			Name: "murmur.report.settled", SubjectID: "u2",
+			Properties: map[string]any{"case_id": "k1", "post_id": "p1", "comment_id": "", "resolution": "taken_down", "report_count": int64(3)},
+		}},
 	} {
 		tt.want.EventID, tt.want.AppID, tt.want.Source, tt.want.OccurredAt = tt.source+":m1", "shop", "platform:"+tt.source, at
 		got, err := Decode(tt.source, message(t, tt.body))
@@ -116,11 +164,16 @@ func TestDecodeKnowsEveryType(t *testing.T) {
 		"till": {
 			"payment.succeeded", "payment.failed", "payment.canceled", "payment.disputed", "refund.succeeded", "refund.failed",
 			"subscription.created", "subscription.updated", "subscription.canceled", "subscription.trial_ending",
+			"subscription.cancellation_needed",
 			"invoice.paid", "invoice.payment_failed",
 		},
 		"lark": {
 			"message.created", "message.edited", "message.recalled", "members.added", "members.removed", "members.role_changed",
 			"conversation.created", "conversation.updated", "conversation.disbanded", "conversation.attributes_changed",
+			"report.created", "report.settled",
+		},
+		"murmur": {
+			"post.created", "post.deleted", "comment.created", "comment.deleted", "reaction.added", "report.created", "report.settled",
 		},
 	}
 	for source, list := range types {
@@ -138,8 +191,8 @@ func TestDecodeRefuses(t *testing.T) {
 		source, body string
 		want         error
 	}{
-		"a type of the future": {"ward", `{"type":"user.promoted","data":{"appId":"shop"}}`, errUnknownType},
-		"no type":              {"till", `{"data":{"appId":"shop"}}`, errUnknownType},
+		"a type of the future": {"ward", `{"type":"user.promoted","data":{"appId":"shop"}}`, errUnknownType("user.promoted")},
+		"no type":              {"till", `{"data":{"appId":"shop"}}`, nil},
 		"a reaction":           {"lark", `{"type":"message.reaction_added","data":{"appId":"shop"}}`, errNotTaken},
 		"not JSON":             {"till", `oops`, nil},
 		"other data":           {"till", `{"type":"payment.succeeded","data":{"appId":"shop","payment":{"amount":"49.99"}}}`, nil},
@@ -191,6 +244,28 @@ func TestDeletedUser(t *testing.T) {
 		err := handler(SourceConfig{Name: "ward"}, d, []string{"shop"}, slog.New(slog.DiscardHandler))(t.Context(), tt.msg)
 		if (err != nil) != tt.retrying || d.user != tt.user || tt.user != "" && (d.app != "shop" || d.told.EventID != "ward:m1" || !d.told.OccurredAt.Equal(at) || d.told.Env != "prod") {
 			t.Errorf("%s = %v, %+v", name, err, d)
+		}
+	}
+}
+
+// A type that a service added later is no event given up: the log names it
+// once, in words that an alert on lost events does not match. What cannot be
+// read is still told of each time.
+func TestUnknownTypes(t *testing.T) {
+	var log strings.Builder
+	h := handler(SourceConfig{Name: "till"}, nil, []string{"shop"}, slog.New(slog.NewTextHandler(&log, nil)))
+	for _, body := range []string{`{"type":"payout.sent"}`, `{"type":"payout.sent"}`, `{"type":"payout.failed"}`, `{}`, `oops`} {
+		if err := h(t.Context(), dove.Message{ID: "m1", Payload: []byte(body)}); err != nil {
+			t.Errorf("%s: %v", body, err)
+		}
+	}
+	for want, n := range map[string]int{
+		`level=INFO msg="platform event type not known to this version" type=payout.sent`:   1,
+		`level=INFO msg="platform event type not known to this version" type=payout.failed`: 1,
+		`level=WARN msg="platform event skipped"`:                                           2,
+	} {
+		if got := strings.Count(log.String(), want); got != n {
+			t.Errorf("%d times %s, want %d in\n%s", got, want, n, log.String())
 		}
 	}
 }

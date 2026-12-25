@@ -1,5 +1,5 @@
 // Package platform consumes domain events published on NATS JetStream by
-// other Luminyra services (ward, till and lark) and ingests them
+// other Luminyra services (ward, till, lark and murmur) and ingests them
 // into mast so apps get core conversion and guardrail metrics automatically.
 package platform
 
@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/luminyra/dove"
@@ -62,9 +63,18 @@ func NewConsumer(js jetstream.JetStream, cfg SourceConfig, events Events, apps [
 }
 
 func handler(cfg SourceConfig, events Events, apps []string, logger *slog.Logger) dove.Handler {
+	var told sync.Map // the unknown types that the log has named
 	return func(ctx context.Context, msg dove.Message) error {
 		ev, err := Decode(cfg.Name, msg)
 		if errors.Is(err, errNotTaken) {
+			return nil
+		}
+		if unknown, ok := errors.AsType[errUnknownType](err); ok {
+			// Nothing is lost that mast was meant to count, so it is no warning,
+			// and once for each type is enough.
+			if _, again := told.LoadOrStore(unknown, true); !again {
+				logger.InfoContext(ctx, "platform event type not known to this version", slog.String("type", string(unknown)))
+			}
 			return nil
 		}
 		if err != nil {

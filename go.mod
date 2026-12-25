@@ -16,9 +16,10 @@ require (
 	github.com/luminyra/errs v0.2.0
 	github.com/luminyra/hail v0.10.0
 	github.com/luminyra/ioc v0.4.1
-	github.com/luminyra/lark/event v0.4.2-0.20261225133346-462b7054b539
+	github.com/luminyra/lark/event v0.4.2-0.20261225184319-6ee8558eed34
 	github.com/luminyra/mast/api v0.1.0
 	github.com/luminyra/mast/event v0.1.1-0.20261225133354-ec6f1c312c38
+	github.com/luminyra/murmur/event v0.1.1-0.20261225184318-cd4fbc33e8be
 	github.com/luminyra/obs/otelcask v0.1.5
 	github.com/luminyra/obs/oteldove v0.3.2-0.20261225153127-cfad67c3ed5f
 	github.com/luminyra/obs/otelhail v0.1.3
@@ -32,7 +33,7 @@ require (
 	github.com/luminyra/sl v0.7.1
 	github.com/luminyra/srv v0.10.0
 	github.com/luminyra/tick v0.4.0
-	github.com/luminyra/till/event v0.2.1-0.20261225133232-b656bae35310
+	github.com/luminyra/till/event v0.2.1-0.20261225134310-cfda83dbfc69
 	github.com/luminyra/trans v0.8.0
 	github.com/luminyra/trans/rest v0.7.0
 	github.com/luminyra/trans/rpc v0.8.1
