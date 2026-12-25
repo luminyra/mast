@@ -140,9 +140,12 @@ type RetentionConfig struct {
 
 // LimitsConfig caps event ingest throughput.
 type LimitsConfig struct {
-	// IngestPerWindow is how many events an app's backend may report, and
-	// again as many all of its browsers and apps together.
+	// IngestPerWindow is how many events an app's backends may report.
 	IngestPerWindow int `toml:"ingest_per_window" env:"INGEST_PER_WINDOW" default:"10000"`
+	// UsersPerWindow is how many all users of an app may report together
+	// with their access tokens, and VisitorsPerWindow all without one.
+	UsersPerWindow    int `toml:"users_per_window" env:"USERS_PER_WINDOW" default:"10000"`
+	VisitorsPerWindow int `toml:"visitors_per_window" env:"VISITORS_PER_WINDOW" default:"10000"`
 	// ClientPerWindow is how many one user may report with their access
 	// token, or one address without any.
 	ClientPerWindow int           `toml:"client_per_window" env:"CLIENT_PER_WINDOW" default:"1000"`

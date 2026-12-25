@@ -75,6 +75,17 @@ var whoMay = map[string]string{
 	"OPTIONS /v1/edge/apps/{app_id}/events":              "everybody",
 }
 
+// sentID is the ID that a browser or an app gave the event stored as id.
+func sentID(t *testing.T, id string) string {
+	t.Helper()
+	parts := strings.SplitN(id, ":", 3)
+	if len(parts) != 3 || parts[0] != "client" || len(parts[1]) != 16 {
+		t.Errorf("event stored as %q, want client:<sender>:<ID>", id)
+		return id
+	}
+	return parts[2]
+}
+
 const rules = `{"flags":{"early":{"default":"off","rules":[{"id":"beta","roles":["beta"],"serve":"on"}]},"pay":{"description":"for the server alone","default":"off","rules":[{"id":"vip","subjects":["u-bob"],"serve":"on"}]},"internal":{"server_only":true,"default":"on"}}}`
 
 func ask(t *testing.T, h *testkit.Harness, method, path, credential, body string) (int, string) {
@@ -307,9 +318,9 @@ func TestUsersActForThemselves(t *testing.T) {
 	}
 	got := map[string]string{}
 	for _, ev := range stored.Events {
-		got[ev.EventID] = ev.SubjectID
+		got[sentID(t, ev.EventID)] = ev.SubjectID
 	}
-	want := map[string]string{"client:1": "u-ann", "client:2": "u-ann", "client:3": "u-ann", "client:6": "u-ann", "client:7": "u-ann", "client:10": ""}
+	want := map[string]string{"1": "u-ann", "2": "u-ann", "3": "u-ann", "6": "u-ann", "7": "u-ann", "10": ""}
 	if !maps.Equal(got, want) {
 		t.Errorf("stored %v, want %v", got, want)
 	}
@@ -377,6 +388,49 @@ func TestRolesReachTheFlags(t *testing.T) {
 	}
 }
 
+// mustPost has the whole of body taken.
+func mustPost(t *testing.T, h *testkit.Harness, path, credential, body string) {
+	t.Helper()
+	if code, answer := ask(t, h, http.MethodPost, path, credential, body); code >= 300 || strings.Contains(answer, `"rejected":1`) {
+		t.Fatalf("%s = %d %s", path, code, answer)
+	}
+}
+
+// startExperiment starts one on the flag pay in prod, which counts who bought.
+func startExperiment(t *testing.T, h *testkit.Harness) (id string) {
+	t.Helper()
+	var experiment struct{ ID string }
+	if code, body := ask(t, h, http.MethodPost, "/v1/apps/demo/envs/prod/experiments", h.OpKey, `{"name":"x","flagKey":"pay","controlVariant":"off","expectedWeights":[{"variant":"off","weight":50},{"variant":"on","weight":50}],"primaryMetric":{"name":"bought","eventName":"bought","kind":"METRIC_KIND_CONVERSION"}}`); code != http.StatusOK || json.Unmarshal([]byte(body), &experiment) != nil {
+		t.Fatal(code, body)
+	}
+	mustPost(t, h, "/v1/apps/demo/envs/prod/experiments/"+experiment.ID+":start", h.OpKey, `{}`)
+	return experiment.ID
+}
+
+// results are how many people saw each variant, and how many of them bought.
+func results(t *testing.T, h *testkit.Harness, experiment string) map[string]int {
+	t.Helper()
+	_, body := ask(t, h, http.MethodGet, "/v1/apps/demo/envs/prod/experiments/"+experiment+"/results", h.OpKey, "")
+	var out struct {
+		Primary struct {
+			Variants []struct {
+				Variant                string
+				Exposures, Conversions json.Number
+			}
+		}
+	}
+	if err := json.Unmarshal([]byte(body), &out); err != nil {
+		t.Fatal(err, body)
+	}
+	got := map[string]int{}
+	for _, v := range out.Primary.Variants {
+		seen, _ := v.Exposures.Int64()
+		sold, _ := v.Conversions.Int64()
+		got[v.Variant+" seen"], got[v.Variant+" sold"] = int(seen), int(sold)
+	}
+	return got
+}
+
 // Whoever sends a user's ID as an anonymous one is not that user: not in the
 // flags they get, nor in what an experiment counts, before the user linked an
 // anonymous ID of their own or after.
@@ -398,17 +452,8 @@ func TestAnonymousIsNoUser(t *testing.T) {
 	}
 
 	const edges = "/v1/edge/apps/demo/events"
-	post := func(path, credential, body string) {
-		t.Helper()
-		if code, answer := ask(t, h, http.MethodPost, path, credential, body); code >= 300 || strings.Contains(answer, `"rejected":1`) {
-			t.Fatalf("%s = %d %s", path, code, answer)
-		}
-	}
-	var experiment struct{ ID string }
-	if code, body := ask(t, h, http.MethodPost, "/v1/apps/demo/envs/prod/experiments", h.OpKey, `{"name":"x","flagKey":"pay","controlVariant":"off","expectedWeights":[{"variant":"off","weight":50},{"variant":"on","weight":50}],"primaryMetric":{"name":"bought","eventName":"bought","kind":"METRIC_KIND_CONVERSION"}}`); code != http.StatusOK || json.Unmarshal([]byte(body), &experiment) != nil {
-		t.Fatal(code, body)
-	}
-	post("/v1/apps/demo/envs/prod/experiments/"+experiment.ID+":start", h.OpKey, `{}`)
+	experiment := startExperiment(t, h)
+	post := func(path, credential, body string) { t.Helper(); mustPost(t, h, path, credential, body) }
 	exposure := func(id, variant string) string {
 		return `{"events":[{"name":"$mast.exposure","anonymous_id":"` + id + `","properties":{"flag":"pay","variant":"` + variant + `"}}]}`
 	}
@@ -420,27 +465,7 @@ func TestAnonymousIsNoUser(t *testing.T) {
 	post("/v1/apps/demo/identities:alias", ann, `{"anonymousId":"a-ann"}`)
 	// Now her anonymous ID is linked, and whoever knows it buys as her.
 	post(edges, "", `{"events":[{"event_id":"forged","name":"bought","anonymous_id":"a-ann"}]}`)
-	bought := func() map[string]int {
-		_, body := ask(t, h, http.MethodGet, "/v1/apps/demo/envs/prod/experiments/"+experiment.ID+"/results", h.OpKey, "")
-		var out struct {
-			Primary struct {
-				Variants []struct {
-					Variant                string
-					Exposures, Conversions json.Number
-				}
-			}
-		}
-		if err := json.Unmarshal([]byte(body), &out); err != nil {
-			t.Fatal(err, body)
-		}
-		got := map[string]int{}
-		for _, v := range out.Primary.Variants {
-			seen, _ := v.Exposures.Int64()
-			sold, _ := v.Conversions.Int64()
-			got[v.Variant+" seen"], got[v.Variant+" sold"] = int(seen), int(sold)
-		}
-		return got
-	}
+	bought := func() map[string]int { t.Helper(); return results(t, h, experiment) }
 	// Ann, and nobody as u-bob, saw off; bob saw on.
 	if got, want := bought(), map[string]int{"off seen": 2, "off sold": 0, "on seen": 1, "on sold": 0}; !maps.Equal(got, want) {
 		t.Errorf("results = %v, want %v", got, want)
@@ -457,7 +482,48 @@ func TestAnonymousIsNoUser(t *testing.T) {
 	if err := json.Unmarshal([]byte(list), &stored); err != nil {
 		t.Fatal(err)
 	}
-	if want := []struct{ EventID, SubjectID string }{{"client:his", "u-bob"}, {"client:hers", "u-ann"}, {"client:forged", ""}}; !slices.Equal(stored.Events, want) {
+	for i := range stored.Events {
+		stored.Events[i].EventID = sentID(t, stored.Events[i].EventID)
+	}
+	if want := []struct{ EventID, SubjectID string }{{"his", "u-bob"}, {"hers", "u-ann"}, {"forged", ""}}; !slices.Equal(stored.Events, want) {
 		t.Errorf("stored %v, want %v", stored.Events, want)
+	}
+}
+
+// Bob links his anonymous ID and signs out, and the backend shows the visitor
+// the other variant. What it reports of anon:<ID> then is not bob's, who gets
+// his own variant when he is back and buys.
+func TestLinkedVisitorIsNotTheUser(t *testing.T) {
+	h, _, _ := start(t)
+	publish(t, h, "prod")
+	bob := token(t, h, "demo", "u-bob")
+	experiment := startExperiment(t, h)
+	mustPost(t, h, "/v1/apps/demo/identities:alias", bob, `{"anonymousId":"i"}`)
+	mustPost(t, h, "/v1/apps/demo/events:ingest", h.AppKey, `{"events":[{"name":"$mast.exposure","subjectId":"anon:i","propertiesJson":"{\"flag\":\"pay\",\"variant\":\"off\"}"}]}`)
+	mustPost(t, h, "/v1/edge/apps/demo/events", bob, `{"events":[{"name":"$mast.exposure","anonymous_id":"i","properties":{"flag":"pay","variant":"on"}},{"name":"bought","anonymous_id":"i"}]}`)
+	if got, want := results(t, h, experiment), map[string]int{"on seen": 1, "on sold": 1, "off seen": 1, "off sold": 0}; !maps.Equal(got, want) {
+		t.Errorf("results = %v, want %v", got, want)
+	}
+}
+
+// ward gives nobody an ID that starts as a visitor's does. A token of one
+// holds nowhere, or its user would be counted as that visitor.
+func TestNoUserIsAVisitor(t *testing.T) {
+	h, _, _ := start(t)
+	publish(t, h, "prod")
+	for path, body := range map[string]string{
+		"/v1/apps/demo/envs/prod:snapshot": `{}`,
+		"/v1/apps/demo/events:ingest":      `{"events":[{"name":"viewed"}]}`,
+		"/v1/apps/demo/identities:alias":   `{"anonymousId":"a-1"}`,
+		"/v1/edge/apps/demo/events":        `{"events":[{"name":"viewed"}]}`,
+	} {
+		for user, want := range map[string]int{"anon:a-1": http.StatusUnauthorized, "anon:": http.StatusUnauthorized, "anonymous": http.StatusOK} {
+			if code, answer := ask(t, h, http.MethodPost, path, token(t, h, "demo", user), body); code != want && (want != http.StatusOK || code != http.StatusAccepted) {
+				t.Errorf("%s by %s = %d %s, want %d", path, user, code, answer, want)
+			}
+		}
+	}
+	if code, _ := edgeFlags(t, h, token(t, h, "demo", "anon:a-1"), ""); code != http.StatusUnauthorized {
+		t.Errorf("flags at the edge = %d, want 401", code)
 	}
 }

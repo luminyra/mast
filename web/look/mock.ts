@@ -144,7 +144,7 @@ const settings = {
   platforms: [{ name: "till", stream: "TILL", subjectPrefix: "till", env: "prod" }],
   archive: { enabled: true, kind: "bucket", location: "s3://bookshop-events", every: "24h0m0s", hotMaxAge: "720h0m0s" },
   rollup: { every: "1m0s", dayEvery: "10m0s" },
-  limits: { ingestPerWindow: 50000, clientPerWindow: 1000, window: "1m0s" },
+  limits: { ingestPerWindow: 50000, usersPerWindow: 50000, visitorsPerWindow: 20000, clientPerWindow: 1000, window: "1m0s" },
 };
 
 interface Asked {

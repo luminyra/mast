@@ -172,7 +172,7 @@ export interface Settings {
   platforms: { name: string; stream: string; subjectPrefix: string; env: string }[] | null;
   archive: { enabled: boolean; kind: "dir" | "bucket"; location: string; every: string; hotMaxAge: string };
   rollup: { every: string; dayEvery: string };
-  limits: { ingestPerWindow: number; clientPerWindow?: number; window: string };
+  limits: { ingestPerWindow: number; usersPerWindow?: number; visitorsPerWindow?: number; clientPerWindow?: number; window: string };
 }
 
 export interface Draft {

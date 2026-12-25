@@ -83,11 +83,21 @@ type Archive interface {
 
 // RateLimiter caps how many events are taken.
 type RateLimiter interface {
-	// Allow counts n events towards the limit of an app.
-	Allow(ctx context.Context, key string, n int) (bool, error)
-	// AllowClient counts them towards the lower one of a single client.
-	AllowClient(ctx context.Context, key string, n int) (bool, error)
+	// Allow counts n events towards limit, which each key has for itself.
+	Allow(ctx context.Context, limit Limit, key string, n int) (bool, error)
 }
+
+// Limit is one of the limits on how many events are taken.
+type Limit string
+
+// The limits. Backends, users and visitors have a total each, so that none of
+// them uses up what another may report.
+const (
+	LimitBackend  Limit = "backend"  // of an app: all that its backends report
+	LimitUsers    Limit = "users"    // of an app: all of its users together
+	LimitVisitors Limit = "visitors" // of an app: all without a token together
+	LimitClient   Limit = "client"   // of a single user or address
+)
 
 // Publisher forwards accepted, redacted events to NATS JetStream / webhooks.
 type Publisher interface {

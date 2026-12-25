@@ -1,7 +1,9 @@
 package mast
 
 import (
+	"bytes"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -28,6 +30,18 @@ func TestWarnings(t *testing.T) {
 		}
 	}))
 	defer ward.Close()
+	asked := false
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked = true
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = fmt.Fprint(w, `{"error":"invalid_client"}`)
+	}))
+	defer elsewhere.Close()
+	moved := map[int]*httptest.Server{}
+	for _, status := range []int{http.StatusFound, http.StatusPermanentRedirect} { // The second would repeat the POST.
+		moved[status] = httptest.NewServer(http.RedirectHandler(elsewhere.URL+"/oauth2/token", status))
+		defer moved[status].Close()
+	}
 	down := httptest.NewServer(http.NotFoundHandler())
 	down.Close()
 	for _, tt := range []struct {
@@ -43,6 +57,8 @@ func TestWarnings(t *testing.T) {
 		{ward.URL, "shop", []string{"is also served"}},
 		{ward.URL, "consoel", []string{"does not exist"}},
 		{ward.URL, "busy", []string{"was not looked up"}},
+		{moved[302].URL, "consoel", []string{"was not looked up: " + moved[302].URL + "/oauth2/token redirects to " + elsewhere.URL + "/oauth2/token"}},
+		{moved[308].URL, "console", []string{"was not looked up: " + moved[308].URL + "/oauth2/token redirects to " + elsewhere.URL + "/oauth2/token"}},
 		{down.URL, "shop", []string{"is also served", "was not looked up"}},
 	} {
 		c := defaults()
@@ -56,5 +72,28 @@ func TestWarnings(t *testing.T) {
 		if !ok {
 			t.Errorf("console_app %q at %q: %q, want %q", tt.app, tt.issuer, got, tt.want)
 		}
+	}
+	if asked {
+		t.Error("a redirect was followed")
+	}
+}
+
+// mast says once that it stands behind a proxy it was not told of.
+func TestWarnsOfAProxyOnce(t *testing.T) {
+	var log bytes.Buffer
+	served := 0
+	h := warnOfProxy(slog.New(slog.NewTextHandler(&log, nil)))(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { served++ }))
+	for _, forwarded := range []string{"", "192.0.2.1", "192.0.2.2"} {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+		if forwarded != "" {
+			r.Header.Set("X-Forwarded-For", forwarded)
+		}
+		h.ServeHTTP(httptest.NewRecorder(), r)
+		if n := strings.Count(log.String(), "http.trusted_proxies"); n != min(served-1, 1) {
+			t.Errorf("after %d requests: %d warnings: %s", served, n, &log)
+		}
+	}
+	if served != 3 {
+		t.Errorf("%d requests served, want all 3", served)
 	}
 }

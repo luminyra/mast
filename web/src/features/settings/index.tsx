@@ -28,6 +28,7 @@ export function SettingsPage() {
   const { config } = useSession();
   const s = useQuery(settingsQuery(scope.app));
   const d = s.data;
+  const limit = (events: number, window: string) => (events > 0 ? t("settings.limitValue", { events: events.toLocaleString(), window: goDuration(window) }) : t("settings.noLimit"));
   return (
     <>
       <PageHeader wide title={t("nav.pages.settings")} description={t("settings.description")} />
@@ -98,9 +99,11 @@ export function SettingsPage() {
               <Facts
                 align="end"
                 items={[
-                  [t("settings.limit"), d.limits.ingestPerWindow > 0 ? t("settings.limitValue", { events: d.limits.ingestPerWindow.toLocaleString(), window: goDuration(d.limits.window) }) : t("settings.noLimit")],
+                  [t("settings.limit"), limit(d.limits.ingestPerWindow, d.limits.window)],
                   // An older mast does not say.
-                  d.limits.clientPerWindow !== undefined && [t("settings.clientLimit"), d.limits.clientPerWindow > 0 ? t("settings.limitValue", { events: d.limits.clientPerWindow.toLocaleString(), window: goDuration(d.limits.window) }) : t("settings.noLimit")],
+                  d.limits.usersPerWindow !== undefined && [t("settings.usersLimit"), limit(d.limits.usersPerWindow, d.limits.window)],
+                  d.limits.visitorsPerWindow !== undefined && [t("settings.visitorsLimit"), limit(d.limits.visitorsPerWindow, d.limits.window)],
+                  d.limits.clientPerWindow !== undefined && [t("settings.clientLimit"), limit(d.limits.clientPerWindow, d.limits.window)],
                   [t("settings.rollup"), t("settings.rollupValue", { every: goDuration(d.rollup.every), dayEvery: goDuration(d.rollup.dayEvery) })],
                   [t("settings.archive"), d.archive.enabled ? t("settings.archiveValue", { age: goDuration(d.archive.hotMaxAge) }) : <OnOff on={false} />],
                   d.archive.enabled && [d.archive.kind === "bucket" ? t("settings.bucket") : t("settings.directory"), <Mono>{d.archive.location}</Mono>],

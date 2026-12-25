@@ -36,8 +36,9 @@ func (downFlags) LatestVersion(context.Context, string, string) (int64, error) {
 
 type fullLimiter struct{}
 
-func (fullLimiter) Allow(context.Context, string, int) (bool, error)       { return false, nil }
-func (fullLimiter) AllowClient(context.Context, string, int) (bool, error) { return false, nil }
+func (fullLimiter) Allow(context.Context, appevents.Limit, string, int) (bool, error) {
+	return false, nil
+}
 
 // A client told 400 drops its events; told 429 or 5xx it sends them again.
 func TestStatusOfFailures(t *testing.T) {
@@ -100,12 +101,17 @@ func TestGatewayIdentity(t *testing.T) {
 		refused bool
 	}{
 		"signed":         {"shop", func(http.Header) {}, "u-1", false},
+		"for a visitor":  {"shop", nil, "", true},
 		"of another app": {"blog", func(http.Header) {}, "", false},
 		"changed":        {"shop", func(h http.Header) { h.Set(pass.HeaderSubject, "u-2") }, "", true},
 		"unsigned":       {"shop", func(h http.Header) { h.Del(pass.HeaderSignature) }, "", false},
 	} {
 		r, w := request(), httptest.NewRecorder()
-		if err := signer.Write(pass.HeaderCarrier(r.Header), pass.Identity{Issuer: "https://auth.example.com", Subject: "u-1", App: tt.app}); err != nil {
+		subject := "u-1"
+		if tt.change == nil { // Signed all right, but no user has such an ID.
+			subject, tt.change = "anon:u-3", func(http.Header) {}
+		}
+		if err := signer.Write(pass.HeaderCarrier(r.Header), pass.Identity{Issuer: "https://auth.example.com", Subject: subject, App: tt.app}); err != nil {
 			t.Fatal(err)
 		}
 		tt.change(r.Header)
