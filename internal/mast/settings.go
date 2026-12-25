@@ -11,13 +11,13 @@ import (
 	"github.com/luminyra/mast/internal/adapter/live"
 	"github.com/luminyra/mast/internal/adapter/outbound"
 	"github.com/luminyra/mast/internal/adapter/persistence"
-	"github.com/luminyra/mast/internal/adapter/ward"
 	"github.com/luminyra/mast/internal/application/settings"
 	"github.com/luminyra/mast/internal/port/rpc"
 	"github.com/luminyra/seal/safe"
 	"github.com/luminyra/srv"
 	"github.com/luminyra/wake"
 	wardsdk "github.com/luminyra/ward/sdk"
+	"github.com/luminyra/ward/sdk/apps"
 )
 
 // registerSettings adds what the apps need: the use cases that change them in
@@ -43,9 +43,9 @@ func registerSettings(c *ioc.Container) {
 			Changed: c.Need[*live.Settings]().Changed, Audit: audit.Wake{R: c.Need[*wake.Recorder]()},
 		}
 		if origin := c.Need[Config]().wardOrigin(); origin != "" {
-			w := ward.Client{URL: origin}
+			w := &apps.Directory{URL: origin}
 			if id := c.Need[membership]().identity; id != nil {
-				w.HTTP = id.HTTPClient("ward")
+				w.Client = id.HTTPClient("ward")
 			}
 			s.Ward = w
 		}
@@ -60,21 +60,20 @@ func registerSettings(c *ioc.Container) {
 		if id := c.Need[membership]().identity; id != nil {
 			jwks.Client = id.HTTPClient("ward")
 		}
-		users := &rpc.Users{Apps: c.Need[*live.Settings](), ConsoleApp: cfg.Auth.ConsoleApp, New: func(apps []string) (*wardsdk.Verifier, error) {
-			return wardsdk.NewVerifier(wardsdk.VerifierConfig{
-				Issuer:         cfg.Auth.Issuer,
-				Apps:           apps,
-				JWKSURL:        cfg.Auth.JWKSURL,
-				JWKS:           jwks,
-				Leeway:         cfg.Auth.Leeway,
-				GatewaySecrets: cfg.Auth.GatewaySecrets,
-			})
-		}}
+		config := wardsdk.VerifierConfig{
+			Issuer:         cfg.Auth.Issuer,
+			JWKSURL:        cfg.Auth.JWKSURL,
+			JWKS:           jwks,
+			Leeway:         cfg.Auth.Leeway,
+			GatewaySecrets: cfg.Auth.GatewaySecrets,
+		}
 		// Now, for a mistake in the configuration to be told at the start.
-		if _, err := users.New([]string{"any"}); err != nil {
+		try := config
+		try.Apps = []string{"any"}
+		if _, err := wardsdk.NewVerifier(try); err != nil {
 			return nil, srv.UsageError(fmt.Errorf("auth: %w", err))
 		}
-		return users, nil
+		return rpc.Users(c.Need[*live.Settings](), cfg.Auth.ConsoleApp, config), nil
 	})
 }
 

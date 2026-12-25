@@ -22,6 +22,7 @@ import (
 	"github.com/luminyra/trans"
 	"github.com/luminyra/vane"
 	wardsdk "github.com/luminyra/ward/sdk"
+	"github.com/luminyra/ward/sdk/apps"
 )
 
 // Apps are the apps that mast serves now, which operators change.
@@ -126,6 +127,8 @@ func (h *Handler) user(w http.ResponseWriter, r *http.Request, appID string) (id
 	}
 	ctx, err := h.Verifier.AuthenticateRequest(r)
 	switch {
+	case errors.Is(err, apps.ErrNotServed): // They are of an app that was deleted: another one.
+		return wardsdk.Identity{}, false, true
 	case errors.Is(err, seal.ErrKeysUnavailable):
 		h.fail(w, r, fault.Unavailable("the access token cannot be checked now"))
 		return wardsdk.Identity{}, false, false

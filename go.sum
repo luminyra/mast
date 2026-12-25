@@ -138,8 +138,8 @@ github.com/luminyra/ward/api v0.8.0 h1:kzntEIodYTexK290aXiDjl2y40Uc4u5X4UOMJloyf
 github.com/luminyra/ward/api v0.8.0/go.mod h1:2sUXIJDz306NR7761LKZrsqomhh0jKhhaNddaE94rsQ=
 github.com/luminyra/ward/event v0.4.1-0.20261225163116-303e63360695 h1:k/nfYjWhYpI+EL1hqHWWam1yBBo7kwc04sK2JWtp9No=
 github.com/luminyra/ward/event v0.4.1-0.20261225163116-303e63360695/go.mod h1:P+WV4QK7w8SCrnqgpFz7lq222pca1qicknfn/CNZVVA=
-github.com/luminyra/ward/sdk v0.10.1-0.20261225200750-f03705181c38 h1:vRJvGixg43WtUB+oZIk3hLxAvyuwnANoC2q6GF0DMZk=
-github.com/luminyra/ward/sdk v0.10.1-0.20261225200750-f03705181c38/go.mod h1:33V7fJNXCbw0nP4UK7ZrI3sw1Opn9o3CAQbHGyxAfhQ=
+github.com/luminyra/ward/sdk v0.10.1-0.20261225230753-db697e257777 h1:Ec7bYAUVqFem4G6ILh9ky+iXOOrLQyNGXzQ8Ts4LzT0=
+github.com/luminyra/ward/sdk v0.10.1-0.20261225230753-db697e257777/go.mod h1:33V7fJNXCbw0nP4UK7ZrI3sw1Opn9o3CAQbHGyxAfhQ=
 github.com/mattn/go-isatty v0.0.24 h1:tGZZoVgT/KiqK1c8ocVLeDS8BSWMRd47J3Lbz7vsReI=
 github.com/mattn/go-isatty v0.0.24/go.mod h1:nMCL3Zebbrt45jsMDgnfIwz6ydEQApk5oEI3HqDio6A=
 github.com/nats-io/nats.go v1.56.0 h1:z1p2yNGsIEoz1j6QhRMmZi4WEiaPBXBeg6qMIM27wzY=
