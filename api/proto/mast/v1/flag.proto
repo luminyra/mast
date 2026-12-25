@@ -62,13 +62,16 @@ service FlagService {
   // KillFlag throws a flag's kill switch or, with killed false, restores the
   // flag, which nothing else does. A restored flag serves by its rules in the
   // latest release. While the app is turned off, a kill still reaches backends
-  // that sync, by PollRelease, and a restored flag does not; browsers and apps
-  // hear of neither until the app is on again.
+  // that poll with takes_kills, and a restored flag does not; browsers, apps and
+  // backends with an older SDK hear of neither until the app is on again.
   //
   // While the latest release cannot be read, a kill makes no release: it is
   // noted beside it, holds at once with the release that is in use, and answers
-  // with that. It stays in force once the latest can be read again, and the next
-  // release has it. A flag cannot be restored meanwhile.
+  // with that. Backends with an older SDK, which poll without takes_kills, DO NOT
+  // get it before the next release, such as by RollbackRelease: the flag stays on
+  // there. The kill stays in force once the latest can be read again, and the next
+  // release has it; killing the flag again makes one. A flag cannot be restored
+  // meanwhile.
   rpc KillFlag(KillFlagRequest) returns (Release) {
     option (google.api.http) = {
       post: "/v1/apps/{app_id}/envs/{env}/flags/{flag_key}:kill"
@@ -148,6 +151,9 @@ message Draft {
   // Changes with every save; 0 when no draft is saved and this is the latest
   // release instead.
   int64 revision = 7;
+  // This mast cannot read the document, which is left out. The draft can be
+  // discarded.
+  bool unreadable = 8;
 }
 
 message Release {
@@ -162,6 +168,17 @@ message Release {
   google.protobuf.Timestamp published_at = 8;
   // This mast cannot read the document, which is left out.
   bool unreadable = 9;
+  // Of the release in use, version 0 of GetRelease: flags that are killed though
+  // no release that is in use says so. Backends with an older SDK do not know.
+  repeated string killed_beside = 10;
+  // Of an unreadable release, by GetRelease: its flags, as far as its JSON tells.
+  repeated ReleasedFlag flags = 11;
+}
+
+message ReleasedFlag {
+  string key = 1;
+  // Whether it is killed now, or was in the release when a later one is in use.
+  bool killed = 2;
 }
 
 message FlagChange {
@@ -181,6 +198,8 @@ message InstanceStatus {
   string reject_reason = 7;
   string sdk_version = 8;
   google.protobuf.Timestamp last_seen_at = 9;
+  // The backend polls with takes_kills, as it said with its last report.
+  bool takes_kills = 10;
 }
 
 message GetDraftRequest {
@@ -322,6 +341,10 @@ message PollReleaseRequest {
   // The flags that the backend has as killed, by its release or because a poll
   // told it so.
   repeated string killed_flags = 5;
+  // The backend knows the killed_flags of the answer. One that does not, such as
+  // with the SDK v0.1.0, would ask again at once, and again: it is told nothing
+  // of them, waits like for any release, and is refused while the app is off.
+  bool takes_kills = 6;
 }
 
 message PollReleaseResponse {
@@ -330,8 +353,8 @@ message PollReleaseResponse {
   Release release = 2;
   // The app is turned off: the backend goes on with the release that it has.
   bool app_disabled = 3;
-  // Without a release: all flags that are killed, when the request lacks one of
-  // them. That is so while the app is turned off, and for flags that were killed
+  // Without a release, and with takes_kills: all flags that are killed, when the
+  // request lacks one of them. That is so while the app is turned off, and for flags that were killed
   // while the latest release could not be read. The backend kills them in the
   // release that it has, whose version stays, so that it gets the next one.
   repeated string killed_flags = 4;
@@ -346,6 +369,8 @@ message ReportInstanceRequest {
   int64 rejected_version = 6;
   string reject_reason = 7;
   string sdk_version = 8;
+  // The backend polls with takes_kills.
+  bool takes_kills = 9;
 }
 
 message ListInstancesRequest {
