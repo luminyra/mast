@@ -83,6 +83,49 @@ func TestWarnings(t *testing.T) {
 	if asked {
 		t.Error("a redirect was followed")
 	}
+
+	c := defaults()
+	c.Apps = []App{{ID: "shop"}}
+	c.Auth.Issuer, c.Auth.ConsoleApp = ward.URL, "shop"
+	c.Auth.ViewerRoles, c.Auth.EditorRoles, c.Auth.PublisherRoles = []string{"mast.viewer"}, nil, []string{"mast.publisher"}
+	if got := c.Warnings(t.Context()); len(got) != 1 || !strings.Contains(got[0], "one of the roles mast.viewer, mast.publisher in that app") {
+		t.Errorf("served, with roles of its own: %q", got)
+	}
+}
+
+// Whoever began to list mast's own names alone is told of the lists they left
+// out, and nobody else is told anything.
+func TestWarnsOfPlainRoles(t *testing.T) {
+	for name, tt := range map[string]struct {
+		change func(*Auth)
+		want   []string
+	}{
+		"the defaults": {func(*Auth) {}, nil},
+		"the plain names alone": {func(a *Auth) {
+			a.ViewerRoles, a.EditorRoles, a.PublisherRoles = []string{"viewer"}, []string{"editor"}, []string{"publisher"}
+		}, nil},
+		"mast's own names alone": {func(a *Auth) {
+			a.ViewerRoles, a.EditorRoles, a.PublisherRoles = []string{"mast.viewer"}, []string{"mast.editor"}, []string{"mast.publisher"}
+		}, nil},
+		"nobody edits": {func(a *Auth) {
+			a.ViewerRoles, a.EditorRoles, a.PublisherRoles = []string{"mast.viewer"}, nil, []string{"flags-team"}
+		}, nil},
+		"publishers left out": {func(a *Auth) { a.ViewerRoles, a.EditorRoles = []string{"mast.viewer"}, []string{"mast.editor"} },
+			[]string{"auth.publisher_roles still takes publisher, admin, operator,"}},
+		"publishers alone": {func(a *Auth) { a.PublisherRoles = []string{"mast.publisher"} },
+			[]string{"auth.viewer_roles still takes viewer,", "auth.editor_roles still takes editor,"}},
+	} {
+		a := defaults().Auth
+		tt.change(&a)
+		got := a.plainRoles()
+		ok := len(got) == len(tt.want)
+		for i := range min(len(got), len(tt.want)) {
+			ok = ok && strings.HasPrefix(got[i], tt.want[i])
+		}
+		if !ok {
+			t.Errorf("%s: %q, want %q", name, got, tt.want)
+		}
+	}
 }
 
 // mast says once that it stands behind a proxy it was not told of, also when

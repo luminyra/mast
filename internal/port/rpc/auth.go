@@ -28,7 +28,7 @@ var (
 	errForbidden       = ErrorDomain.Error(trans.PermissionDenied, "MAST_FORBIDDEN", "You do not have permission for this app or action.")
 	errReadOnly        = ErrorDomain.Error(trans.PermissionDenied, "MAST_READ_ONLY_KEY", "This key is read-only: it syncs and evaluates published flags and reports events and instances, and does nothing else.")
 	errOtherEnv        = ErrorDomain.Error(trans.PermissionDenied, "MAST_KEY_ENVIRONMENT", "This read-only key belongs to another environment.")
-	errNoRole          = ErrorDomain.Error(trans.PermissionDenied, "MAST_NO_ROLE", "Your ward account has none of the roles viewer, editor and publisher in mast's console app.")
+	errNoRole          = ErrorDomain.Error(trans.PermissionDenied, "MAST_NO_ROLE", "Your ward account has none of the roles that mast takes in its console app.")
 	errOtherUser       = ErrorDomain.Error(trans.PermissionDenied, "MAST_OTHER_USER", "An access token is for its own user alone: leave out whom the request is about. Of the caller, only platform and client_version may be set.")
 )
 
@@ -67,9 +67,22 @@ func (a *Auth) userPrincipal(id ward.Identity) Principal {
 		User:  id,
 	}
 	if a.ConsoleApp != "" && id.AppID == a.ConsoleApp {
-		p.Role = roleOf(id.Roles)
+		p.Role = a.roleOf(id)
 	}
 	return p
+}
+
+// roleOf is the strongest role in mast that a user of the console's app has.
+func (a *Auth) roleOf(id ward.Identity) string {
+	switch {
+	case id.HasRole(a.PublisherRoles...):
+		return Publisher
+	case id.HasRole(a.EditorRoles...):
+		return Editor
+	case id.HasRole(a.ViewerRoles...):
+		return Viewer
+	}
+	return ""
 }
 
 // Caller is who a console session belongs to: their name, their strongest
@@ -91,6 +104,9 @@ type Auth struct {
 	// ConsoleApp is the ward app of the web console. The roles its users
 	// hold in it count in every app mast serves, and no other app's do in any.
 	ConsoleApp string
+	// ViewerRoles, EditorRoles and PublisherRoles are the names in that app
+	// of the roles Viewer, Editor and Publisher.
+	ViewerRoles, EditorRoles, PublisherRoles []string
 
 	appHashes  map[[sha256.Size]byte]string
 	readHashes map[[sha256.Size]byte]Principal

@@ -36,9 +36,9 @@ Register an app for the console in ward, and give it:
 
 - the console's address, such as `https://mast.example.com/`, as a redirect URI and a post-logout redirect URI;
 - the console's origin among its allowed origins, since the browser calls the token endpoint;
-- users with one of the roles `viewer`, `editor` or `publisher`. Viewers read; editors change drafts, schemas and create experiments; publishers also publish, roll back, kill flags and run experiments. The console hides what a role cannot do.
+- users with one of the roles `mast.viewer`, `mast.editor` or `mast.publisher`. Viewers read; editors change drafts, schemas and create experiments; publishers also publish, roll back, kill flags and run experiments. The console hides what a role cannot do.
 
-Make it an app for mast alone: whoever holds one of these roles in it manages the flags of every app mast serves, and the same names in any other app count for nothing at mast. Then name the app to mast:
+Whoever holds one of these roles in it manages the flags of every app mast serves, and the same names in any other app count for nothing at mast. The app may be mast's alone or shared with the consoles of other services; mast also takes the plain names `viewer`, `editor` and `publisher`, which [a shared app must not use](../README.md#the-consoles-app). Then name the app to mast:
 
 ```toml
 [http]

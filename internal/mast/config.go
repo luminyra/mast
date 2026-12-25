@@ -79,9 +79,16 @@ type Auth struct {
 	Leeway         time.Duration   `toml:"leeway" env:"LEEWAY"`
 	GatewaySecrets []string        `toml:"gateway_secrets" secret:"true"`
 	// ConsoleApp is the ID of the ward app that the web console signs in
-	// to. Its users' roles viewer, editor and publisher count in every app
-	// listed here; those of other apps do not count. Empty leaves the console without a sign-in.
+	// to. Its users' roles below count in every app listed here; those of
+	// other apps do not count. Empty leaves the console without a sign-in.
 	ConsoleApp string `toml:"console_app" env:"CONSOLE_APP"`
+	// ViewerRoles, EditorRoles and PublisherRoles are the roles in that app
+	// that make somebody a viewer, an editor or a publisher in mast; the
+	// strongest counts. Where other services share the app, list only names
+	// that are mast's own: their publishers would be mast's too.
+	ViewerRoles    []string `toml:"viewer_roles" env:"VIEWER_ROLES" default:"mast.viewer,viewer"`
+	EditorRoles    []string `toml:"editor_roles" env:"EDITOR_ROLES" default:"mast.editor,editor"`
+	PublisherRoles []string `toml:"publisher_roles" env:"PUBLISHER_ROLES" default:"mast.publisher,publisher,admin,operator"`
 }
 
 // Ward is how "mast user delete" asks ward who was deleted. The mast that
