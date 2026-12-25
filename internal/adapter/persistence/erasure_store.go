@@ -199,6 +199,37 @@ func (s *EventStore) ErasureStatus(ctx context.Context, appID string) ([]appeven
 	return out, nil
 }
 
+func (s *EventStore) SubjectRecords(ctx context.Context, appID string, subjects []string) ([]appevents.SubjectRecord, error) {
+	list, err := json.Marshal(subjects)
+	if err != nil {
+		return nil, err
+	}
+	among := ""
+	if len(subjects) > 0 {
+		among = ` AND subject_id = ANY (ARRAY(SELECT json_array_elements_text(@subjects::json)))`
+	}
+	rows, err := s.db.List[struct {
+		ID           string `db:"subject_id"`
+		Events       int    `db:"events"`
+		AnonymousIDs int    `db:"anonymous_ids"`
+	}](ctx, `
+		SELECT subject_id, sum(events)::bigint AS events, sum(anonymous_ids)::bigint AS anonymous_ids FROM (
+			SELECT subject_id, count(*) AS events, 0 AS anonymous_ids FROM events
+			WHERE app_id = @app AND subject_id <> ''`+among+` GROUP BY subject_id
+			UNION ALL
+			SELECT subject_id, 0, count(*) FROM identity_aliases WHERE app_id = @app`+among+` GROUP BY subject_id
+		) stored
+		GROUP BY subject_id ORDER BY subject_id`, cask.Args{"app": appID, "subjects": string(list)})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]appevents.SubjectRecord, len(rows))
+	for i, r := range rows {
+		out[i] = appevents.SubjectRecord(r)
+	}
+	return out, nil
+}
+
 func (s *EventStore) StartScan(ctx context.Context, appID, from, to string, limit int) (int, error) {
 	// The row makes a scan one: whoever comes second waits for it, and finds
 	// nothing left to start.

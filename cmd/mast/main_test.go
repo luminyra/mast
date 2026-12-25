@@ -112,12 +112,12 @@ func TestCommandLines(t *testing.T) {
 		{"", "key -nope", 2, "-nope"},
 		{"", "user", 2, "usage: mast user"},
 		{"", "user remove", 2, "usage: mast user"},
-		{"", "user delete -config prod.toml u-1", 2, "usage: mast user"},
-		// No ID is on stdin either.
-		{"", "user delete -app shop -config prod.toml", 2, "usage: mast user"},
-		{"", "user status -app shop -config prod.toml u-1", 2, "usage: mast user"},
-		{"", "user status -nope", 2, "-nope"},
-		{"", "user status -app shop -config prod.toml", 1, "127.0.0.1:1"},
+		{"", "user delete -config prod.toml shop", 2, "usage: mast user"},
+		{"", "user delete shop -config prod.toml u-1", 2, "u-1"},
+		{"", "user status shop u-1 -config prod.toml", 2, "usage: mast user"},
+		{"", "user status shop -yes", 2, "usage: mast user"},
+		{"", "user status shop -nope", 2, "-nope"},
+		{"", "user status shop -config prod.toml", 1, "127.0.0.1:1"},
 		{"", "version", 0, "\n"},
 	} {
 		t.Run(tt.env+" mast "+tt.args, func(t *testing.T) {
