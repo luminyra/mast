@@ -7,15 +7,16 @@ import (
 	"log/slog"
 
 	"github.com/luminyra/ioc"
+	"github.com/luminyra/mast/internal/adapter/audit"
 	"github.com/luminyra/mast/internal/adapter/live"
 	"github.com/luminyra/mast/internal/adapter/outbound"
 	"github.com/luminyra/mast/internal/adapter/persistence"
 	"github.com/luminyra/mast/internal/adapter/ward"
-	appflags "github.com/luminyra/mast/internal/application/flags"
 	"github.com/luminyra/mast/internal/application/settings"
 	"github.com/luminyra/mast/internal/port/rpc"
 	"github.com/luminyra/seal/safe"
 	"github.com/luminyra/srv"
+	"github.com/luminyra/wake"
 	wardsdk "github.com/luminyra/ward/sdk"
 )
 
@@ -39,7 +40,7 @@ func registerSettings(c *ioc.Container) {
 	c.Provide(func(c *ioc.Container) (*settings.Service, error) {
 		s := &settings.Service{
 			Store: c.Need[*persistence.SettingsStore](), Secrets: c.Need[*safe.Keyring](), Reachable: c.Need[*outbound.Networks]().Reachable,
-			Changed: c.Need[*live.Settings]().Changed, Audit: c.Need[appflags.Audit](),
+			Changed: c.Need[*live.Settings]().Changed, Audit: audit.Wake{R: c.Need[*wake.Recorder]()},
 		}
 		if origin := c.Need[Config]().wardOrigin(); origin != "" {
 			w := ward.Client{URL: origin}

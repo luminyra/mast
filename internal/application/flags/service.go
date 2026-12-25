@@ -6,12 +6,10 @@ import (
 	"math"
 	"strconv"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/luminyra/mast/internal/domain/fault"
 	domain "github.com/luminyra/mast/internal/domain/flags"
-	"github.com/luminyra/vane"
 	"github.com/luminyra/wake"
 )
 
@@ -23,6 +21,8 @@ type Service struct {
 	// InstanceTTL is how long after its last report an instance is still
 	// listed. The SDK reports with every poll, which takes up to 55 seconds.
 	InstanceTTL time.Duration
+	// Logger is told of releases that cannot be served. Nil is slog.Default().
+	Logger *slog.Logger
 
 	store     Store
 	audit     Audit
@@ -33,7 +33,7 @@ type Service struct {
 	mu   sync.RWMutex
 	live map[string]live // by hubKey, the latest release last used
 
-	toldStale atomic.Int64 // when the log last told of a stale release
+	stale map[string]*stale // by hubKey, under mu
 
 	ending   chan struct{} // closed by EndPolls
 	endPolls sync.Once
@@ -51,6 +51,7 @@ func New(store Store, audit Audit, publisher Publisher, hub *Hub) *Service {
 		publisher:   publisher,
 		hub:         hub,
 		live:        map[string]live{},
+		stale:       map[string]*stale{},
 		ending:      make(chan struct{}),
 		now:         func() time.Time { return time.Now().UTC() },
 	}
@@ -84,78 +85,6 @@ func (s *Service) GetRelease(ctx context.Context, appID, env string, version int
 		return domain.Release{}, fault.NotFound("release not found")
 	}
 	return rel, nil
-}
-
-// live is a release ready to evaluate.
-type live struct {
-	release domain.Release
-	flags   *vane.Flags
-}
-
-// latest returns the latest release, compiled: the one in memory when it
-// still is the latest.
-func (s *Service) latest(ctx context.Context, appID, env string) (live, error) {
-	if err := domain.ValidateEnv(env); err != nil {
-		return live{}, err
-	}
-	version, err := s.store.LatestVersion(ctx, appID, env)
-	if err != nil {
-		return live{}, err
-	}
-	key := hubKey(appID, env)
-	l, ok := s.known(key)
-	if ok && l.release.Version == version {
-		return l, nil
-	}
-	if l.release, err = s.GetRelease(ctx, appID, env, version); err != nil {
-		return live{}, err
-	}
-	if l.flags, err = vane.New(l.release.Document, vane.Options{}); err != nil {
-		return live{}, err
-	}
-	// An environment without a release may be any name a client sent.
-	if version > 0 {
-		s.mu.Lock()
-		s.live[key] = l
-		s.mu.Unlock()
-	}
-	return l, nil
-}
-
-func (s *Service) known(key string) (live, bool) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	l, ok := s.live[key]
-	return l, ok
-}
-
-const (
-	// askLatest is how long serving waits for the database while it has a
-	// release to go on with, and tellStale how often the log says that it does.
-	askLatest = 2 * time.Second
-	tellStale = time.Minute
-)
-
-// serving returns the release to evaluate flags with: the latest or, while the
-// database cannot say which that is, the one that this replica used last. An
-// environment that it has not served before is an error then: without one, all
-// flags would look as if there were none.
-func (s *Service) serving(ctx context.Context, appID, env string) (live, error) {
-	last, ok := s.known(hubKey(appID, env))
-	if !ok {
-		return s.latest(ctx, appID, env)
-	}
-	ask, cancel := context.WithTimeout(ctx, askLatest)
-	defer cancel()
-	l, err := s.latest(ask, appID, env)
-	if err == nil || ctx.Err() != nil {
-		return l, err
-	}
-	now := time.Now().UnixNano()
-	if told := s.toldStale.Load(); now-told > int64(tellStale) && s.toldStale.CompareAndSwap(told, now) {
-		slog.WarnContext(ctx, "the latest release cannot be read; flags are answered with the one in memory", slog.String("app", appID), slog.String("env", env), slog.Any("error", err))
-	}
-	return last, nil
 }
 
 // ListReleases returns a page of releases, the newest first, and the token

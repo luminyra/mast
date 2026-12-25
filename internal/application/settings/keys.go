@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 	"uuid"
@@ -83,8 +84,12 @@ func (s *Service) CreateKey(ctx context.Context, by appflags.Actor, app string, 
 	}
 	plain := GenerateKey(k.Kind.Prefix())
 	var out Key
-	err := s.change(ctx, func(ctx context.Context, _ int64) (err error) {
-		if _, err := s.app(ctx, app); err != nil {
+	err := s.change(ctx, func(ctx context.Context, _ int64) error {
+		a, err := s.app(ctx, app)
+		if err == nil && a.EventsOnly {
+			err = errEventsOnly
+		}
+		if err != nil {
 			return err
 		}
 		out, err = s.AddKey(ctx, by, app, k, plain)
@@ -104,6 +109,9 @@ func (s *Service) AddKey(ctx context.Context, by appflags.Actor, app string, k N
 	keys, err := s.Store.Keys(ctx, app)
 	if err != nil {
 		return Key{}, err
+	}
+	if slices.ContainsFunc(keys, func(x Key) bool { return x.Name == strings.TrimSpace(k.Name) }) {
+		return Key{}, fault.Conflict("the app has a key of this name: give it another, for the audit log to tell them apart")
 	}
 	if len(keys) >= MaxKeys {
 		return Key{}, fault.Precondition("the app has 50 keys: revoke one that is no longer used")

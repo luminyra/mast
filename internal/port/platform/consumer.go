@@ -17,6 +17,7 @@ import (
 	dovenats "github.com/luminyra/dove/nats"
 	"github.com/luminyra/errs"
 	appevents "github.com/luminyra/mast/internal/application/events"
+	"github.com/luminyra/mast/internal/application/settings"
 	evdomain "github.com/luminyra/mast/internal/domain/events"
 	"github.com/luminyra/mast/internal/domain/fault"
 	"github.com/nats-io/nats.go/jetstream"
@@ -44,8 +45,8 @@ type Events interface {
 
 // Apps are the apps that mast serves now, which operators change.
 type Apps interface {
-	// App reports whether mast serves an app, and whether it is turned on.
-	App(id string) (on, served bool)
+	// App returns what mast does for an app.
+	App(id string) settings.State
 }
 
 // NewConsumer returns the consumer of one platform stream, once across mast's
@@ -89,7 +90,7 @@ func handler(cfg SourceConfig, events Events, apps Apps, logger *slog.Logger) do
 		}
 		// What is stored of an app that is turned off stays, so that its users
 		// are deleted all the same.
-		if on, served := apps.App(ev.AppID); !served || !on && ev.Name != evdomain.UserDeleted {
+		if app := apps.App(ev.AppID); !app.Served || !app.Enabled && ev.Name != evdomain.UserDeleted {
 			return nil
 		}
 		ev.Env = cmp.Or(cfg.Env, "prod")

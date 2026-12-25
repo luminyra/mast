@@ -2,6 +2,7 @@ package flags
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/luminyra/mast/internal/domain/fault"
@@ -16,22 +17,47 @@ const (
 	pollMargin = 500 * time.Millisecond
 )
 
-// PollRelease waits up to wait for a release newer than sinceVersion.
-// One published by this replica is told at once; for those of the others it
-// asks the database for the latest version every 2 seconds. Each time, and
-// before it answers, it asks still, unless nil, whether the caller may have it,
-// and ends with its error.
-func (s *Service) PollRelease(ctx context.Context, appID, env string, sinceVersion int64, wait time.Duration, still func() error) (domain.Release, bool, error) {
+// Poll is a backend's wait for a release.
+type Poll struct {
+	// Since is the version that it has.
+	Since int64
+	// Killed are the flags that it has as killed.
+	Killed []string
+	// Wait is how long it waits, 25 seconds when it is not positive.
+	Wait time.Duration
+	// Allowed reports whether the app is on, or an error when the caller may
+	// not have releases any more. It is asked each time before the database is.
+	// Nil is a caller to whom neither happens.
+	Allowed func() (on bool, err error)
+}
+
+// Polled is what a Poll came to.
+type Polled struct {
+	// Release is newer than Since when Changed is set.
+	Release domain.Release
+	Changed bool
+	// Off says that the app is turned off, and Killed names the killed flags of
+	// its latest release when the backend lacks one.
+	Off    bool
+	Killed []string
+}
+
+// PollRelease waits for a release newer than the one a backend has. One
+// published by this replica is told at once; for those of the others it asks the
+// database for the latest version every 2 seconds. Of an app that is turned off
+// it tells only which flags are killed.
+func (s *Service) PollRelease(ctx context.Context, appID, env string, p Poll) (Polled, error) {
 	if err := domain.ValidateEnv(env); err != nil {
-		return domain.Release{}, false, err
+		return Polled{}, err
 	}
 	select {
 	case <-s.ending:
 		// Told that nothing is new, a backend would ask again at once, and
 		// again, for as long as the server takes to stop.
-		return domain.Release{}, false, fault.Unavailable("mast is stopping")
+		return Polled{}, fault.Unavailable("mast is stopping")
 	default:
 	}
+	wait := p.Wait
 	if wait <= 0 {
 		wait = defaultPollWait
 	}
@@ -55,26 +81,37 @@ func (s *Service) PollRelease(ctx context.Context, appID, env string, sinceVersi
 	defer ticker.Stop()
 
 	for {
-		if still != nil {
-			if err := still(); err != nil {
-				return domain.Release{}, false, err
+		on := true
+		if p.Allowed != nil {
+			var err error
+			if on, err = p.Allowed(); err != nil {
+				return Polled{}, err
 			}
 		}
 		version, err := s.store.LatestVersion(ctx, appID, env)
 		if err != nil {
-			return domain.Release{}, false, err
+			return Polled{}, err
 		}
-		if version > sinceVersion {
+		if version > p.Since {
 			l, err := s.latest(ctx, appID, env)
-			return l.release, err == nil, err
+			if err != nil {
+				return Polled{}, err
+			}
+			if on {
+				return Polled{Release: l.release, Changed: true}, nil
+			}
+			killed := domain.KilledFlags(l.release.Document)
+			if slices.ContainsFunc(killed, func(key string) bool { return !slices.Contains(p.Killed, key) }) {
+				return Polled{Off: true, Killed: killed}, nil
+			}
 		}
 		select {
 		case <-ctx.Done():
-			return domain.Release{}, false, ctx.Err()
+			return Polled{}, ctx.Err()
 		case <-timer.C:
-			return domain.Release{}, false, nil
+			return Polled{Off: !on}, nil
 		case <-s.ending:
-			return domain.Release{}, false, nil
+			return Polled{Off: !on}, nil
 		case <-ch:
 			// Again before looking, for the same reason.
 			ch, unsub = s.hub.Subscribe(appID, env)

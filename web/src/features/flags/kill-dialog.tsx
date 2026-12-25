@@ -1,6 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { FormDialog } from "@luminyra/console/form-dialog";
 import { Button } from "@luminyra/console/ui/button";
+import { useQuery } from "@tanstack/react-query";
 import { OctagonX, RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
@@ -9,6 +10,7 @@ import { z } from "zod";
 
 import { TextField } from "@/components/fields";
 import { api, enc, envPath } from "@/lib/api";
+import { appQuery } from "@/lib/queries";
 import { useScope } from "@/lib/scope";
 
 const schema = z.object({ comment: z.string().trim().max(500) });
@@ -18,6 +20,7 @@ const schema = z.object({ comment: z.string().trim().max(500) });
 export function KillDialog({ flagKey, killed, compact }: { flagKey: string; killed: boolean; compact?: boolean }) {
   const { t } = useTranslation();
   const scope = useScope();
+  const off = useQuery(appQuery(scope.app)).data?.enabled === false;
   const [open, setOpen] = useState(false);
   const form = useForm({ resolver: zodResolver(schema), defaultValues: { comment: "" } });
   return (
@@ -35,9 +38,9 @@ export function KillDialog({ flagKey, killed, compact }: { flagKey: string; kill
         setOpen(next);
       }}
       title={killed ? t("flags.restoreTitle", { key: flagKey }) : t("flags.killTitle", { key: flagKey })}
-      description={killed ? t("flags.restoreHint", { env: scope.env }) : t("flags.killHint", { env: scope.env })}
+      description={off ? t(killed ? "flags.restoreOff" : "flags.killOff") : t(killed ? "flags.restoreHint" : "flags.killHint", { env: scope.env })}
       submitLabel={killed ? t("flags.restore") : t("flags.killNow")}
-      done={killed ? t("flags.restoredDone") : t("flags.killedDone")}
+      done={t(killed ? (off ? "flags.restoredOff" : "flags.restoredDone") : off ? "flags.killedOff" : "flags.killedDone")}
       destructive={!killed}
       onSubmit={({ comment }) => api.post(envPath(scope, `/flags/${enc(flagKey)}:kill`), { killed: !killed, comment })}
     >

@@ -20,6 +20,9 @@ type Admin struct {
 	adminv1.UnimplementedAdminServiceServer
 	Service *settings.Service
 	Auth    *Auth
+	// Stale tells which environments of an app this replica does not serve the
+	// latest release of. Nil tells of none.
+	Stale func(app string) []appflags.Stale
 }
 
 // timestamp leaves out the zero time.
@@ -44,11 +47,16 @@ func problem(err error) string {
 
 func (s *Admin) app(a settings.App, all settings.Everything) *adminv1.App {
 	out := &adminv1.App{
-		AppId: a.ID, Enabled: a.Enabled, Console: a.ID == s.Auth.ConsoleApp, WardKeyHint: a.WardKeyHint, Revision: a.Revision,
+		AppId: a.ID, Enabled: a.Enabled, EventsOnly: a.EventsOnly, Console: a.ID == s.Auth.ConsoleApp, WardKeyHint: a.WardKeyHint, Revision: a.Revision,
 		CreateTime: timestamp(a.CreateTime), UpdateTime: timestamp(a.UpdateTime),
 	}
 	if _, err := a.OpenWardKey(s.Service.Secrets); err != nil {
 		out.WardKeyProblem = problem(err)
+	}
+	if s.Stale != nil {
+		for _, x := range s.Stale(a.ID) {
+			out.StaleFlags = append(out.StaleFlags, &adminv1.StaleFlags{Env: x.Env, Since: timestamp(x.Since), VersionInUse: x.InUse, UnreadableVersion: x.Unreadable})
+		}
 	}
 	for _, k := range all.Keys {
 		if k.App == a.ID {
@@ -65,7 +73,7 @@ func (s *Admin) app(a settings.App, all settings.Everything) *adminv1.App {
 
 func (s *Admin) webhook(w settings.Webhook) *adminv1.Webhook {
 	e := w.Shown()
-	out := &adminv1.Webhook{Enabled: w.Enabled, Url: e.URL, EventTypes: e.Events, SecretHint: w.Hints["secret"], Revision: w.Revision, UpdateTime: timestamp(w.UpdateTime)}
+	out := &adminv1.Webhook{Enabled: w.Enabled, UrlHint: w.Hints["url"], EventTypes: e.Events, SecretHint: w.Hints["secret"], Revision: w.Revision, UpdateTime: timestamp(w.UpdateTime)}
 	if e.PreviousUntil.After(time.Now()) {
 		out.PreviousSecretUntil = timestamp(e.PreviousUntil)
 	}
@@ -122,7 +130,7 @@ func (s *Admin) change(ctx context.Context, id string, fn func(by appflags.Actor
 }
 
 func (s *Admin) CreateApp(ctx context.Context, r *adminv1.CreateAppRequest) (*adminv1.App, error) {
-	return s.change(ctx, r.GetAppId(), func(by appflags.Actor) error { return s.Service.CreateApp(ctx, by, r.GetAppId()) })
+	return s.change(ctx, r.GetAppId(), func(by appflags.Actor) error { return s.Service.CreateApp(ctx, by, r.GetAppId(), r.GetEventsOnly()) })
 }
 
 func (s *Admin) EnableApp(ctx context.Context, r *adminv1.EnableAppRequest) (*adminv1.App, error) {
@@ -131,6 +139,27 @@ func (s *Admin) EnableApp(ctx context.Context, r *adminv1.EnableAppRequest) (*ad
 
 func (s *Admin) DisableApp(ctx context.Context, r *adminv1.DisableAppRequest) (*adminv1.App, error) {
 	return s.change(ctx, r.GetAppId(), func(by appflags.Actor) error { return s.Service.SwitchApp(ctx, by, r.GetAppId(), false) })
+}
+
+func (s *Admin) SetEventsOnly(ctx context.Context, r *adminv1.SetEventsOnlyRequest) (*adminv1.App, error) {
+	return s.change(ctx, r.GetAppId(), func(by appflags.Actor) error {
+		return s.Service.SetEventsOnly(ctx, by, r.GetAppId(), r.GetEventsOnly())
+	})
+}
+
+func (s *Admin) ListDeletedApps(ctx context.Context, _ *adminv1.ListDeletedAppsRequest) (*adminv1.ListDeletedAppsResponse, error) {
+	if _, err := s.Auth.Admit(ctx); err != nil {
+		return nil, err
+	}
+	list, err := s.Service.DeletedApps(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := &adminv1.ListDeletedAppsResponse{}
+	for _, d := range list {
+		out.Apps = append(out.Apps, &adminv1.DeletedApp{AppId: d.App, DeleteTime: timestamp(d.Time), DeletedBy: d.By})
+	}
+	return out, nil
 }
 
 func (s *Admin) DeleteApp(ctx context.Context, r *adminv1.DeleteAppRequest) (*adminv1.DeleteAppResponse, error) {

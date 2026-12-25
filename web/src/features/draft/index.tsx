@@ -26,7 +26,7 @@ import { PageHeader } from "@/components/page-header";
 import { useSession } from "@/context/session";
 import { ShiftSection } from "@/features/flags/shift-flow";
 import { docText, flagText, parseDoc } from "@/lib/doc";
-import { discardDraft, publishDraft, saveDraft, type Workspace, workspaceQuery } from "@/lib/queries";
+import { appQuery, discardDraft, publishDraft, saveDraft, type Workspace, workspaceQuery } from "@/lib/queries";
 import { useScope } from "@/lib/scope";
 
 // DraftPage is what publishing would change, flag by flag, and where it
@@ -148,6 +148,7 @@ function Publish({ w, count }: { w: Workspace; count: number }) {
   const scope = useScope();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  const off = useQuery(appQuery(scope.app)).data?.enabled === false;
   const [seen, setSeen] = useState(w);
   const form = useForm({ resolver: zodResolver(schema), defaultValues: { comment: "" } });
   return (
@@ -166,9 +167,9 @@ function Publish({ w, count }: { w: Workspace; count: number }) {
         setOpen(next);
       }}
       title={t("draft.publishTitle", { version: seen.active.version + 1, env: scope.env })}
-      description={t("draft.publishHint", { count })}
+      description={off ? t("draft.publishOff") : t("draft.publishHint", { count })}
       submitLabel={t("draft.publish")}
-      done={t("draft.published")}
+      done={t(off ? "draft.publishedOff" : "draft.published")}
       onSubmit={async ({ comment }) => {
         const r = await publishDraft(scope, seen, comment);
         void navigate({ to: scope.to(`releases/${r.version}`) });

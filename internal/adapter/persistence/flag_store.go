@@ -5,11 +5,13 @@ package persistence
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/luminyra/cask"
 	appflags "github.com/luminyra/mast/internal/application/flags"
 	domain "github.com/luminyra/mast/internal/domain/flags"
+	"github.com/luminyra/vane"
 )
 
 // FlagStore implements application/flags.Store on PostgreSQL.
@@ -31,6 +33,16 @@ func (s *FlagStore) Tx(ctx context.Context, appID, env string, fn func(context.C
 	})
 }
 
+// storedDocument parses what the database has. That it cannot be read is no
+// fault of who asks, which the error of ParseDocument would say.
+func storedDocument(raw string) (vane.Document, string, error) {
+	doc, canon, _, err := domain.ParseDocument(raw)
+	if err != nil {
+		err = fmt.Errorf("the stored document cannot be read: %v", err) //nolint:errorlint // For the reason above.
+	}
+	return doc, canon, err
+}
+
 type draftRow struct {
 	AppID        string    `db:"app_id"`
 	Env          string    `db:"env"`
@@ -42,7 +54,7 @@ type draftRow struct {
 }
 
 func (r draftRow) toDomain() (domain.Draft, error) {
-	doc, canon, _, err := domain.ParseDocument(r.DocumentJSON)
+	doc, canon, err := storedDocument(r.DocumentJSON)
 	if err != nil {
 		return domain.Draft{}, err
 	}
@@ -70,7 +82,7 @@ type releaseRow struct {
 }
 
 func (r releaseRow) toDomain() (domain.Release, error) {
-	doc, canon, _, err := domain.ParseDocument(r.DocumentJSON)
+	doc, canon, err := storedDocument(r.DocumentJSON)
 	if err != nil {
 		return domain.Release{}, err
 	}

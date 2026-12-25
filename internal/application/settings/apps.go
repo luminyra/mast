@@ -3,6 +3,7 @@ package settings
 import (
 	"context"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/luminyra/conf/stored"
@@ -14,6 +15,7 @@ var (
 	errNoApp      = fault.NotFound("mast does not serve an app with this ID")
 	errAppUsed    = fault.Precondition("something is stored of this app, such as flags or events: turn it off instead")
 	errNoWard     = fault.Unavailable("ward does not answer: try again when it does")
+	errEventsOnly = fault.Precondition("mast only takes the platform's events of this app: allow more for it first")
 	errAppUnknown = fault.Invalid("ward has no app with this ID", nil)
 )
 
@@ -31,7 +33,7 @@ func ValidateApp(id string) error {
 func (s *Service) Apps(ctx context.Context) (Everything, error) { return s.Store.Everything(ctx) }
 
 // CreateApp adds an app, once ward says that it has it.
-func (s *Service) CreateApp(ctx context.Context, by appflags.Actor, id string) error {
+func (s *Service) CreateApp(ctx context.Context, by appflags.Actor, id string, eventsOnly bool) error {
 	if err := ValidateApp(id); err != nil {
 		return err
 	}
@@ -44,7 +46,7 @@ func (s *Service) CreateApp(ctx context.Context, by appflags.Actor, id string) e
 		}
 	}
 	return s.change(ctx, func(ctx context.Context, revision int64) error {
-		return s.AddApp(ctx, by, App{ID: id, Enabled: true}, revision)
+		return s.AddApp(ctx, by, App{ID: id, Enabled: true, EventsOnly: eventsOnly}, revision)
 	})
 }
 
@@ -61,7 +63,7 @@ func (s *Service) AddApp(ctx context.Context, by appflags.Actor, a App, revision
 	if err := s.Store.AddApp(ctx, a); err != nil {
 		return err
 	}
-	return s.record(ctx, by, a.ID, ActionCreateApp, resourceApp, a.ID, nil)
+	return s.record(ctx, by, a.ID, ActionCreateApp, resourceApp, a.ID, map[string]any{"events_only": a.EventsOnly})
 }
 
 // app returns an app to change.
@@ -97,6 +99,54 @@ func (s *Service) SwitchApp(ctx context.Context, by appflags.Actor, id string, o
 	})
 }
 
+// SetEventsOnly limits an app to the platform's events, or takes that back.
+func (s *Service) SetEventsOnly(ctx context.Context, by appflags.Actor, id string, only bool) error {
+	return s.change(ctx, func(ctx context.Context, revision int64) error {
+		a, err := s.app(ctx, id)
+		if err != nil || a.EventsOnly == only {
+			return err
+		}
+		action := ActionNotEventsOnly
+		if only {
+			action = ActionEventsOnly
+			keys, err := s.Store.Keys(ctx, id)
+			if err != nil {
+				return err
+			}
+			_, webhook, err := s.Store.Webhook(ctx, id)
+			if err != nil {
+				return err
+			}
+			if len(keys) > 0 || webhook {
+				return fault.Precondition("the app has keys or a webhook: revoke and remove them first")
+			}
+		}
+		a.EventsOnly = only
+		return s.saveApp(ctx, by, a, revision, action)
+	})
+}
+
+// DeletedApps returns the apps that were deleted and are not served again.
+func (s *Service) DeletedApps(ctx context.Context) ([]Done, error) {
+	list, err := s.Audit.Last(ctx, ActionDeleteApp, 100)
+	if err != nil {
+		return nil, err
+	}
+	apps, err := s.Store.Apps(ctx)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	for _, a := range apps {
+		seen[a.ID] = true
+	}
+	return slices.DeleteFunc(list, func(d Done) bool {
+		again := seen[d.App]
+		seen[d.App] = true
+		return again
+	}), nil
+}
+
 // DeleteApp deletes an app that nothing is stored of. Any other stays, turned
 // off: when ward deletes its users, they must go from what is stored.
 func (s *Service) DeleteApp(ctx context.Context, by appflags.Actor, id string) error {
@@ -117,10 +167,15 @@ func (s *Service) DeleteApp(ctx context.Context, by appflags.Actor, id string) e
 	})
 }
 
-// ValidateWardKey checks that key looks like a secret key of ward's.
+// WardKeyPrefix starts the secret keys of ward's that only read. mast needs no
+// more, and any other could give a user of the app any role.
+const WardKeyPrefix = "rk_"
+
+// ValidateWardKey checks that key looks like a secret key of ward's that only
+// reads.
 func ValidateWardKey(key string) error {
-	if !strings.HasPrefix(key, "sk_") && !strings.HasPrefix(key, "rk_") || len(key) > 256 || strings.ContainsFunc(key, func(r rune) bool { return r <= ' ' || r > '~' }) {
-		return fault.Invalid("key must be one of the app's secret keys at ward, which start with sk_ or, for one that only reads, rk_", nil)
+	if !strings.HasPrefix(key, WardKeyPrefix) || len(key) > 256 || strings.ContainsFunc(key, func(r rune) bool { return r <= ' ' || r > '~' }) {
+		return fault.Invalid("key must be a secret key of the app at ward that only reads, which starts with rk_", nil)
 	}
 	return nil
 }

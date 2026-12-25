@@ -44,7 +44,7 @@ export function Webhook({ app }: { app: App }) {
             align="end"
             items={[
               [t("settings.status"), w.enabled ? <Badge variant="success">{t("settings.on")}</Badge> : <Badge variant="secondary" className="h-6 px-2.5">{t("apps.off")}</Badge>],
-              [t("webhook.url"), <span className="font-mono text-[13px] break-all">{w.url || "—"}</span>],
+              [t("webhook.url"), <span className="font-mono text-[13px] break-all">{w.urlHint || "—"}</span>],
               [t("nav.pages.events"), w.eventTypes?.length ? <span className="flex flex-wrap justify-end gap-1.5">{w.eventTypes.map((e) => <Badge key={e} variant="secondary" className="font-mono">{e}</Badge>)}</span> : t("settings.everyEvent")],
               [t("webhook.secret"), <span className="font-mono text-[13px]">{w.secretHint || "—"}</span>],
               w.previousSecretUntil ? [t("webhook.previous"), <When value={w.previousSecretUntil} />] : false,
@@ -78,8 +78,8 @@ export function Webhook({ app }: { app: App }) {
 function Edit({ app, hook, onMade }: { app: string; hook?: Hook; onMade: (secret: string) => void }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const values = () => ({ enabled: hook?.enabled ?? true, url: hook?.url ?? "", events: picked(hook?.eventTypes) });
-  const form = useForm({ resolver: zodResolver(z.object({ enabled: z.boolean(), url: z.string().trim().min(1), events: z.array(z.string()).min(1, { error: () => t("webhook.pickOne") }) })), defaultValues: values() });
+  const values = () => ({ enabled: hook?.enabled ?? true, url: "", events: picked(hook?.eventTypes) });
+  const form = useForm({ resolver: zodResolver(z.object({ enabled: z.boolean(), url: hook && !hook.problem ? z.string().trim() : z.string().trim().min(1), events: z.array(z.string()).min(1, { error: () => t("webhook.pickOne") }) })), defaultValues: values() });
   const url = useWatch({ control: form.control, name: "url" });
   return (
     <FormDialog
@@ -96,8 +96,8 @@ function Edit({ app, hook, onMade }: { app: string; hook?: Hook; onMade: (secret
         if (secret) onMade(secret);
       }}
     >
-      <TextField control={form.control} name="url" label={t("webhook.url")} description={t("webhook.urlHint")} mono placeholder="https://shop.example.com/hooks/mast" />
-      {hook && (hook.problem || url.trim() !== hook.url) && <Note tone="warning">{t("webhook.newSecret")}</Note>}
+      <TextField control={form.control} name="url" label={t("webhook.url")} description={t(hook && !hook.problem ? "webhook.urlKeep" : "webhook.urlHint")} mono placeholder={hook?.urlHint || "https://shop.example.com/hooks/mast"} />
+      {hook && (hook.problem || url.trim()) && <Note tone="warning">{t("webhook.newSecret")}</Note>}
       <FormField control={form.control} name="events" label={t("nav.pages.events")}>
         {(field) => <CheckList value={field.value} onChange={field.onChange} items={eventTypes.map((value) => ({ value, label: t(`webhook.types.${value.replaceAll(".", "_") as "flag_killed"}`), hint: value }))} />}
       </FormField>

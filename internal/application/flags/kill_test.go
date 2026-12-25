@@ -53,7 +53,7 @@ func (e env) rollback(version int64) domain.Release {
 // that waits for it, in an evaluation and in a client's snapshot.
 func (e env) want(when string, killed bool) {
 	e.Helper()
-	rel, changed, err := e.svc.PollRelease(e.Context(), "shop", "prod", e.live().Version-1, time.Second, nil)
+	rel, changed, err := poll(e.Context(), e.svc, "shop", e.live().Version-1, time.Second)
 	if err != nil || !changed || rel.Document.Flags["pay"].Killed != killed {
 		e.Errorf("%s: a backend gets %s, %v, want killed = %v", when, rel.RawJSON, err, killed)
 	}

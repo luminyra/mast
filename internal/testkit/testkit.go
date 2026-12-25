@@ -120,7 +120,7 @@ func Start() (_ *Harness, err error) {
 	h.Settings = &settings.Service{Store: h.Store, Secrets: h.Secrets, Audit: aud, Changed: h.Live.Changed}
 	by := appflags.Actor{Kind: "system", ID: "test"}
 	for _, app := range apps {
-		if err := h.Settings.CreateApp(context.Background(), by, app); err != nil {
+		if err := h.Settings.CreateApp(context.Background(), by, app, false); err != nil {
 			return nil, err
 		}
 	}
@@ -183,7 +183,7 @@ func Start() (_ *Harness, err error) {
 			return mastv1.RegisterExperimentServiceTrans(h.server.Gateway(), &rpc.Experiments{Service: h.Exps, Auth: auth})
 		},
 		func() error {
-			return adminv1.RegisterAdminServiceTrans(h.server.Gateway(), &rpc.Admin{Service: h.Settings, Auth: auth})
+			return adminv1.RegisterAdminServiceTrans(h.server.Gateway(), &rpc.Admin{Service: h.Settings, Auth: auth, Stale: h.Flags.Stale})
 		},
 		func() error { return h.server.Start(context.Background()) },
 	} {

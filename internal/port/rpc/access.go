@@ -20,9 +20,14 @@ type Access struct {
 	ReadKey bool
 	// Own opens it to every user of the app, about themselves alone.
 	Own bool
+	// WhenOff leaves it open to the keys of an app that is turned off. The
+	// handler looks at Grant.AppOff.
+	WhenOff bool
+	// Deleted opens it for apps that mast does not serve, to who sets up apps.
+	Deleted bool
 	// People closes it to the keys of apps: it is about how mast is set up.
-	// Settings is for calls that change that, and does so too. They take one of
-	// Auth's SettingsRoles besides.
+	// Settings is for calls that change that or tell of what is gone, and does so
+	// too. They take one of Auth's SettingsRoles besides.
 	People, Settings bool
 }
 
@@ -50,12 +55,12 @@ var Methods = map[string]Access{
 	mastv1.FlagService_PublishRelease_FullMethodName:  {Role: Publisher},
 	mastv1.FlagService_RollbackRelease_FullMethodName: {Role: Publisher},
 	mastv1.FlagService_KillFlag_FullMethodName:        {Role: Publisher},
-	mastv1.FlagService_PollRelease_FullMethodName:     {Role: Viewer, ReadKey: true},
+	mastv1.FlagService_PollRelease_FullMethodName:     {Role: Viewer, ReadKey: true, WhenOff: true},
 	mastv1.FlagService_Evaluate_FullMethodName:        {Role: Viewer, ReadKey: true},
 	mastv1.FlagService_Snapshot_FullMethodName:        {Role: Viewer, ReadKey: true, Own: true},
 	mastv1.FlagService_ReportInstance_FullMethodName:  {Role: Editor, ReadKey: true},
 	mastv1.FlagService_ListInstances_FullMethodName:   {Role: Viewer},
-	mastv1.FlagService_ListAudit_FullMethodName:       {Role: Viewer},
+	mastv1.FlagService_ListAudit_FullMethodName:       {Role: Viewer, Deleted: true},
 
 	mastv1.EventService_IngestEvents_FullMethodName:      {Role: Editor, ReadKey: true, Own: true},
 	mastv1.EventService_AliasIdentity_FullMethodName:     {Role: Editor, ReadKey: true, Own: true},
@@ -80,6 +85,8 @@ var Methods = map[string]Access{
 	adminv1.AdminService_CreateApp_FullMethodName:           {Role: Viewer, Settings: true},
 	adminv1.AdminService_EnableApp_FullMethodName:           {Role: Viewer, Settings: true},
 	adminv1.AdminService_DisableApp_FullMethodName:          {Role: Viewer, Settings: true},
+	adminv1.AdminService_SetEventsOnly_FullMethodName:       {Role: Viewer, Settings: true},
+	adminv1.AdminService_ListDeletedApps_FullMethodName:     {Role: Viewer, Settings: true},
 	adminv1.AdminService_DeleteApp_FullMethodName:           {Role: Viewer, Settings: true},
 	adminv1.AdminService_SetWardKey_FullMethodName:          {Role: Viewer, Settings: true},
 	adminv1.AdminService_CreateAppKey_FullMethodName:        {Role: Viewer, Settings: true},

@@ -97,8 +97,8 @@ func (f *fixture) key(key string) bool {
 func TestABrokenWebhookIsKeptApart(t *testing.T) {
 	for name, spoil := range map[string]func(w *settings.Webhook){
 		"no JSON":         func(w *settings.Webhook) { w.Problem = settings.ErrUnreadable },
-		"another address": func(w *settings.Webhook) { w.Plain = map[string]string{"url": "https://evil.example.com"} },
-		"another setting": func(w *settings.Webhook) { w.Plain = map[string]string{"url": w.Plain["url"], "color": "red"} },
+		"another event":   func(w *settings.Webhook) { w.Plain = map[string]string{"events": "event.ingested"} },
+		"another setting": func(w *settings.Webhook) { w.Plain = map[string]string{"color": "red"} },
 		"another version": func(w *settings.Webhook) { w.Revision++ },
 		"no secret":       func(w *settings.Webhook) { w.Sealed = "" },
 	} {
@@ -114,8 +114,8 @@ func TestABrokenWebhookIsKeptApart(t *testing.T) {
 		}
 		_ = f.store.SaveApp(t.Context(), settings.App{ID: "blog"})
 		f.look()
-		if on, served := f.use.App("blog"); on || !served || f.key("mk_blog") || !f.key("mk_shop") {
-			t.Errorf("%s: blog is on %v, served %v, or a key is wrong", name, on, served)
+		if app := f.use.App("blog"); app.Enabled || !app.Served || f.key("mk_blog") || !f.key("mk_shop") {
+			t.Errorf("%s: blog is %+v, or a key is wrong", name, app)
 		}
 
 		// After a start there is none from before: its events wait.
@@ -136,13 +136,13 @@ func TestTheDatabaseIsAway(t *testing.T) {
 	f.store.away = true
 	_ = f.store.SaveApp(t.Context(), settings.App{ID: "shop"})
 	f.use.Changed(t.Context())
-	if on, _ := f.use.App("shop"); !on || !f.key("mk_shop") {
+	if !f.use.App("shop").Enabled || !f.key("mk_shop") {
 		t.Error("shop is gone with the database")
 	}
 	f.store.away = false
 	_, _ = f.store.Touch(t.Context())
 	f.use.Changed(t.Context())
-	if on, _ := f.use.App("shop"); on {
+	if f.use.App("shop").Enabled {
 		t.Error("the change was not taken once the database was back")
 	}
 }

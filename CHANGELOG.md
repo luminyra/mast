@@ -64,6 +64,7 @@ All notable changes to mast are documented in this file.
   CREATE TABLE apps (
       app_id        TEXT PRIMARY KEY,
       enabled       BOOLEAN NOT NULL DEFAULT true,
+      events_only   BOOLEAN NOT NULL DEFAULT false,
       ward_key      TEXT NOT NULL DEFAULT '',
       ward_key_hint TEXT NOT NULL DEFAULT '',
       revision      BIGINT NOT NULL,
@@ -100,7 +101,7 @@ All notable changes to mast are documented in this file.
       revision BIGINT NOT NULL
   );
   INSERT INTO settings_revision (revision) VALUES (1);
-  UPDATE cask_migrations SET checksum = '64119e6a89dcf682c8bdc704fd93a1b14ac25aeb8d24f95fdc2d5fd07a379ff3' WHERE version = 1;
+  UPDATE cask_migrations SET checksum = 'f73b9036ef18c19f19f9da8f5d0bf96a046e019117686649983142c86740529d' WHERE version = 1;
   COMMIT;
   ```
 
@@ -115,9 +116,12 @@ All notable changes to mast are documented in this file.
 
 ### Added
 
-- **Apps, their keys and webhooks are set up in the console**, and hold within about a second, without a restart. They are in the database, and `mast.admin.v1.AdminService` under `/v1/admin/apps` changes them. Keys are made by mast, shown once and kept as digests. An app can be turned off, which is `MAST_APP_DISABLED` to its keys and users. See [Apps](README.md#apps).
+- **Apps, their keys and webhooks are set up in the console**, and hold within about a second, without a restart. They are in the database, and `mast.admin.v1.AdminService` under `/v1/admin/apps` changes them. Keys are made by mast, shown once and kept as digests. An app can be turned off, which is `MAST_APP_DISABLED` to its keys and users, or be limited to the platform's events, for apps that people operate services with. See [Apps](README.md#apps).
 - The role `mast.settings` (`auth.settings_roles`, `MAST_AUTH_SETTINGS_ROLES`), which it takes to set up apps. A publisher may not without it. `/v1/me` says `settings`.
 - `mast import` moves the apps out of a configuration file from before, once, and `mast keygen` makes the key of `[secrets]`, which seals what mast keeps of others' secrets.
+- A kill switch reaches the backends of an app that is turned off. They learn which flags are killed and nothing else, with this SDK: `PollRelease` has `killed_flags` and `app_disabled` for it. Backends with an older SDK go on as they are.
+- `mast_flags_stale_duration_seconds`, for how long the latest release of an environment has not been served, and `mast_flags_unreadable`, how many environments have one that cannot be read. The latter is an ERROR in the log and a notice in the console.
+- `/v1/admin/deletedApps` lists the apps that were deleted, whose audit logs who sets up apps can still read.
 - Webhooks have signing secrets that mast makes, and that can be rotated while the one before still signs for up to 7 days.
 - Flags are answered while the database is away: snapshots and evaluations have the release that the replica served last. They failed before.
 - `auth.viewer_roles`, `auth.editor_roles` and `auth.publisher_roles` name the roles in the ward app of `auth.console_app` that make somebody a viewer, an editor or a publisher in mast. The defaults take `mast.viewer`, `mast.editor` and `mast.publisher` besides the names of before, so nothing changes until you set them. In an app that several services share, give people only the new names, and [stop taking the plain ones](README.md#the-consoles-app): a `publisher` there could publish in every service. An older mast refuses the three settings: take them out before going back.
@@ -147,6 +151,9 @@ All notable changes to mast are documented in this file.
 - `mast key` makes operator keys alone, with `-operator`; `mast check` no longer counts apps.
 - Platform streams take the events of the apps in the database, as they are when an event comes.
 - `/v1/apps/{app_id}/settings` no longer has `keys` and `webhook`: `AdminService` has them.
+- Releases and the audit log name the key that made a change, `key:<app>/<name>`; before, all keys of an app were `key:<app>`. Names are unique in an app.
+- A key of an app at ward must only read, `rk_`, which takes ward's of 26 December 2026 or later. `mast import` leaves out one that starts with `sk_` and says so.
+- A webhook's address is kept as a secret, and only its host and end are shown.
 - A backend that waits for a release is refused within seconds when its key is revoked.
 - `ward.user.*` events have no `phone_verified`, which ward no longer tells, and `ward.user.deleted` has no properties. Those stored before keep theirs.
 - mast starts without NATS and stays ready while it is away. It went out of service with it, though flags and events need only PostgreSQL, and did not start. Its subscriptions are made when NATS comes, and an account that NATS refuses no longer stops the start: the metric and the log tell.

@@ -15,7 +15,7 @@ import { useTranslation } from "react-i18next";
 import { PageHeader } from "@/components/page-header";
 import { useSession } from "@/context/session";
 import { Keys } from "@/features/settings/keys";
-import { Delete, Status } from "@/features/settings/status";
+import { Delete, EventsOnly, Status } from "@/features/settings/status";
 import { WardKey } from "@/features/settings/ward-key";
 import { Webhook } from "@/features/settings/webhook";
 import { goDuration } from "@/lib/format";
@@ -41,7 +41,8 @@ export function SettingsPage() {
       <ErrorAlert error={s.error ?? q.error} className="mb-4" />
       <Settings>
         {a && <Status app={a} />}
-        <Row title={t("settings.connect")} description={t("settings.connectHint")}>
+        {a && <EventsOnly app={a} />}
+        {!a?.eventsOnly && <Row title={t("settings.connect")} description={t("settings.connectHint")}>
           <div className="flex flex-col gap-5">
             <Facts
               align="end"
@@ -54,12 +55,12 @@ export function SettingsPage() {
             <Code title={t("settings.snapshot")} text={`GET ${edge(config.server, scope.app)}/envs/${encodeURIComponent(scope.env)}/snapshot`} />
             <Code title={t("settings.ingest")} text={`POST ${edge(config.server, scope.app)}/events`} />
           </div>
-        </Row>
+        </Row>}
         {s.isPending && <Skeleton className="my-8 h-60 w-full rounded-xl" />}
         {d && (
           <>
-            <Keys key={scope.app} envs={d.envs} />
-            {a && <Webhook key={`webhook ${scope.app}`} app={a} />}
+            {a && !a.eventsOnly && <Keys key={scope.app} envs={d.envs} />}
+            {a && !a.eventsOnly && <Webhook key={`webhook ${scope.app}`} app={a} />}
             {a && <WardKey key={`ward ${scope.app}`} app={a} />}
             <Row title={t("settings.stream")} description={t("settings.streamHint")}>
               <Facts

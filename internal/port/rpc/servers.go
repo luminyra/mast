@@ -204,14 +204,19 @@ func (s *Flags) PollRelease(ctx context.Context, r *mastv1.PollReleaseRequest) (
 	if _, err := s.Auth.Require(ctx, r.GetAppId(), r.GetEnv()); err != nil {
 		return nil, err
 	}
-	still := func() error { return s.Auth.Still(ctx, r.GetAppId(), r.GetEnv()) }
-	rel, changed, err := s.Service.PollRelease(ctx, r.GetAppId(), r.GetEnv(), r.GetSinceVersion(), time.Duration(r.GetWaitSeconds())*time.Second, still)
+	got, err := s.Service.PollRelease(ctx, r.GetAppId(), r.GetEnv(), appflags.Poll{
+		Since: r.GetSinceVersion(), Killed: r.GetKilledFlags(), Wait: time.Duration(r.GetWaitSeconds()) * time.Second,
+		Allowed: func() (bool, error) {
+			who, err := s.Auth.Still(ctx, r.GetAppId(), r.GetEnv())
+			return !who.AppOff, err
+		},
+	})
 	if err != nil {
 		return nil, err
 	}
-	resp := &mastv1.PollReleaseResponse{Changed: changed}
-	if changed {
-		resp.Release = releaseToPB(rel)
+	resp := &mastv1.PollReleaseResponse{Changed: got.Changed, AppDisabled: got.Off, KilledFlags: got.Killed}
+	if got.Changed {
+		resp.Release = releaseToPB(got.Release)
 	}
 	return resp, nil
 }

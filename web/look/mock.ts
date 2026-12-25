@@ -12,11 +12,12 @@ const uid = (n: number) => `01a2a202-8db2-72e1-b280-${(0x2527dc3780 + n * 7919).
 // ward's word on its apps: the first has an icon, and that of the second
 // cannot be had.
 const shop = "01a2a202-8d43-7a49-bd6d-8588e016ad4d";
+const desk = "01a2a202-8d5f-7be0-8d1c-5f0e9a7b3c21"; // whose events alone are taken
 const notes = "01a2a202-8d51-76f5-a2d8-edf9261bb394";
 const wardApps = (url: URL) => ({ apps: [{ app_id: shop, name: "山隅书店" }, { app_id: notes, name: "Fieldnotes" }].filter((a) => url.searchParams.getAll("app_id").includes(a.app_id)).map((a) => ({ ...a, icon_url: `${url.origin}/oauth2/apps/${a.app_id}/icon/look/128.png` })) });
 const wardIcon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#0f766e"/><path d="M12 20l18 5v24l-18-5zM52 20l-18 5v24l18-5z" fill="#fff"/></svg>';
 
-const me = { subject: uid(99), name: "林夏", role: "publisher", via: "ward", apps: [shop, notes], settings: true };
+const me = { subject: uid(99), name: "林夏", role: "publisher", via: "ward", apps: [shop, notes, desk], settings: true };
 
 type Doc = { flags: Record<string, Record<string, unknown>> };
 const live: Doc = {
@@ -161,8 +162,9 @@ const keys = [
   { keyId: "k3", name: "发布脚本", kind: "APP_KEY_KIND_PUBLISH", env: "", hint: "••••Qx7d", createTime: at(12), createdBy: uid(3) },
 ];
 const apps = [
-  { appId: shop, enabled: true, keyCount: 3, webhook: { enabled: true, url: "https://api.bookshop.example.com/hooks/mast", eventTypes: ["flag.killed", "flag.release.published"], secretHint: "••••pQ8=", previousSecretUntil: at(-0.6), revision: "31", updateTime: at(2) }, wardKeyHint: "••••w9Kd", revision: "31", createTime: at(60), updateTime: at(2) },
-  { appId: notes, enabled: false, console: true, keyCount: 0, webhook: { enabled: true, url: "https://fieldnotes.example.com/mast", secretHint: "••••Zk1=", revision: "20", problem: "The stored secret cannot be opened: the key that sealed it is gone, or what is beside it was changed in the database.", updateTime: at(9) }, wardKeyProblem: "The stored secret cannot be opened.", wardKeyHint: "••••1aBc", revision: "20", createTime: at(50), updateTime: at(9) },
+  { appId: shop, enabled: true, keyCount: 3, webhook: { enabled: true, urlHint: "https://api.bookshop.example.com/••••mast", eventTypes: ["flag.killed", "flag.release.published"], secretHint: "••••pQ8=", previousSecretUntil: at(-0.6), revision: "31", updateTime: at(2) }, wardKeyHint: "••••w9Kd", revision: "31", createTime: at(60), updateTime: at(2) },
+  { appId: notes, enabled: false, staleFlags: [{ env: "prod", since: at(0, 0.4), versionInUse: "40", unreadableVersion: "41" }], console: true, keyCount: 0, webhook: { enabled: true, urlHint: "https://fieldnotes.example.com/••••", secretHint: "••••Zk1=", revision: "20", problem: "The stored secret cannot be opened: the key that sealed it is gone, or what is beside it was changed in the database.", updateTime: at(9) }, wardKeyProblem: "The stored secret cannot be opened.", wardKeyHint: "••••1aBc", revision: "20", createTime: at(50), updateTime: at(9) },
+  { appId: desk, enabled: true, eventsOnly: true, revision: "33", createTime: at(5), updateTime: at(5) },
 ];
 
 interface Asked {
@@ -179,11 +181,12 @@ function answer(method: string, url: URL, body: Asked, fresh: boolean): unknown 
   const p = decodeURIComponent(url.pathname).replace(/^\/v1/, "");
   if (p === "/login") return { ward: { issuer: url.origin, clientId: "look" } };
   if (p === "/me") return me;
+  if (p === "/admin/deletedApps") return { apps: fresh ? [] : [{ appId: "01a2a202-0000-7000-8000-000000000001", deleteTime: at(3), deletedBy: uid(2) }] };
   const [, id, more = ""] = /^\/admin\/apps(?:\/([^/:]+))?(.*)$/.exec(p) ?? [];
   if (p.startsWith("/admin/")) {
     if (method === "GET" && !id) return { apps };
     if (more === "/keys") return method === "GET" ? { keys: id === shop ? keys : [] } : { key: keys[0], secret: "mr_look" };
-    if (more.startsWith("/webhook") && method !== "DELETE") return { webhook: apps[0].webhook, ...(body.url !== apps[0].webhook.url && { secret: "whsec_look" }) };
+    if (more.startsWith("/webhook") && method !== "DELETE") return { webhook: apps[0].webhook, ...(body.url !== "" && { secret: "whsec_look" }) };
     return method === "GET" ? apps.find((a) => a.appId === id) : {};
   }
   const rest = /^\/apps\/[^/]+(\/.*)$/.exec(p)?.[1] ?? "";

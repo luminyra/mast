@@ -147,6 +147,7 @@ func registerService(c *ioc.Container) {
 				return nil
 			}, nil),
 			srv.Worker("follow-settings", use.Run),
+			srv.Worker("flags-catch-up", c.Need[*appflags.Service]().CatchUp),
 			// Before all that makes IDs, and given up after it.
 			srv.Hook("node", node.Claim, node.Release),
 			srv.Worker("node-renewal", node.Run),
@@ -269,7 +270,7 @@ func newServer(c *ioc.Container, lifecycle *srv.App) (*rest.Server, error) {
 	if err := mastv1.RegisterExperimentServiceTrans(server.Gateway(), &rpc.Experiments{Service: c.Need[*appexp.Service](), Auth: auth}); err != nil {
 		return nil, err
 	}
-	if err := adminv1.RegisterAdminServiceTrans(server.Gateway(), &rpc.Admin{Service: c.Need[*settings.Service](), Auth: auth}); err != nil {
+	if err := adminv1.RegisterAdminServiceTrans(server.Gateway(), &rpc.Admin{Service: c.Need[*settings.Service](), Auth: auth, Stale: c.Need[*appflags.Service]().Stale}); err != nil {
 		return nil, err
 	}
 	return server, nil

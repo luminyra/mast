@@ -285,6 +285,10 @@ func wardOf(t *testing.T, app, key string, users ...string) *httptest.Server {
 		id, isUser := strings.CutPrefix(r.URL.Path, "/v1/users/")
 		_, isMachine := strings.CutPrefix(r.URL.Path, "/v1/machines/")
 		switch {
+		case r.URL.Path == "/v1/access/key" && r.Header.Get("Authorization") == "Bearer "+key:
+			_, _ = fmt.Fprintf(w, `{"appId":%q,"readOnly":true}`, app)
+		case r.URL.Path == "/v1/access/key":
+			w.WriteHeader(http.StatusUnauthorized)
 		case r.URL.Path == "/oauth2/revoke" && r.FormValue("client_id") == app && r.FormValue("client_secret") == key:
 		case r.URL.Path == "/oauth2/revoke":
 			w.WriteHeader(http.StatusUnauthorized)
@@ -318,9 +322,9 @@ func TestUserCommands(t *testing.T) {
 		guest   = "guest-7"
 		last    = "01890001-0000-7000-8000-000000000006" // made after all others
 	)
-	ward := wardOf(t, "shop", "sk_shop", here)
+	ward := wardOf(t, "shop", "rk_shop", here)
 	r, err := start(t, casktest.URL(t, "MAST_TEST_DATABASE_URL"), 22,
-		"ward.secret_keys = { shop = \"sk_shop\", other = \"sk_shop\" }\n"+shop+"[[apps]]\nid = \"other\"\n[[apps]]\nid = \"bare\"\n",
+		"ward.secret_keys = { shop = \"rk_shop\", other = \"rk_shop\" }\n"+shop+"[[apps]]\nid = \"other\"\n[[apps]]\nid = \"bare\"\n",
 		fmt.Sprintf("[operators]\nops = \"mo_test\"\n[ward]\norigin = %q\n", ward.URL))
 	if err != nil {
 		t.Fatal(err)

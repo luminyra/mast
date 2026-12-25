@@ -81,6 +81,7 @@ const routeTree = rootRoute.addChildren([
     page("/instances", lazyRouteComponent(() => import("@/features/instances"), "Instances")),
     page("/audit", lazyRouteComponent(() => import("@/features/audit"), "Audit")),
     page("/apps", lazyRouteComponent(() => import("@/features/apps"), "Apps")),
+    page("/apps/$id", lazyRouteComponent(() => import("@/features/audit"), "DeletedAudit")),
     page("/settings", lazyRouteComponent(() => import("@/features/settings"), "SettingsPage")),
   ]),
 ]);

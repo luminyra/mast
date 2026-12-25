@@ -168,18 +168,18 @@ func TestImport(t *testing.T) {
 	fresh := write("mast.toml", fmt.Sprintf("[secrets]\nkey = %q\n[database]\nurl = %q\n[ward]\norigin = \"https://ward.example.com\"\n", sealKey, database))
 	run := func(old string, args ...string) (string, error) {
 		var out strings.Builder
-		err := Import(t.Context(), append([]string{write("old.toml", old), "-config", fresh}, args...), Options{Log: &out, Lookup: func(string) (string, bool) { return "", false }}, &out)
+		err := Import(t.Context(), append([]string{write("old.toml", old), "-config", fresh, "-events-only", "blog"}, args...), Options{Log: &out, Lookup: func(string) (string, bool) { return "", false }}, &out)
 		if err != nil {
 			out.WriteString(err.Error())
 		}
-		for _, secret := range []string{"AbCdEfGh", "sk_shop", "MfKQ9r8", "mk_test"} {
+		for _, secret := range []string{"AbCdEfGh", "rk_shop", "sk_blog", "MfKQ9r8", "mk_test"} {
 			if strings.Contains(out.String(), secret) {
 				t.Errorf("the import tells %s: %s", secret, out.String())
 			}
 		}
 		return out.String(), err
 	}
-	const old = "node_id = 3\nward.secret_keys = { shop = \"sk_shop\" }\n[database]\nurl = \"postgres://elsewhere/mast\"\n" + shop +
+	const old = "node_id = 3\nward.secret_keys = { shop = \"rk_shop\", blog = \"sk_blog\" }\n[database]\nurl = \"postgres://elsewhere/mast\"\n" + shop +
 		"read_keys.prod = [\"" + readKey1 + "\"]\nwebhook = { url = \"https://hooks.example.com/in\", secret = \"" + testSecret + "\", events = [\"flag.*\"] }\n[[apps]]\nid = \"blog\"\n"
 
 	if out, err := run(old); err == nil || !strings.Contains(out, "this version's tables") {
@@ -203,7 +203,7 @@ func TestImport(t *testing.T) {
 	}
 	out, err := run(old, "-yes")
 	if err != nil || !strings.Contains(out, "app shop\n  keys        1 to publish; to read: 1 of prod\n  webhook     yes\n  ward key    yes\n  note        1 keys are shorter") ||
-		!strings.Contains(out, "app blog\n  keys        0 to publish; to read: none\n  webhook     none\n  ward key    none\n") || !strings.Contains(out, "imported 2 apps") {
+		!strings.Contains(out, "app blog\n  keys        0 to publish; to read: none\n  webhook     none\n  ward key    none\n  events only yes\n  note        its key at ward, sk_, is left out") || !strings.Contains(out, "imported 2 apps") {
 		t.Fatalf("the import = %v\n%s", err, out)
 	}
 	for _, again := range []string{old, "[[apps]]\nid = \"new\"\n[[apps]]\nid = \"blog\"\n"} {
@@ -213,7 +213,7 @@ func TestImport(t *testing.T) {
 			}
 		}
 	}
-	if n, err := db.Get[int](t.Context(), `SELECT count(*) FROM apps`); err != nil || n != 2 {
+	if n, err := db.Get[int](t.Context(), `SELECT count(*) FROM apps WHERE events_only = (app_id = 'blog') AND (ward_key <> '') = (app_id = 'shop')`); err != nil || n != 2 {
 		t.Errorf("%d apps, %v", n, err)
 	}
 
@@ -230,7 +230,8 @@ func TestImport(t *testing.T) {
 	if !strings.Contains(audit, `"import"`) || strings.Contains(audit, "hooks.example.com") {
 		t.Errorf("audited %s", audit)
 	}
-	if strings.Contains(r.log.String(), "level\":\"ERROR") || !strings.Contains(r.log.String(), "every stored secret is sealed with the current key") {
+	// Tests beside this one may log here too, through slog's default.
+	if strings.Contains(r.log.String(), "cannot be opened") || !strings.Contains(r.log.String(), "every stored secret is sealed with the current key") {
 		t.Errorf("the log says %s", r.log.String())
 	}
 }
@@ -270,7 +271,7 @@ func TestSettingsOnPostgres(t *testing.T) {
 	}
 
 	// Whoever can only write to the database gets no secret sent to them.
-	if _, err := db.Exec(t.Context(), `UPDATE app_webhooks SET settings = '{"url":"https://evil.example.com"}'; UPDATE settings_revision SET revision = revision + 1`); err != nil {
+	if _, err := db.Exec(t.Context(), `UPDATE app_webhooks SET settings = '{"events":"event.ingested"}'; UPDATE settings_revision SET revision = revision + 1`); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "the change by hand to be refused", func() bool { return strings.Contains(r.log.String(), "the settings of a webhook cannot be used") })
@@ -278,7 +279,7 @@ func TestSettingsOnPostgres(t *testing.T) {
 		t.Errorf("the console is told %s", answer)
 	}
 	if code, answer := call(t, r, "POST", hook+":rotateSecret", "mo_test", "{}"); code != http.StatusBadRequest {
-		t.Errorf("rotating the secret of an address changed by hand = %d %s", code, answer)
+		t.Errorf("rotating the secret of a webhook changed by hand = %d %s", code, answer)
 	}
 
 	// Something is stored of an app that had an event; one without goes.
@@ -356,4 +357,55 @@ func TestWebhookDelivery(t *testing.T) {
 	if d := settings.Digest(made); strings.Contains(r.log.String(), made) || strings.Contains(r.log.String(), d) {
 		t.Error("the secret is in the log")
 	}
+}
+
+// A release that the database has and that cannot be read is measured, told in
+// the console, and logged as an error, and does not make mast unready: all
+// replicas would go, with every other flag.
+func TestUnreadableReleaseIsTold(t *testing.T) {
+	t.Parallel()
+	database := casktest.URL(t, "MAST_TEST_DATABASE_URL")
+	db := openDatabase(t, database)
+	r, err := start(t, database, 37, shop, operators)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done(t, r, "POST", "/v1/apps/shop/envs/prod/releases", `{"documentJson":"{\"flags\":{\"pay\":{\"default\":\"on\"}}}"}`, "")
+	const edge = "/v1/edge/apps/shop/envs/prod/snapshot"
+	metric := func(name string) string {
+		_, all := r.internal(t, "/metrics")
+		for line := range strings.Lines(all) {
+			if strings.HasPrefix(line, name+"{") || strings.HasPrefix(line, name+" ") {
+				return line[strings.LastIndexByte(line, ' ')+1:]
+			}
+		}
+		return "absent"
+	}
+	call(t, r, "GET", edge, "", "")
+	if a, b := metric("mast_flags_stale_duration_seconds"), metric("mast_flags_unreadable"); a != "0\n" || b != "0\n" {
+		t.Errorf("stale %q, unreadable %q before", a, b)
+	}
+	if _, err := db.Exec(t.Context(), `INSERT INTO flag_releases (app_id, env, version, document_json, sha256, published_at) VALUES ('shop', 'prod', 2, '{"flags":5}', '', now())`); err != nil {
+		t.Fatal(err)
+	}
+	if code, answer := call(t, r, "GET", edge, "", ""); code != http.StatusOK || !strings.Contains(answer, `"release_version":1`) {
+		t.Errorf("browsers get %d %s", code, answer)
+	}
+	eventually(t, "the metrics", func() bool {
+		return metric("mast_flags_unreadable") == "1\n" && metric("mast_flags_stale_duration_seconds") > "0"
+	})
+	if _, answer := call(t, r, "GET", "/v1/admin/apps/shop", "mo_test", ""); !strings.Contains(strings.ReplaceAll(answer, " ", ""), `"versionInUse":"1","unreadableVersion":"2"`) {
+		t.Errorf("the console is told %s", answer)
+	}
+	// Nothing can follow it: which flags it has as killed is not known.
+	if code, answer := call(t, r, "POST", "/v1/apps/shop/envs/prod/flags/pay:kill", "mo_test", `{"killed":true}`); code != http.StatusInternalServerError {
+		t.Errorf("killing a flag = %d %s, want an error that is mast's", code, answer)
+	}
+	if code, _ := r.internal(t, "/readyz"); code != http.StatusOK || !strings.Contains(r.log.String(), "the latest release cannot be read") {
+		t.Errorf("ready = %d, and the log %s", code, r.log.String())
+	}
+	if _, err := db.Exec(t.Context(), `DELETE FROM flag_releases WHERE version = 2`); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the metric to end", func() bool { return metric("mast_flags_unreadable") == "0\n" })
 }

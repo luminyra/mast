@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/luminyra/cask"
 	"github.com/luminyra/cask/postgres"
@@ -224,8 +225,8 @@ func registerAdapters(c *ioc.Container) {
 	// Application services.
 	c.Provide(func(c *ioc.Container) (*appflags.Service, error) {
 		s := appflags.New(c.Need[*persistence.FlagStore](), c.Need[appflags.Audit](), c.Need[*outbound.Publisher](), appflags.NewHub())
-		s.InstanceTTL = c.Need[Config]().Retention.Instances
-		return s, nil
+		s.InstanceTTL, s.Logger = c.Need[Config]().Retention.Instances, c.Need[*slog.Logger]()
+		return s, observeStale(c.Need[*telemetry.Instruments]().MeterProvider().Meter("github.com/luminyra/mast"), s)
 	})
 	c.Provide(func(c *ioc.Container) (*appevents.Service, error) {
 		svc := appevents.New(
@@ -258,6 +259,35 @@ func registerAdapters(c *ioc.Container) {
 			c.Need[expIDGen](),
 		), nil
 	})
+}
+
+// observeStale measures for how long s has not served the latest release of an
+// environment, and of how many the latest cannot be read. Which they are is in
+// the log and in the console.
+func observeStale(meter metric.Meter, s *appflags.Service) error {
+	seconds, err := meter.Float64ObservableGauge("mast.flags.stale.duration", metric.WithUnit("s"),
+		metric.WithDescription("For how long the latest release of an environment has not been served, of the environment for which it has been longest."))
+	if err != nil {
+		return err
+	}
+	unreadable, err := meter.Int64ObservableGauge("mast.flags.unreadable", metric.WithUnit("{environment}"),
+		metric.WithDescription("Environments whose latest release cannot be read."))
+	if err != nil {
+		return err
+	}
+	_, err = meter.RegisterCallback(func(_ context.Context, o metric.Observer) error {
+		longest, count := 0.0, int64(0)
+		for _, x := range s.Stale("") {
+			longest = max(longest, time.Since(x.Since).Seconds())
+			if x.Unreadable > 0 {
+				count++
+			}
+		}
+		o.ObserveFloat64(seconds, longest)
+		o.ObserveInt64(unreadable, count)
+		return nil
+	}, seconds, unreadable)
+	return err
 }
 
 // warnOfLimits logs that events could not be counted, and why, but not whose:
