@@ -115,6 +115,7 @@ func (w *world) live(t *testing.T, start time.Time) {
 		if _, err := w.svc.IngestFrom(ctx, app, visitor, []events.Event{
 			{EventID: id("landed"), Name: "viewed", AnonymousID: who.anon},
 			{EventID: id("seen"), Name: events.ExposureEventName, AnonymousID: who.anon, Properties: exposure},
+			{EventID: id("refused-visit"), Name: "ward.user.created", AnonymousID: who.anon},
 		}, time.Time{}); err != nil {
 			t.Fatal(err)
 		}
@@ -388,16 +389,21 @@ func TestNothingBringsDeletedUsersBack(t *testing.T) {
 		t.Errorf("%d deletions counted, %v, want 1", n, err)
 	}
 
-	// Somebody else may use the device from then on, and gets nothing of hers.
-	w.at(now.Add(time.Minute))
+	// Somebody else may use the device from the next hour on, and gets nothing
+	// of hers.
+	w.at(now.Add(59 * time.Minute))
+	if res := w.report(t, events.Event{EventID: "soon", Name: "viewed", AnonymousID: adaAnon}); res.Accepted != 0 {
+		t.Errorf("within the hour of the deletion = %+v, want nothing taken", res)
+	}
+	w.at(now.Add(61 * time.Minute))
 	if res := w.report(t, events.Event{EventID: "next", Name: "viewed", AnonymousID: adaAnon}); res.Accepted != 1 {
 		t.Errorf("the device's next visitor = %+v, want them taken", res)
 	}
 	if err := w.svc.ClaimIdentity(ctx, app, adaAnon, "user_01JCAR0000"); err != nil {
 		t.Fatal(err)
 	}
-	w.at(now.Add(2 * time.Minute))
-	if !w.delete(t, "m3", "user_01JCAR0000", now.Add(2*time.Minute)) {
+	w.at(now.Add(62 * time.Minute))
+	if !w.delete(t, "m3", "user_01JCAR0000", now.Add(62*time.Minute)) {
 		t.Error("the next user was not deleted")
 	}
 	erase()
@@ -427,14 +433,19 @@ func TestDeletedUsersOfOneDevice(t *testing.T) {
 	ctx := t.Context()
 	now := time.Now().UTC().Truncate(24 * time.Hour).Add(-12 * time.Hour)
 	for i, user := range []string{"user_01JONE0000", "user_01JTWO0000"} {
-		w.at(now.Add(time.Duration(3*i) * time.Minute))
+		w.at(now.Add(time.Duration(3*i) * time.Hour))
 		w.report(t, events.Event{EventID: "visit-" + user, Name: "viewed", AnonymousID: "shared-device"})
-		w.at(now.Add(time.Duration(3*i+1) * time.Minute))
+		w.at(now.Add(time.Duration(3*i)*time.Hour + time.Minute))
 		if err := w.svc.ClaimIdentity(ctx, app, "shared-device", user); err != nil {
 			t.Fatal(err)
 		}
 		w.report(t, events.Event{EventID: "in-" + user, Name: "viewed", SubjectID: user})
-		w.at(now.Add(time.Duration(3*i+2) * time.Minute))
+		// Signed out again: nobody's, who counts apart from either.
+		w.at(now.Add(time.Duration(3*i)*time.Hour + 90*time.Second))
+		if _, err := w.svc.IngestFrom(ctx, app, appevents.Reporter{Address: "192.0.2.1"}, []events.Event{{EventID: "out-" + user, Name: "viewed", AnonymousID: "shared-device"}}, time.Time{}); err != nil {
+			t.Fatal(err)
+		}
+		w.at(now.Add(time.Duration(3*i)*time.Hour + 2*time.Minute))
 		w.delete(t, "gone-"+user, user, now)
 	}
 	// people is how many viewed anything that day, and how often.
@@ -450,16 +461,16 @@ func TestDeletedUsersOfOneDevice(t *testing.T) {
 		}
 		return n
 	}
-	if got := people(); got != "2 4" {
-		t.Errorf("people and views once deleted = %s, want 2 4", got)
+	if got := people(); got != "4 6" {
+		t.Errorf("people and views once deleted = %s, want 4 6", got)
 	}
 	if _, err := w.svc.EraseStored(ctx, time.Minute); err != nil {
 		t.Fatal(err)
 	}
-	if got := people(); got != "2 4" {
-		t.Errorf("people and views once erased = %s, want 2 4", got)
+	if got := people(); got != "4 6" {
+		t.Errorf("people and views once erased = %s, want 4 6", got)
 	}
-	subjects, err := w.db.List[int](ctx, `SELECT count(*) FROM events WHERE name = 'viewed' GROUP BY subject_id`)
+	subjects, err := w.db.List[int](ctx, `SELECT count(*) FROM events WHERE name = 'viewed' AND subject_id <> '' GROUP BY subject_id`)
 	if err != nil || !slices.Equal(subjects, []int{2, 2}) {
 		t.Errorf("views by user = %v, %v, want 2 of each", subjects, err)
 	}
@@ -590,12 +601,27 @@ func TestDeletedUsersLeaveTheArchive(t *testing.T) {
 	if n := len(w.holding(t, "JADA")); n == 0 {
 		t.Error("the ID is forgotten before the archive is done")
 	}
+	// One object that cannot be written does not keep her in the others, but
+	// she is not done with until the next time.
+	stood := naming("JADA", "anon-of-ada")
 	objects.fail = objects.writes + 2
-	if _, err := w.svc.EraseArchived(ctx, 24*time.Hour, time.Minute); err == nil {
-		t.Fatal("the bucket did not fail")
+	told := 0
+	w.svc.Unreadable = func(context.Context, string, error) { told++ }
+	if n, err := w.svc.EraseArchived(ctx, 24*time.Hour, time.Minute); err == nil || n != 0 || told != 1 {
+		t.Fatalf("with a write that fails: %d done, %v, told %d times", n, err, told)
 	}
-	if naming("JADA") == 0 {
-		t.Fatal("it was all done before the failure")
+	if left := naming("JADA", "anon-of-ada"); left == 0 || left > 3 || left >= stood {
+		t.Fatalf("Ada was in %d events and is in %d, want one object's", stood, left)
+	}
+	if status, err := w.svc.ErasureStatus(ctx, app); err != nil || len(status) != 1 || status[0].Stage != appevents.StageStored {
+		t.Fatalf("status = %+v, %v, want her to wait for the archive", status, err)
+	}
+	if n, err := w.svc.EraseArchived(ctx, 24*time.Hour, time.Minute); err != nil || n != 0 || naming("JADA", "anon-of-ada") == 0 {
+		t.Fatalf("within the day: %d, %v, want nothing tried", n, err)
+	}
+	w.at(now.Add(25 * time.Hour))
+	if n, err := w.svc.EraseArchived(ctx, 24*time.Hour, 0); err != nil || n != 0 {
+		t.Fatalf("the first object of the next day: %d, %v", n, err)
 	}
 	// Bob is deleted meanwhile, and waits for the next time.
 	w.delete(t, "m2", bob, now)
@@ -613,7 +639,7 @@ func TestDeletedUsersLeaveTheArchive(t *testing.T) {
 	if done != 1 || naming("JADA", "anon-of-ada") != 0 || naming("JBOB") == 0 {
 		t.Errorf("%d done, Ada in %d and Bob in %d; want 1, none and some", done, naming("JADA", "anon-of-ada"), naming("JBOB"))
 	}
-	w.at(now.Add(25 * time.Hour))
+	w.at(now.Add(50 * time.Hour))
 	if n, err := w.svc.EraseArchived(ctx, 24*time.Hour, time.Minute); err != nil || n != 1 || naming("JBOB", "anon-of-bob") != 0 {
 		t.Errorf("a day later: %d, %v, and Bob in %d; want him gone", n, err, naming("JBOB", "anon-of-bob"))
 	}
@@ -659,6 +685,9 @@ func TestArchiveTakesEventsAsTheyAre(t *testing.T) {
 	for i, user := range []string{ada, bob} {
 		ev := arrived(fmt.Sprintf("e%d", i), user, old)
 		ev.ReceivedAt = old
+		if user == bob {
+			ev.Properties = map[string]any{"friend_id": ada}
+		}
 		insert(t, w.store, ev)
 	}
 	rollUp(t, w.store)
@@ -683,7 +712,7 @@ func TestArchiveTakesEventsAsTheyAre(t *testing.T) {
 		}
 		lines = append(lines, readObject(t, dir, key)...)
 	}
-	if all := strings.Join(lines, "\n"); len(lines) != 2 || strings.Contains(all, ada) || !strings.Contains(all, bob) {
+	if all := strings.Join(lines, "\n"); len(lines) != 2 || strings.Contains(all, ada) || !strings.Contains(all, bob) || !strings.Contains(all, `"friend_id":"[DELETED USER]"`) {
 		t.Errorf("archived\n%s\nwant Bob's event and that of a deleted user", all)
 	}
 }

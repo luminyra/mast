@@ -36,6 +36,10 @@ func (s *EventStore) Tx(ctx context.Context, fn func(context.Context) error) err
 	return s.db.Tx(ctx, fn)
 }
 
+func (s *EventStore) Snapshot(ctx context.Context, fn func(context.Context) error) error {
+	return s.db.TxWith(ctx, sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}, fn)
+}
+
 type schemaRow struct {
 	AppID       string    `db:"app_id"`
 	Name        string    `db:"name"`

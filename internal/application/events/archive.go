@@ -75,8 +75,11 @@ func (s *Service) ArchiveBefore(ctx context.Context, before time.Time, batchSize
 	}
 }
 
-// archiveType is the content type of the objects.
-const archiveType = "application/gzip"
+// The content type of the objects, and what their keys end with.
+const (
+	archiveType   = "application/gzip"
+	archiveSuffix = ".jsonl.gz"
+)
 
 // archivePart writes those of list that are still stored, then deletes them.
 // It holds them meanwhile and takes them as they are by then: a user may have
@@ -122,7 +125,7 @@ func (s *Service) writePart(ctx context.Context, app, day string, list []domain.
 	if err := gz.Close(); err != nil {
 		return err
 	}
-	key := "events/" + app + "/dt=" + day + "/" + hex.EncodeToString(digest.Sum(nil)[:16]) + ".jsonl.gz"
+	key := "events/" + app + "/dt=" + day + "/" + hex.EncodeToString(digest.Sum(nil)[:16]) + archiveSuffix
 	if err := s.archive.PutObject(ctx, key, archiveType, &buf, int64(buf.Len())); err != nil {
 		return err
 	}

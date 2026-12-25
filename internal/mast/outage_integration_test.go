@@ -203,15 +203,21 @@ subject_prefix = "ward_%s"
 			t.Fatalf("reporting %s = %d %s", name, status, answer)
 		}
 	}
-	hear := func(want string) {
+	// Those of different users come in any order.
+	hear := func(names ...string) {
 		t.Helper()
-		select {
-		case got := <-heard:
-			if got != want {
-				t.Errorf("heard of %s, want %s", got, want)
+		late := time.After(40 * time.Second)
+		for len(names) > 0 {
+			select {
+			case got := <-heard:
+				i := slices.Index(names, got)
+				if i < 0 {
+					t.Fatalf("heard of %s, want %v", got, names)
+				}
+				names = slices.Delete(names, i, i+1)
+			case <-late:
+				t.Fatalf("not told of %v", names)
 			}
-		case <-time.After(40 * time.Second):
-			t.Fatalf("%s was not told", want)
 		}
 	}
 	pub := dovenats.NewPublisher(js)
@@ -240,6 +246,9 @@ subject_prefix = "ward_%s"
 	}
 
 	r.connected(t, "0")
+	if _, metrics := r.internal(t, "/metrics"); !strings.Contains(metrics, "mast_archive_objects_unreadable_total") {
+		t.Error("no metric of unreadable objects of the archive")
+	}
 	report("first", "user_01JONE0000")
 	eventually(t, "the missing connection in the log", func() bool { return strings.Contains(r.log.String(), "not connected to NATS yet") })
 	if _, err := js.CreateStream(ctx, jetstream.StreamConfig{Name: wards, Subjects: []string{"ward_" + suffix + ".>"}}); err != nil {
@@ -250,10 +259,9 @@ subject_prefix = "ward_%s"
 
 	way.open(t)
 	r.connected(t, "1")
-	hear("first")
-	hear("second")
+	// The first user's event goes with them if the deletion is quicker.
+	hear("first", "second", "ward.user.deleted")
 	gone("user_01JONE0000")
-	hear("ward.user.deleted")
 
 	way.cut()
 	r.connected(t, "0")
@@ -263,17 +271,7 @@ subject_prefix = "ward_%s"
 	way.open(t)
 	r.connected(t, "1")
 	gone("user_01JTWO0000")
-	for want := map[string]bool{"third": true, "ward.user.deleted": true}; len(want) > 0; {
-		select {
-		case got := <-heard:
-			if !want[got] {
-				t.Errorf("heard of %s", got)
-			}
-			delete(want, got)
-		case <-time.After(40 * time.Second):
-			t.Fatalf("not told of %v", want)
-		}
-	}
+	hear("third", "ward.user.deleted")
 	// It also stops in good time without NATS, which start sees to.
 	way.cut()
 	r.connected(t, "0")
@@ -318,6 +316,7 @@ func TestUserCommands(t *testing.T) {
 		nobody  = "01890000-0000-7000-8000-000000000004"
 		machine = "machine_01890000-0000-7000-8000-000000000005"
 		guest   = "guest-7"
+		last    = "01890001-0000-7000-8000-000000000006" // made after all others
 	)
 	ward := wardOf(t, "shop", "sk_shop", here)
 	r, err := start(t, casktest.URL(t, "MAST_TEST_DATABASE_URL"), 22, fmt.Sprintf("[operators]\nops = \"mo_test\"\n[ward]\norigin = %q\nsecret_keys = { shop = \"sk_shop\", other = \"sk_shop\" }\n[[apps]]\nid = \"shop\"\nkeys = [\"mk_test\"]\n[[apps]]\nid = \"other\"\n[[apps]]\nid = \"bare\"\n", ward.URL))
@@ -350,7 +349,7 @@ func TestUserCommands(t *testing.T) {
 	}
 	const has = "who they are in events: 1, and links to anonymous IDs: 1; flag rules that name them, for you to change: 1"
 	out, err := run("shop", false)
-	if err != nil || !strings.Contains(out, gone+"  deleted at ward, would delete "+has+"\n") || !strings.Contains(out, inRule) ||
+	if err != nil || !strings.Contains(out, gone+"  deleted at ward, made 2023-06-28 03:15 UTC, would delete "+has+"\n") || !strings.Contains(out, inRule) ||
 		strings.Contains(out, here) || strings.Contains(out, machine) || !strings.Contains(out, "2 to delete, 1 still at ward") {
 		t.Errorf("looking = %v\n%s", err, out)
 	}
@@ -359,7 +358,7 @@ func TestUserCommands(t *testing.T) {
 		t.Errorf("nobody of ours = %v\n%s", err, out)
 	}
 	status("no deletion is under way\n")
-	if out, err = run("shop", true); err != nil || !strings.Contains(out, gone+"  deleted at ward, deleted "+has+"\n") || !strings.Contains(out, "2 deleted, 1 still at ward") {
+	if out, err = run("shop", true); err != nil || !strings.Contains(out, gone+"  deleted at ward, made 2023-06-28 03:15 UTC, deleted "+has+"\n") || !strings.Contains(out, "2 deleted, 1 still at ward") {
 		t.Errorf("deleting = %v\n%s", err, out)
 	}
 	rule := "rule \"friends\" of flag \"pay\" in release 1 of prod names the deleted user "
@@ -373,6 +372,17 @@ func TestUserCommands(t *testing.T) {
 	}
 	if status, answer := post(t, r, "/v1/apps/shop/events:ingest", "mk_test", events); status != http.StatusOK || !strings.Contains(answer, `"accepted":3`) || !strings.Contains(answer, `"rejected":1`) {
 		t.Errorf("reporting after the deletion = %d %s", status, answer)
+	}
+
+	// A ward on old data does not know its newest users.
+	if status, answer := post(t, r, "/v1/apps/shop/events:ingest", "mk_test", fmt.Sprintf(`{"events":[{"name":"viewed","subjectId":%q}]}`, last)); status != http.StatusOK {
+		t.Fatalf("reporting = %d %s", status, answer)
+	}
+	if out, err = run("shop", true); !errors.Is(err, leavers.ErrOldWard) || !strings.Contains(out, last+"  deleted at ward, made ") || !strings.Contains(out, "after everyone whom ward has, would delete") {
+		t.Errorf("one made after all whom ward has = %v\n%s", err, out)
+	}
+	if out, err = run("shop", true, last); err != nil || !strings.Contains(out, "1 deleted") {
+		t.Errorf("the same by name = %v\n%s", err, out)
 	}
 
 	if out, err = run("other", true); !errors.Is(err, leavers.ErrKey) {

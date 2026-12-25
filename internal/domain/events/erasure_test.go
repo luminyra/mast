@@ -62,3 +62,42 @@ func TestErasedEventKeepsItsNewID(t *testing.T) {
 		t.Error("the replacements can be made again from the ID")
 	}
 }
+
+// Events under an anonymous ID are of whoever had it when they came.
+func TestEraserKeepsToTheTimeOfAVisitor(t *testing.T) {
+	hour := func(h int) time.Time { return time.Date(2026, 12, 25, h, 0, 0, 0, time.UTC) }
+	e := NewErasure("shop", "user_0001", hour(6))
+	x := NewEraser([]Erasure{e}, []ErasedVisitor{{ErasureID: e.ID, AnonymousID: "device", Replacement: "erased:v", Since: hour(2), LinkedAt: hour(4), Until: hour(6)}})
+	for _, tt := range []struct {
+		came               int
+		subject, anonymous string
+	}{{1, "", "device"}, {2, "", "device"}, {3, e.Replacement, ""}, {4, e.Replacement, ""}, {5, "", "erased:v"}, {6, "", "erased:v"}, {7, "", "device"}} {
+		ev := Event{EventID: "e", AnonymousID: "device", ReceivedAt: hour(tt.came)}
+		got, changed := x.Erase(ev)
+		if theirs := tt.anonymous != "device"; changed != theirs || x.Theirs(ev) != theirs || got.SubjectID != tt.subject || got.AnonymousID != tt.anonymous {
+			t.Errorf("at %d: %+v, %v", tt.came, got, changed)
+		}
+	}
+	if ev := (Event{EventID: "e", AnonymousID: "device", SubjectID: "other", ReceivedAt: hour(5)}); x.Theirs(ev) {
+		t.Error("another's event on the device is taken for the user's")
+	}
+}
+
+// What a platform event keeps does not say who the user is.
+func TestErasedPlatformEventSaysNotWho(t *testing.T) {
+	x := NewEraser([]Erasure{NewErasure("shop", "user_0001", time.Now())}, nil)
+	got, _ := x.Erase(Event{EventID: "ward:1", Name: "ward.user.updated", Source: "platform:ward", SubjectID: "user_0001", Properties: map[string]any{
+		"email": "ada@example.com", "phone": "+15550100", "name": "Ada", "email_verified": true, "status": "active",
+	}})
+	if want := map[string]any{"email_verified": true, "status": "active"}; !reflect.DeepEqual(got.Properties, want) {
+		t.Errorf("properties = %v, want %v", got.Properties, want)
+	}
+}
+
+func TestErasedUntilIsAFullHour(t *testing.T) {
+	for _, at := range []time.Time{time.Date(2026, 12, 25, 6, 0, 0, 0, time.UTC), time.Date(2026, 12, 25, 6, 59, 59, 999, time.UTC)} {
+		if got := ErasedUntil(at); !got.Equal(time.Date(2026, 12, 25, 7, 0, 0, 0, time.UTC)) {
+			t.Errorf("ErasedUntil(%v) = %v", at, got)
+		}
+	}
+}

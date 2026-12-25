@@ -52,8 +52,8 @@ func (l *logBuffer) String() string {
 }
 
 // start runs a mast on the database at url with settings, TOML that comes
-// after the top-level ones, and waits until it serves or ends.
-func start(t *testing.T, url string, node int, settings string) (*replica, error) {
+// after the top-level ones, and env, and waits until it serves or ends.
+func start(t *testing.T, url string, node int, settings string, env ...string) (*replica, error) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "mast.toml")
 	r := &replica{config: path, log: &logBuffer{}, done: make(chan error, 1)}
@@ -76,7 +76,14 @@ addr = "127.0.0.1:0"
 	go func() {
 		r.done <- Run(ctx, []string{"-config", path}, Options{
 			Version: "test", Log: r.log,
-			Lookup:  func(string) (string, bool) { return "", false },
+			Lookup: func(name string) (string, bool) {
+				for _, e := range env {
+					if value, ok := strings.CutPrefix(e, name+"="); ok {
+						return value, true
+					}
+				}
+				return "", false
+			},
 			Started: func(addrs map[string]net.Addr) { started <- addrs },
 		})
 	}()

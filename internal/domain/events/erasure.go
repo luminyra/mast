@@ -30,7 +30,8 @@ type Erasure struct {
 	AppID     string
 	SubjectID string
 	// Replacement is the subject that the user's events get. It is the same
-	// for all of them, so that whatever counts people counts as before.
+	// for all of them but those of when they came and went, so that whatever
+	// counts people counts as before.
 	Replacement string
 	// Secret makes the new IDs of the events, the same ones in every copy.
 	Secret []byte
@@ -45,7 +46,8 @@ type ErasedVisitor struct {
 	AppID       string
 	AnonymousID string
 	// Replacement is the anonymous ID that events get which are nobody's:
-	// those that came after LinkedAt. The user's get no other.
+	// those that came after LinkedAt, which is zero for an ID that was never
+	// linked. The user's get no other.
 	Replacement            string
 	Since, LinkedAt, Until time.Time
 }
@@ -60,6 +62,14 @@ func NewErasure(app, subjectID string, at time.Time) Erasure {
 // NewReplacement returns an ID that nobody had.
 func NewReplacement() string { return ErasedPrefix + rand.Text() }
 
+// The events that say when a user came and went. The first of these is no
+// secret to who knows the user's ID, which has the millisecond in it when ward
+// made it.
+const (
+	UserCreated = "ward.user.created"
+	UserDeleted = "ward.user.deleted"
+)
+
 // ClientIDPrefix starts the ID of every event that a browser or an app sent
 // with the access token of user, or without one under anonymousID.
 func ClientIDPrefix(user, anonymousID string) string {
@@ -72,12 +82,37 @@ func ClientIDPrefix(user, anonymousID string) string {
 	return ClientSource + ":" + base64.RawURLEncoding.EncodeToString(sum[:12]) + ":"
 }
 
+// ErasedUntil returns up to when an event under an anonymous ID of a user who
+// was deleted at at counts as late. It is a full hour, for what is kept of
+// that ID must not tell when they were deleted.
+func ErasedUntil(at time.Time) time.Time { return at.UTC().Truncate(time.Hour).Add(time.Hour) }
+
 // Eraser deletes users of one app from events.
 type Eraser struct {
 	users    map[string]Erasure
 	byID     map[string]Erasure
 	visitors map[string][]ErasedVisitor
 	ids      []string
+	measured []Measured
+}
+
+// Measured is what an experiment that is under way counts: the events named
+// Name in Env from From on.
+type Measured struct {
+	Env, Name string
+	From      time.Time
+}
+
+// Keep has the measured events stay with the user's others: the experiment
+// counts them by who was in it.
+func (x *Eraser) Keep(measured []Measured) { x.measured = measured }
+
+// apart reports whether an event of a user gets a subject of its own. Those
+// that say when the user came and went do: whoever knows that must not get
+// from there to the rest of what the user did.
+func (x *Eraser) apart(e Event) bool {
+	return (e.Name == UserCreated || e.Name == UserDeleted) &&
+		!slices.ContainsFunc(x.measured, func(m Measured) bool { return m.Env == e.Env && m.Name == e.Name && !e.OccurredAt.Before(m.From) })
 }
 
 // NewEraser returns an Eraser of the users that erasures are of.
@@ -101,24 +136,45 @@ func NewEraser(erasures []Erasure, visitors []ErasedVisitor) *Eraser {
 // An event of theirs keeps when it occurred, its name, environment and value,
 // and the properties that mast itself counts by or knows to be harmless, which
 // are the ones of kept. So does one of nobody that came under their anonymous
-// ID. In another's event their ID is struck out where it is mentioned.
+// ID. In another's event their ID is struck out where it is mentioned. Their
+// events share one subject, but for those that are apart.
 func (x *Eraser) Erase(e Event) (Event, bool) {
 	if u, ok := x.users[e.SubjectID]; ok {
+		if x.apart(e) {
+			return u.erase(e, u.own("subject", e.EventID), ""), true
+		}
 		return u.erase(e, u.Replacement, ""), true
 	}
-	if e.SubjectID == "" {
-		for _, v := range x.visitors[e.AnonymousID] {
-			if !e.ReceivedAt.After(v.Since) || e.ReceivedAt.After(v.Until) {
-				continue
-			}
-			u := x.byID[v.ErasureID]
-			if e.ReceivedAt.After(v.LinkedAt) {
-				return u.erase(e, "", v.Replacement), true
-			}
-			return u.erase(e, u.Replacement, ""), true
+	if v, ok := x.visitor(e); ok {
+		u := x.byID[v.ErasureID]
+		if e.ReceivedAt.After(v.LinkedAt) {
+			return u.erase(e, "", v.Replacement), true
 		}
+		return u.erase(e, u.Replacement, ""), true
 	}
 	return x.strike(e)
+}
+
+// Theirs reports whether e is an event of one of the users, or of nobody
+// under their anonymous ID, rather than another's.
+func (x *Eraser) Theirs(e Event) bool {
+	_, user := x.users[e.SubjectID]
+	_, visitor := x.visitor(e)
+	return user || visitor
+}
+
+// visitor returns whose anonymous ID e came under, if e says no more of who
+// it is of.
+func (x *Eraser) visitor(e Event) (ErasedVisitor, bool) {
+	if e.SubjectID != "" {
+		return ErasedVisitor{}, false
+	}
+	for _, v := range x.visitors[e.AnonymousID] {
+		if e.ReceivedAt.After(v.Since) && !e.ReceivedAt.After(v.Until) {
+			return v, true
+		}
+	}
+	return ErasedVisitor{}, false
 }
 
 func (u Erasure) erase(e Event, subject, anonymous string) Event {
@@ -142,8 +198,13 @@ func (u Erasure) eventID(id string) string {
 	if strings.HasPrefix(id, ErasedPrefix) {
 		return id
 	}
+	return u.own("event", id)
+}
+
+// own makes an ID for the event that has id, of the kind that what says.
+func (u Erasure) own(what, id string) string {
 	mac := hmac.New(sha256.New, u.Secret)
-	mac.Write([]byte(id))
+	mac.Write([]byte(what + "\x00" + id))
 	return ErasedPrefix + base64.RawURLEncoding.EncodeToString(mac.Sum(nil)[:18])
 }
 

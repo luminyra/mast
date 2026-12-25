@@ -3,6 +3,8 @@
 package persistence_test
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -220,6 +222,55 @@ func BenchmarkErase(b *testing.B) {
 		}
 		if done, err := svc.EraseStored(ctx, time.Minute); err != nil || done != 1 {
 			b.Fatalf("EraseStored = %d, %v", done, err)
+		}
+	}
+}
+
+// BenchmarkPurge starts the deletion of 50 users, each with two anonymous IDs,
+// while 50,000 events of 5,000 users wait to be sent, 500 of them theirs.
+func BenchmarkPurge(b *testing.B) {
+	const users, waiting = 50, 50000
+	db := open(b)
+	ctx := b.Context()
+	newOutbox(b, db)
+	queue, err := hail.NewQueue(db.Pool(), hail.QueueConfig{Table: persistence.WebhookTable, TxOf: db.TxOf})
+	if err != nil {
+		b.Fatal(err)
+	}
+	if err := queue.CreateTables(ctx); err != nil {
+		b.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, `
+		INSERT INTO `+persistence.OutboxTable+` (lane, envelope, retry_at)
+		SELECT 0, convert_to('{"ID":"' || i || '","Payload":"' || translate(encode(convert_to(
+			'{"type":"event.ingested","timestamp":"2026-12-25T00:00:00Z","data":{"eventId":"ev_' || i || '","appId":"' || @app || '","userId":"user_' || lpad((i % 5000)::text, 8, '0')
+			|| '","env":"prod","name":"viewed","subjectId":"user_' || lpad((i % 5000)::text, 8, '0') || '","anonymousId":"device_' || md5(i::text)
+			|| '","properties":{"path":"/pricing","title":"' || repeat('x', 200) || '"},"occurredAt":"2026-12-25T00:00:00Z"}}', 'UTF8'), 'base64'), E'\n', '') || '"}', 'UTF8'), 0
+		FROM generate_series(1, @n::int) i`, cask.Args{"app": app, "n": waiting}); err != nil {
+		b.Fatal(err)
+	}
+	var erasures []events.Erasure
+	var visitors []events.ErasedVisitor
+	for i := range users {
+		e := events.NewErasure(app, fmt.Sprintf("user_%08d", i), time.Now())
+		erasures = append(erasures, e)
+		for n := range 2 {
+			visitors = append(visitors, events.ErasedVisitor{ErasureID: e.ID, AnonymousID: fmt.Sprintf("phone_%d_%d", i, n), Until: time.Now()})
+		}
+	}
+	store := persistence.NewEventStore(db)
+	undo := errors.New("once more")
+	for b.Loop() {
+		if err := db.Tx(ctx, func(ctx context.Context) error {
+			if err := store.PurgeErased(ctx, app, erasures, visitors); err != nil {
+				return err
+			}
+			if n, err := db.Get[int](ctx, `SELECT count(*) FROM `+persistence.OutboxTable); err != nil || n != waiting-waiting/5000*users {
+				return fmt.Errorf("%d messages left, %w", n, err)
+			}
+			return undo
+		}); !errors.Is(err, undo) {
+			b.Fatal(err)
 		}
 	}
 }

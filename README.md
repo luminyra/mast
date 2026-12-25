@@ -177,29 +177,42 @@ When [ward](https://github.com/luminyra/ward) says that a user was deleted, with
 
 At once, in one transaction, the links between the user and their anonymous IDs go, and nothing more of theirs is taken. The stored events follow in the background, the `erase` job, 1,000 at a time, so that no table is locked for long. It goes on where it stopped after a restart, and several replicas can run it.
 
-An event of the user keeps its name, environment, value and times. The user's ID becomes one random value, the same in all of their events, so that whatever counts people counts as before. That value is made for the deletion, not from the ID, and what ties the two is dropped at the end: nobody can find the events by trying IDs.
+An event of the user keeps its name, environment, value and times. The user's ID becomes one random value, the same in all of their events, so that whatever counts people counts as before. That value is made for the deletion, not from the ID, and what ties the two is dropped at the end.
+
+The events that say when a user came and went, `ward.user.created` and `ward.user.deleted`, get a random value of their own each: ward's IDs have the time in them at which the user was made. They stay with the user's other events only when an experiment that is running or paused has them as a metric in that environment, since it started, for its result would change.
 
 | Where | What happens |
 | --- | --- |
 | `identity_aliases` | The user's rows are deleted at once. |
-| `events` of the user, also those under an anonymous ID until it was linked to them | `subject_id` and `event_id` become random values; `anonymous_id`, `org_id` and the app's own `source` are emptied. Of the properties, only an exposure's `flag` and `variant` are kept, and of platform events a [short list](internal/domain/events/erasure.go) that says nothing of who it was, such as `currency` and `status`. |
+| `events` of the user, also those under an anonymous ID until it was linked to them, or that was [only ever theirs](#anonymous-ids) | `subject_id` and `event_id` become random values; `anonymous_id`, `org_id` and the app's own `source` are emptied. Of the properties, only an exposure's `flag` and `variant` are kept, and of platform events a [short list](internal/domain/events/erasure.go) that says nothing of who it was, such as `currency` and `status`. |
 | `events` of others that mention the user's ID | The ID becomes `[DELETED USER]` in the properties. One shorter than 8 characters is only found as the whole value of a property that is an ID by its name. |
-| `ingest_errors` | Rejected events that name the user are deleted. One that cannot be told to be theirs goes after `retention.rejected_events`, 7 days. |
+| `ingest_errors` | Rejected events that name the user, or came under their anonymous ID while it was theirs, are deleted. One that cannot be told to be theirs goes after `retention.rejected_events`, 7 days. |
 | `metric_rollups`, `experiment_results` | Kept: counts and sums, with no ID in them. |
-| The outbox of NATS and the queue of webhooks | What waits of the user's `event.ingested` is deleted. What was delivered is with its receivers, who listen to ward themselves. |
+| The outbox of NATS and the queue of webhooks | What waits of the user's `event.ingested` is deleted, also under their anonymous ID while it was theirs; another's on the same device stays. In others' events that mention the user, the ID becomes `[DELETED USER]`. What was delivered is with its receivers, who listen to ward themselves. |
 | NATS, `events.stream` | Kept until `events.max_age`, 7 days. ward's, till's and lark's streams are theirs. |
-| The [archive](#cold-archive), in a directory or in S3 | Each object that has the user is written anew under its key, at most once per `archive.erase_every`, a day, for all users deleted since. |
+| The [archive](#cold-archive), in a directory or in S3 | Each object that has the user is written anew under its key, at most once per `archive.erase_every`, a day, for all users deleted since. [What cannot be read](#cold-archive) keeps the deletion open. |
 | `flag_drafts`, `flag_releases` | Kept as they are: see below. |
 | The audit log, and who published a release or saved a draft | Kept for good, with the ID of whoever did it: it says who changed what. The deletion is in it without the user's ID. |
 | `limits.*` counts, in Redis or PostgreSQL | Gone within minutes. |
 | Logs and traces | mast writes no user's ID there for a deletion. |
 | Caches of the SDK and of `sail` | The SDK's have flags alone. What a browser or an app keeps is the client's to clear when the user signs out. |
 | Backups, and old versions in a bucket that keeps them | Kept until they expire: set how long. Restoring a backup brings back who was deleted since: see [missed deletions](#deletions-that-mast-missed). |
-| `erased_identities` | One row for each deleted user and anonymous ID, for good: a digest with a key of the database's own. It is what keeps late events out. Whoever has the database can test whether an ID was deleted, not what its events were. |
+| `erased_identities` | One row for each deleted user, for good, and for each of their anonymous IDs, for 30 days: a digest with a key of the database's own. It is what keeps late events out. Whoever has the database can test whether an ID was deleted. A user's row has no time, and an anonymous ID's the full hour after the deletion. All rows are written anew together, within an hour or so, for PostgreSQL to keep no trace of what else was written with them. |
 
-What arrives late, or again, does not bring the user back. An event of a deleted user is not stored, whether an app, an access token that still holds or a platform stream brings it, and counts as rejected, with the reason but without a record. So a refund that comes after the deletion is not in the series. An event under one of their anonymous IDs is dropped when it occurred before the deletion; a later one is a new visitor's. Linking an anonymous ID to a deleted user fails with `MAST_CONFLICT`. The same ID in another app is another user.
+What arrives late, or again, does not bring the user back. An event of a deleted user is not stored, whether an app, an access token that still holds or a platform stream brings it, and counts as rejected, with the reason but without a record. So a refund that comes after the deletion is not in the series. An event under one of their anonymous IDs is dropped when it occurred before the end of the hour of the deletion; a later one is a new visitor's. Linking an anonymous ID to a deleted user fails with `MAST_CONFLICT`. The same ID in another app is another user.
 
-Times are kept, for the series depend on them. Whoever has another system's record of a payment to the second could still match the two.
+### Anonymous IDs
+
+An anonymous ID that was linked to the user stands for them until the link, and for nobody after it. One that was never linked goes too, with all of its events, when stored events have it together with this user and with no other. When another user's event or link has it, the device is shared: events of nobody under that ID stay as they are, and only those that name the user are changed. mast finds this out from what is in PostgreSQL when it starts on the user's events, not from the archive; what it finds goes from the archive as well.
+
+### What can still be found out
+
+The times of events, their names and values, and which variant a user got are kept, for series and experiments depend on them. So this is not anonymous to whoever has the database and knows more:
+
+- Who knows the user's ID and about when they were active can guess from the times which events were theirs, the more easily the fewer users were deleted. When they were made is in ward's ID, and first events follow soon after. A record of another system with exact times, such as of a payment, does the same.
+- An experiment's variant follows from a user's ID, so several of them narrow the choice.
+- An app with a single deleted user has all of `erased:` from them.
+- PostgreSQL keeps old versions of rows on disk until it has vacuumed, samples of values until it next analyzes a table, and everything in its WAL and backups until they expire.
 
 **Rules and audiences that name the user are not changed.** A release is what was published, with its checksum, and mast never publishes on its own. mast logs a warning with the flag, the rule and the environment, and `mast user status` lists the rules of the latest release and the draft that name a deleted user. Take the ID out and publish. Older releases keep it, as the record of what was served.
 
@@ -221,13 +234,15 @@ It asks ward with a secret key of the app, at `ward.origin`, or at `auth.issuer`
 secret_keys = { shop = "sk_…" }
 ```
 
-It deletes only whom ward clearly says it does not have, by ward's own kind of ID, and nobody when the key is not the app's or when ward knows none of the app's users, which looks like the wrong ward. It ends with 0 when all is done or listed, 1 when some could not be settled or it stopped, and 2 for a mistake in the command or the configuration. Machines are left alone: what mast has of them says nothing of a person.
+It deletes only whom ward clearly says it does not have, by ward's own kind of ID, and nobody when the key is not the app's or when ward knows none of the app's users, which looks like the wrong ward. Without IDs it also stops when somebody whom ward does not have was made after everyone whom it has, which looks like a ward on old data: it lists them with when they were made, for you to compare and to name. It ends with 0 when all is done or listed, 1 when some could not be settled or it stopped, and 2 for a mistake in the command or the configuration. Machines are left alone: what mast has of them says nothing of a person.
 
 `mast user status shop` tells which deletions are under way, and which rules name deleted users.
 
 ### Cold archive
 
 Deleting users from the archive reads all of an app's objects, so it is done for many users in one go, `archive.erase_every` apart. With S3, the key needs to list the bucket and get objects besides putting them. With `archive.enabled = false`, an archive from before is not looked at, and the users stay under way in `mast user status`: turn it on to have them deleted.
+
+An object that cannot be read or written does not hold up the others. mast logs its key, counts it in the metric `mast_archive_objects_unreadable_total`, and says in `mast user status` that the users are still in the archive; it tries again after `archive.erase_every`. Alert on the metric, and repair the object or delete it. Files whose names do not end in `.jsonl.gz` are left alone.
 
 ## When NATS is away
 

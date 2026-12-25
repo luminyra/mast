@@ -47,7 +47,7 @@ func jobs(cfg Config, db *cask.DB, flags *appflags.Service, events *appevents.Se
 				// The event relay removes old claims too, but runs only with
 				// events.enabled.
 				_, claims := db.Exec(ctx, `DELETE FROM `+persistence.OutboxTable+`_dedup WHERE expires <= @now`, cask.Args{"now": time.Now().UnixNano()})
-				return errors.Join(err, claims, flags.ExpireInstances(ctx), events.ForgetIngestErrors(ctx, cfg.Retention.RejectedEvents))
+				return errors.Join(err, claims, flags.ExpireInstances(ctx), events.ForgetIngestErrors(ctx, cfg.Retention.RejectedEvents), events.ForgetErased(ctx))
 			},
 		},
 	}

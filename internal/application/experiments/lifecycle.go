@@ -2,6 +2,7 @@ package experiments
 
 import (
 	"context"
+	"reflect"
 
 	"github.com/luminyra/mast/event"
 	domain "github.com/luminyra/mast/internal/domain/experiments"
@@ -131,24 +132,45 @@ func (s *Service) Pause(ctx context.Context, appID, env, id string, actor Actor)
 
 // Conclude marks an experiment concluded, saves its results for good and emits an integration event.
 func (s *Service) Conclude(ctx context.Context, appID, env, id, winningVariant, conclusion string, actor Actor) (domain.Experiment, error) {
-	var exp domain.Experiment
-	err := s.store.Tx(ctx, func(ctx context.Context) error {
-		var ok bool
-		var err error
-		exp, ok, err = s.store.LockExperiment(ctx, appID, env, id)
+	for try := 1; ; try++ {
+		exp, changed, err := s.conclude(ctx, appID, env, id, winningVariant, conclusion, actor)
+		if !changed {
+			return exp, err
+		}
+		if try == 3 {
+			return domain.Experiment{}, fault.Conflict("the experiment was changed meanwhile")
+		}
+	}
+}
+
+// conclude is Conclude unless somebody changes the experiment while its
+// results are worked out. That is done before the transaction, for it takes a
+// snapshot of the events, on which nothing can be written.
+func (s *Service) conclude(ctx context.Context, appID, env, id, winningVariant, conclusion string, actor Actor) (exp domain.Experiment, changed bool, err error) {
+	was, err := s.Get(ctx, appID, env, id)
+	if err != nil {
+		return domain.Experiment{}, false, err
+	}
+	now := s.now()
+	exp = was
+	if err := exp.Conclude(winningVariant, conclusion, now); err != nil {
+		return exp, false, err
+	}
+	// The events this is worked out from are archived from now on.
+	res, err := s.compute(ctx, exp)
+	if err != nil {
+		return exp, false, err
+	}
+	err = s.store.Tx(ctx, func(ctx context.Context) error {
+		held, ok, err := s.store.LockExperiment(ctx, appID, env, id)
 		if err != nil {
 			return err
 		}
 		if !ok {
 			return fault.NotFound("experiment not found")
 		}
-		if err := exp.Conclude(winningVariant, conclusion, s.now()); err != nil {
-			return err
-		}
-		// The events this is worked out from are archived from now on.
-		res, err := s.compute(ctx, exp)
-		if err != nil {
-			return err
+		if changed = !reflect.DeepEqual(held, was); changed {
+			return nil
 		}
 		if err := s.store.SaveResults(ctx, appID, env, res); err != nil {
 			return err
@@ -181,7 +203,7 @@ func (s *Service) Conclude(ctx context.Context, appID, env, id, winningVariant, 
 		}
 		return nil
 	})
-	return exp, err
+	return exp, changed, err
 }
 
 func actorKind(a Actor) string {
