@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	dovenats "github.com/luminyra/dove/nats"
 	"github.com/luminyra/hail"
 	"github.com/luminyra/mast/event"
 	appevents "github.com/luminyra/mast/internal/application/events"
@@ -74,8 +75,11 @@ func (c Config) Validate() error {
 			p.Addf("ward.secret_keys."+app, "must be a secret key that ward issued, sk_")
 		}
 	}
-	if (c.Events.Enabled || len(c.Platform) > 0) && c.NATS.URL == "" {
-		p.Addf("nats.url", "is required with events.enabled and platform")
+	if c.Events.Enabled || len(c.Platform) > 0 {
+		if c.NATS.URL == "" {
+			p.Addf("nats.url", "is required with events.enabled and platform")
+		}
+		p.Check("nats.url", dovenats.CheckURL(c.NATS.URL))
 	}
 	p.Check("events", c.Events.validate())
 	validatePlatform(&p, c.Platform)

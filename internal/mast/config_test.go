@@ -121,6 +121,15 @@ func TestConfigRefuses(t *testing.T) {
 	if err := c.Validate(); err != nil {
 		t.Error(err)
 	}
+	c.NATS.URL = "nats"
+	if err := c.Validate(); err != nil {
+		t.Errorf("nats.url without events: %v", err)
+	}
+	c.Events.Enabled = true
+	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "nats.url must be a URL") {
+		t.Errorf("nats.url of a host alone: %v", err)
+	}
+	c.Events.Enabled = false
 	c.Apps, c.GRPC.Addr = nil, ""
 	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "apps") || !strings.Contains(err.Error(), "grpc.addr") {
 		t.Errorf("Validate = %v, want both problems", err)
