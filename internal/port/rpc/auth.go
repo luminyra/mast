@@ -5,14 +5,15 @@ package rpc
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"crypto/subtle"
 	"errors"
 	"log/slog"
+	"net/http"
 	"slices"
 	"strings"
+	"sync"
 
 	appflags "github.com/luminyra/mast/internal/application/flags"
+	"github.com/luminyra/mast/internal/application/settings"
 	evdomain "github.com/luminyra/mast/internal/domain/events"
 	"github.com/luminyra/trans"
 	"github.com/luminyra/trans/rpc/mw"
@@ -28,6 +29,8 @@ var (
 	errForbidden       = ErrorDomain.Error(trans.PermissionDenied, "MAST_FORBIDDEN", "You do not have permission for this app or action.")
 	errReadOnly        = ErrorDomain.Error(trans.PermissionDenied, "MAST_READ_ONLY_KEY", "This key is read-only: it syncs and evaluates published flags and reports events and instances, and does nothing else.")
 	errOtherEnv        = ErrorDomain.Error(trans.PermissionDenied, "MAST_KEY_ENVIRONMENT", "This read-only key belongs to another environment.")
+	errAppDisabled     = ErrorDomain.Error(trans.PermissionDenied, "MAST_APP_DISABLED", "This app is turned off in mast.")
+	errNoSettings      = ErrorDomain.Error(trans.PermissionDenied, "MAST_NO_SETTINGS_ROLE", "Setting up apps takes one of the roles that auth.settings_roles lists.")
 	errNoRole          = ErrorDomain.Error(trans.PermissionDenied, "MAST_NO_ROLE", "Your ward account has none of the roles that mast takes in its console app.")
 	errOtherUser       = ErrorDomain.Error(trans.PermissionDenied, "MAST_OTHER_USER", "An access token is for its own user alone: leave out whom the request is about. Of the caller, only platform and client_version may be set.")
 )
@@ -39,6 +42,8 @@ var ToPublic = ErrorDomain.MapCodes(map[string]trans.Code{
 	"MAST_CONFLICT":         trans.AlreadyExists,
 	"MAST_RATE_LIMITED":     trans.ResourceExhausted,
 	"MAST_UNAVAILABLE":      trans.Unavailable,
+
+	"MAST_FAILED_PRECONDITION": trans.FailedPrecondition,
 })
 
 type principalKey struct{}
@@ -52,7 +57,11 @@ type Principal struct {
 	Env      string // the only one of a read_key
 	Role     string // of a user in mast: "viewer", "editor", "publisher" or none
 	Operator bool
+	// Settings says that a user may set up apps.
+	Settings bool
 	User     ward.Identity // of a user
+
+	digest string // of an app's key
 }
 
 // userPrincipal is the principal of a ward user. Roles belong to the app that
@@ -67,7 +76,10 @@ func (a *Auth) userPrincipal(id ward.Identity) Principal {
 		User:  id,
 	}
 	if a.ConsoleApp != "" && id.AppID == a.ConsoleApp {
-		p.Role = a.roleOf(id)
+		p.Role, p.Settings = a.roleOf(id), id.HasRole(a.SettingsRoles...)
+		if p.Settings && p.Role == "" {
+			p.Role = Viewer // to see what they set up
+		}
 	}
 	return p
 }
@@ -93,55 +105,110 @@ type Caller struct {
 	Role string // "viewer", "editor" or "publisher"
 	Via  string // "ward" or "key"
 	Apps []string
+	// Settings says that they may set up apps.
+	Settings bool
+}
+
+// Apps are the apps that mast serves now, which operators change.
+type Apps interface {
+	// App reports whether mast serves an app, and whether it is turned on.
+	App(id string) (on, served bool)
+	// IDs lists the apps, those turned off among them.
+	IDs() []string
+	// Key returns the key that has a digest, as settings.Digest makes it.
+	Key(digest string) (settings.Key, bool)
+}
+
+// Verifier checks ward's access tokens and what a gateway signed, as
+// *ward.Verifier.
+type Verifier interface {
+	Authenticate(ctx context.Context, authorization string) (context.Context, error)
+	AuthenticateRequest(r *http.Request) (context.Context, error)
+}
+
+// Users is a Verifier for the users of the apps that mast serves, which
+// change. It makes one anew when an app has come; who is of one that has gone,
+// or is turned off, Check refuses.
+type Users struct {
+	Apps Apps
+	// ConsoleApp is the ward app of the web console, if any.
+	ConsoleApp string
+	// New returns a verifier of the tokens of apps.
+	New func(apps []string) (*ward.Verifier, error)
+
+	mu   sync.Mutex
+	apps []string
+	now  *ward.Verifier
+}
+
+// verifier returns that of the apps of now, nil while there is none.
+func (u *Users) verifier() (*ward.Verifier, error) {
+	apps := u.Apps.IDs()
+	if u.ConsoleApp != "" && !slices.Contains(apps, u.ConsoleApp) {
+		apps = append(slices.Clone(apps), u.ConsoleApp)
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if !slices.ContainsFunc(apps, func(app string) bool { return !slices.Contains(u.apps, app) }) {
+		return u.now, nil
+	}
+	now, err := u.New(apps)
+	if err != nil {
+		return nil, err
+	}
+	u.now, u.apps = now, slices.Clone(apps)
+	return now, nil
+}
+
+// Authenticate implements Verifier.
+func (u *Users) Authenticate(ctx context.Context, authorization string) (context.Context, error) {
+	v, err := u.verifier()
+	if err != nil {
+		return ctx, err
+	}
+	if v == nil {
+		return ctx, errUnauthenticated
+	}
+	return v.Authenticate(ctx, authorization)
+}
+
+// AuthenticateRequest implements Verifier.
+func (u *Users) AuthenticateRequest(r *http.Request) (context.Context, error) {
+	v, err := u.verifier()
+	if err != nil {
+		return r.Context(), err
+	}
+	if v == nil {
+		return r.Context(), errUnauthenticated
+	}
+	return v.AuthenticateRequest(r)
 }
 
 // Auth authenticates operator keys (mo_), app backend keys (mk_), read-only
 // keys of one environment (mr_), ward JWTs, and quay-signed Identity-*
 // headers.
 type Auth struct {
-	Apps     []string
-	Verifier *ward.Verifier
+	Apps Apps
+	// Verifier is nil without ward.
+	Verifier Verifier
 	// ConsoleApp is the ward app of the web console. The roles its users
 	// hold in it count in every app mast serves, and no other app's do in any.
 	ConsoleApp string
 	// ViewerRoles, EditorRoles and PublisherRoles are the names in that app
-	// of the roles Viewer, Editor and Publisher.
-	ViewerRoles, EditorRoles, PublisherRoles []string
+	// of the roles Viewer, Editor and Publisher. SettingsRoles are those of
+	// people who set up apps, who are viewers besides.
+	ViewerRoles, EditorRoles, PublisherRoles, SettingsRoles []string
 
-	appHashes  map[[sha256.Size]byte]string
-	readHashes map[[sha256.Size]byte]Principal
-	opHashes   map[[sha256.Size]byte]string
+	operators map[string]string // by the digest of their key
 }
 
-// NewAuth constructs an Auth instance with constant-time key verification.
-// readKeys are by app and environment.
-func NewAuth(apps []string, appKeys map[string][]string, readKeys map[string]map[string][]string, operatorKeys map[string]string, verifier *ward.Verifier) *Auth {
-	a := &Auth{
-		Apps:       apps,
-		Verifier:   verifier,
-		appHashes:  map[[sha256.Size]byte]string{},
-		readHashes: map[[sha256.Size]byte]Principal{},
-		opHashes:   map[[sha256.Size]byte]string{},
-	}
-	for app, list := range appKeys {
-		for _, k := range list {
-			if k != "" {
-				a.appHashes[sha256.Sum256([]byte(k))] = app
-			}
-		}
-	}
-	for app, envs := range readKeys {
-		for env, list := range envs {
-			for _, k := range list {
-				if k != "" {
-					a.readHashes[sha256.Sum256([]byte(k))] = Principal{Kind: "read_key", ID: "read_key:" + app + "/" + env, AppID: app, Env: env}
-				}
-			}
-		}
-	}
+// NewAuth returns an Auth that takes the keys of apps, those of operators, by
+// name, and what verifier takes.
+func NewAuth(apps Apps, operatorKeys map[string]string, verifier Verifier) *Auth {
+	a := &Auth{Apps: apps, Verifier: verifier, operators: map[string]string{}}
 	for name, k := range operatorKeys {
 		if k != "" {
-			a.opHashes[sha256.Sum256([]byte(k))] = name
+			a.operators[settings.Digest(k)] = name
 		}
 	}
 	return a
@@ -149,32 +216,27 @@ func NewAuth(apps []string, appKeys map[string][]string, readKeys map[string]map
 
 // Authenticate fits trans mw.Authenticate.
 func (a *Auth) Authenticate(ctx context.Context, authorization string) (context.Context, error) {
-	token, hasBearer := strings.CutPrefix(authorization, "Bearer ")
-	if hasBearer && strings.HasPrefix(token, "mo_") {
-		if name, ok := matchHash(a.opHashes, token); ok {
-			return context.WithValue(ctx, principalKey{}, Principal{
-				Kind:     "operator",
-				ID:       "op:" + name,
-				Operator: true,
-			}), nil
+	token, _ := strings.CutPrefix(authorization, "Bearer ")
+	// Keys are found by their digest, which tells nothing of one by how long
+	// that takes.
+	switch {
+	case token == authorization:
+	case strings.HasPrefix(token, "mo_"):
+		if name, ok := a.operators[settings.Digest(token)]; ok {
+			return context.WithValue(ctx, principalKey{}, Principal{Kind: "operator", ID: "op:" + name, Operator: true}), nil
 		}
 		return ctx, errUnauthenticated
-	}
-	if hasBearer && strings.HasPrefix(token, "mk_") {
-		if app, ok := matchHash(a.appHashes, token); ok {
-			return context.WithValue(ctx, principalKey{}, Principal{
-				Kind:  "app_key",
-				ID:    "key:" + app,
-				AppID: app,
-			}), nil
+	case strings.HasPrefix(token, settings.Publish.Prefix()), strings.HasPrefix(token, settings.Read.Prefix()):
+		digest := settings.Digest(token)
+		k, ok := a.Apps.Key(digest)
+		if !ok {
+			return ctx, errUnauthenticated
 		}
-		return ctx, errUnauthenticated
-	}
-	if hasBearer && strings.HasPrefix(token, "mr_") {
-		if p, ok := matchHash(a.readHashes, token); ok {
-			return context.WithValue(ctx, principalKey{}, p), nil
+		p := Principal{Kind: "app_key", ID: "key:" + k.App, AppID: k.App, digest: digest}
+		if k.Kind != settings.Publish {
+			p.Kind, p.ID, p.Env = "read_key", "read_key:"+k.App+"/"+k.Env, k.Env
 		}
-		return ctx, errUnauthenticated
+		return context.WithValue(ctx, principalKey{}, p), nil
 	}
 
 	if a.Verifier == nil {
@@ -208,10 +270,39 @@ func (a *Auth) Authorize(ctx context.Context, _ ...string) error {
 		return errForbidden
 	case p.Kind == "read_key" && !need.ReadKey:
 		return errReadOnly
+	case p.Kind == "app_key" && need.people():
+		return errForbidden
 	case p.Kind == "user" && !need.Own && !covers(p.Role, need.Role):
 		return errForbidden
+	case p.Kind == "user" && need.Settings && !p.Settings:
+		return errNoSettings
 	}
 	return nil
+}
+
+// Admit is Require for an RPC about how mast is set up, which only people may
+// call: it returns who does, for the audit log.
+func (a *Auth) Admit(ctx context.Context) (appflags.Actor, error) {
+	p, ok := ctx.Value(principalKey{}).(Principal)
+	if !ok {
+		return appflags.Actor{}, errUnauthenticated
+	}
+	if method, _ := grpc.Method(ctx); !Methods[method].people() {
+		return appflags.Actor{}, errForbidden
+	}
+	return appflags.Actor{Kind: "user", ID: p.ID}, a.Authorize(ctx)
+}
+
+// Still is Require for a call that has been let through and waits: the key may
+// have been revoked since, or the app turned off.
+func (a *Auth) Still(ctx context.Context, appID string, envs ...string) error {
+	if p, _ := ctx.Value(principalKey{}).(Principal); p.digest != "" {
+		if _, ok := a.Apps.Key(p.digest); !ok {
+			return errUnauthenticated
+		}
+	}
+	_, err := a.Require(ctx, appID, envs...)
+	return err
 }
 
 // Grant is a call that Require let through.
@@ -239,8 +330,13 @@ func (a *Auth) Check(ctx context.Context, need Access, appID string, envs ...str
 	if !ok {
 		return Grant{}, errUnauthenticated
 	}
-	if !need.declared() || len(a.Apps) > 0 && !slices.Contains(a.Apps, appID) {
+	on, served := a.Apps.App(appID)
+	if !need.declared() || !served {
 		return Grant{}, errForbidden
+	}
+	// Whoever operates mast goes on with an app that is turned off.
+	if !on && p.AppID == appID && p.Role == "" {
+		return Grant{}, errAppDisabled
 	}
 	switch {
 	case p.Operator:
@@ -255,7 +351,7 @@ func (a *Auth) Check(ctx context.Context, need Access, appID string, envs ...str
 			return g, nil
 		}
 	case p.AppID != appID:
-	case p.Kind == "app_key":
+	case p.Kind == "app_key" && !need.people():
 		return Grant{Actor: appflags.Actor{Kind: "service", ID: p.ID}}, nil
 	case p.Kind == "read_key":
 		if !need.ReadKey {
@@ -284,7 +380,7 @@ func (a *Auth) Caller(ctx context.Context, role string) (Caller, error) {
 	}
 	switch p.Kind {
 	case "operator":
-		return Caller{ID: p.ID, Name: p.ID, Role: "publisher", Via: "key", Apps: slices.Clone(a.Apps)}, nil
+		return Caller{ID: p.ID, Name: p.ID, Role: "publisher", Via: "key", Settings: true, Apps: slices.Clone(a.Apps.IDs())}, nil
 	case "app_key":
 		return Caller{ID: p.ID, Name: p.ID, Role: "publisher", Via: "key", Apps: []string{p.AppID}}, nil
 	case "read_key":
@@ -296,18 +392,7 @@ func (a *Auth) Caller(ctx context.Context, role string) (Caller, error) {
 	if !covers(p.Role, role) {
 		return Caller{}, errForbidden
 	}
-	return Caller{ID: p.ID, Name: p.Name, Role: p.Role, Via: "ward", Apps: slices.Clone(a.Apps)}, nil
-}
-
-func matchHash[V any](table map[[sha256.Size]byte]V, secret string) (V, bool) {
-	sum := sha256.Sum256([]byte(secret))
-	for h, val := range table {
-		if subtle.ConstantTimeCompare(h[:], sum[:]) == 1 {
-			return val, true
-		}
-	}
-	var none V
-	return none, false
+	return Caller{ID: p.ID, Name: p.Name, Role: p.Role, Via: "ward", Settings: p.Settings, Apps: slices.Clone(a.Apps.IDs())}, nil
 }
 
 // Middleware returns the standard trans gRPC/HTTP middleware stack for mast.
@@ -317,7 +402,7 @@ func Middleware(auth *Auth, logger *slog.Logger) []mw.Server {
 		mw.Log(logger, mw.LogConfig{}),
 		// mw.Authorize hides the error of its check behind a general one.
 		mw.MapErrors(func(err error) error {
-			for _, known := range []error{errReadOnly, errForbidden} {
+			for _, known := range []error{errReadOnly, errForbidden, errNoSettings} {
 				if errors.Is(err, known) {
 					return known
 				}

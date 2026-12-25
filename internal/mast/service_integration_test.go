@@ -24,6 +24,8 @@ import (
 	"google.golang.org/grpc/metadata"
 )
 
+const readKey1 = "mr_AbCdEfGhIjKlMnOpQrStUvWxYz-_0001"
+
 // replica is a mast that runs in the test.
 type replica struct {
 	config string // its file
@@ -51,13 +53,31 @@ func (l *logBuffer) String() string {
 	return l.buf.String()
 }
 
+// shop is an app with a key, as a configuration had it before the apps were in
+// the database.
+const shop = "[[apps]]\nid = \"shop\"\nkeys = [\"mk_test\"]\n"
+
+// importApps moves apps, which are written as shop is, into the database that
+// the configuration at path names, as an upgrade does.
+func importApps(t *testing.T, path, apps string) error {
+	t.Helper()
+	old := filepath.Join(t.TempDir(), "old.toml")
+	if err := os.WriteFile(old, []byte(apps), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return Import(t.Context(), []string{old, "-yes", "-config", path}, Options{Log: io.Discard, Lookup: func(string) (string, bool) { return "", false }}, io.Discard)
+}
+
 // start runs a mast on the database at url with settings, TOML that comes
-// after the top-level ones, and env, and waits until it serves or ends.
-func start(t *testing.T, url string, node int, settings string, env ...string) (*replica, error) {
+// after the top-level ones, and env, and waits until it serves or ends. It
+// imports apps first, unless they are empty.
+func start(t *testing.T, url string, node int, apps, settings string, env ...string) (*replica, error) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "mast.toml")
 	r := &replica{config: path, log: &logBuffer{}, done: make(chan error, 1)}
 	config := fmt.Sprintf(`node_id = %d
+[secrets]
+key = %q
 [database]
 url = %q
 [http]
@@ -66,9 +86,14 @@ addr = "127.0.0.1:0"
 addr = "127.0.0.1:0"
 [internal]
 addr = "127.0.0.1:0"
-`, node, url) + settings
+`, node, sealKey, url) + settings
 	if err := os.WriteFile(path, []byte(config), 0o600); err != nil {
 		t.Fatal(err)
+	}
+	if apps != "" {
+		if err := importApps(t, path, apps); err != nil {
+			return nil, err
+		}
 	}
 	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
 	r.stop = cancel
@@ -130,7 +155,7 @@ func post(t *testing.T, r *replica, path, key, body string) (int, string) {
 // and changes nothing.
 func TestReadOnlyKeyOverHTTP(t *testing.T) {
 	t.Parallel()
-	r, err := start(t, casktest.URL(t, "MAST_TEST_DATABASE_URL"), 11, "[[apps]]\nid = \"shop\"\nkeys = [\"mk_test\"]\nread_keys.prod = [\""+readKey1+"\"]\n")
+	r, err := start(t, casktest.URL(t, "MAST_TEST_DATABASE_URL"), 11, shop+"read_keys.prod = [\""+readKey1+"\"]\n", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,14 +187,13 @@ func TestReadOnlyKeyOverHTTP(t *testing.T) {
 func TestNodeIDIsOneReplicas(t *testing.T) {
 	t.Parallel()
 	url := casktest.URL(t, "MAST_TEST_DATABASE_URL")
-	const apps = "[[apps]]\nid = \"shop\"\nkeys = [\"mk_test\"]\n"
-	if _, err := start(t, url, 7, apps); err != nil {
+	if _, err := start(t, url, 7, shop, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := start(t, url, 7, apps); err == nil || !strings.Contains(err.Error(), "node_id 7") {
+	if _, err := start(t, url, 7, "", ""); err == nil || !strings.Contains(err.Error(), "node_id 7") {
 		t.Errorf("a second replica with node_id 7 = %v, want it refused", err)
 	}
-	if _, err := start(t, url, 8, apps); err != nil {
+	if _, err := start(t, url, 8, "", ""); err != nil {
 		t.Errorf("a replica with node_id 8 = %v", err)
 	}
 }
@@ -178,7 +202,7 @@ func TestNodeIDIsOneReplicas(t *testing.T) {
 // not hold up a mast that stops.
 func TestStopsWhileABackendPolls(t *testing.T) {
 	t.Parallel()
-	r, err := start(t, casktest.URL(t, "MAST_TEST_DATABASE_URL"), 9, "[[apps]]\nid = \"shop\"\nkeys = [\"mk_test\"]\n")
+	r, err := start(t, casktest.URL(t, "MAST_TEST_DATABASE_URL"), 9, shop, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +240,7 @@ func TestStopsWhileABackendPolls(t *testing.T) {
 // once after a poll that brought nothing, must not do that all the while.
 func TestBackendsBackOffWhileMastStops(t *testing.T) {
 	t.Parallel()
-	r, err := start(t, casktest.URL(t, "MAST_TEST_DATABASE_URL"), 10, "[[apps]]\nid = \"shop\"\nkeys = [\"mk_test\"]\n")
+	r, err := start(t, casktest.URL(t, "MAST_TEST_DATABASE_URL"), 10, shop, "")
 	if err != nil {
 		t.Fatal(err)
 	}

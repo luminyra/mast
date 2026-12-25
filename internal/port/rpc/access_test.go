@@ -9,7 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	adminv1 "github.com/luminyra/mast/api/gen/go/mast/admin/v1"
 	mastv1 "github.com/luminyra/mast/api/gen/go/mast/v1"
+	"github.com/luminyra/mast/internal/testkit/static"
 	"github.com/luminyra/trans/rest"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -23,12 +25,13 @@ import (
 // new one that forgets to check its caller is closed to it all the same. The
 // handlers here check nothing and answer Unimplemented.
 func TestReadOnlyKeyIsRefusedBeforeTheHandler(t *testing.T) {
-	auth := NewAuth([]string{"shop"}, map[string][]string{"shop": {"mk_shop"}}, map[string]map[string][]string{"shop": {"prod": {"mr_shop"}}}, map[string]string{"ops": "mo_ops"}, nil)
+	auth := NewAuth(static.New("shop").Publish("shop", "mk_shop").Read("shop", "prod", "mr_shop"), map[string]string{"ops": "mo_ops"}, nil)
 	s := rest.NewServer(rest.ServerOptions{GRPCAddr: "127.0.0.1:0", HTTPAddr: "127.0.0.1:0", Logger: slog.New(slog.DiscardHandler), Middleware: Middleware(auth, slog.New(slog.DiscardHandler))})
 	for _, err := range []error{
 		mastv1.RegisterFlagServiceTrans(s.Gateway(), mastv1.UnimplementedFlagServiceServer{}),
 		mastv1.RegisterEventServiceTrans(s.Gateway(), mastv1.UnimplementedEventServiceServer{}),
 		mastv1.RegisterExperimentServiceTrans(s.Gateway(), mastv1.UnimplementedExperimentServiceServer{}),
+		adminv1.RegisterAdminServiceTrans(s.Gateway(), adminv1.UnimplementedAdminServiceServer{}),
 		s.Start(t.Context()),
 	} {
 		if err != nil {
@@ -44,7 +47,7 @@ func TestReadOnlyKeyIsRefusedBeforeTheHandler(t *testing.T) {
 
 	may := []string{"PollRelease", "Snapshot", "Evaluate", "ReportInstance", "IngestEvents", "AliasIdentity"}
 	called := 0
-	for _, service := range []grpc.ServiceDesc{mastv1.FlagService_ServiceDesc, mastv1.EventService_ServiceDesc, mastv1.ExperimentService_ServiceDesc} {
+	for _, service := range []grpc.ServiceDesc{mastv1.FlagService_ServiceDesc, mastv1.EventService_ServiceDesc, mastv1.ExperimentService_ServiceDesc, adminv1.AdminService_ServiceDesc} {
 		for _, method := range service.Methods {
 			called++
 			name := "/" + service.ServiceName + "/" + method.MethodName
@@ -60,14 +63,16 @@ func TestReadOnlyKeyIsRefusedBeforeTheHandler(t *testing.T) {
 			if status.Code(err) != want || want == codes.PermissionDenied && !strings.Contains(err.Error(), "This key is read-only") {
 				t.Errorf("%s with an mr_ key = %v, want %s", name, err, want)
 			}
-			for _, key := range []string{"mk_shop", "mo_ops"} {
-				if err := call(key); status.Code(err) != codes.Unimplemented {
-					t.Errorf("%s with %s = %v, want it to reach the handler", name, key, err)
+			// How mast is set up is for people alone.
+			people := service.ServiceName == adminv1.AdminService_ServiceDesc.ServiceName
+			for key, want := range map[string]codes.Code{"mk_shop": map[bool]codes.Code{true: codes.PermissionDenied, false: codes.Unimplemented}[people], "mo_ops": codes.Unimplemented} {
+				if err := call(key); status.Code(err) != want {
+					t.Errorf("%s with %s = %v, want %s", name, key, err, want)
 				}
 			}
 		}
 	}
-	if called < 25 {
+	if called < 38 {
 		t.Errorf("%d RPCs called, want all", called)
 	}
 

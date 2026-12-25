@@ -4,15 +4,12 @@ import (
 	"maps"
 	"net"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	dovenats "github.com/luminyra/dove/nats"
-	"github.com/luminyra/hail"
-	"github.com/luminyra/mast/event"
 	appevents "github.com/luminyra/mast/internal/application/events"
 	flagdomain "github.com/luminyra/mast/internal/domain/flags"
 	"github.com/luminyra/mast/internal/port/platform"
@@ -22,12 +19,6 @@ import (
 	"github.com/luminyra/trans"
 	"github.com/luminyra/veto"
 )
-
-var appPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
-
-// readKeyPattern takes what mast key -read-only makes. Keys this long are also
-// found and hidden in the events of apps.
-var readKeyPattern = regexp.MustCompile(`^mr_[A-Za-z0-9_-]{32,}$`)
 
 func at(list string, i int) string { return list + "[" + strconv.Itoa(i) + "]" }
 
@@ -60,19 +51,16 @@ func (c Config) Validate() error {
 	if c.Database.URL == "" {
 		p.Addf("database.url", "is required")
 	}
-	c.validateKeys(&p)
+	if _, err := c.keyring(); err != nil {
+		field, problem, _ := strings.Cut(err.Error(), ": ")
+		p.Addf(field, "%s", problem)
+	}
+	c.validateOperators(&p)
 	p.Check("auth", c.Auth.validate())
 	if c.Ward.Origin != "" {
 		httpURL(&p, "ward.origin", c.Ward.Origin)
 		if u, err := url.Parse(c.Ward.Origin); err == nil && u.Scheme == "http" && !c.Auth.JWKS.AllowHTTP && !veto.Loopback(u.Hostname()) {
 			p.Addf("ward.origin", "must be https, since the secret keys are sent there, or set auth.jwks.allow_http")
-		}
-	}
-	for _, app := range slices.Sorted(maps.Keys(c.Ward.SecretKeys)) {
-		if !slices.Contains(c.AppIDs(), app) {
-			p.Addf("ward.secret_keys."+app, "names no app in apps")
-		} else if !strings.HasPrefix(c.Ward.SecretKeys[app], "sk_") {
-			p.Addf("ward.secret_keys."+app, "must be a secret key that ward issued, sk_")
 		}
 	}
 	if c.Events.Enabled || len(c.Platform) > 0 {
@@ -86,6 +74,11 @@ func (c Config) Validate() error {
 	p.Check("archive", c.Archive.validate())
 	positive(&p, "webhooks.lifetime", c.Webhooks.Lifetime)
 	positive(&p, "webhooks.timeout", c.Webhooks.Timeout)
+	for i, n := range c.Webhooks.AllowNetworks {
+		if !n.IsValid() {
+			p.Addf(at("webhooks.allow_networks", i), "must be a network, such as 10.1.2.3/32")
+		}
+	}
 	positive(&p, "rollup.every", c.Rollup.Every)
 	positive(&p, "rollup.day_every", c.Rollup.DayEvery)
 	if c.Archive.Enabled && max(c.Rollup.Every, c.Rollup.DayEvery) > 24*time.Hour {
@@ -105,34 +98,9 @@ func (c Config) Validate() error {
 	return p.Err()
 }
 
-// validateKeys checks the apps and the operators, whose keys must all differ.
-func (c Config) validateKeys(p *veto.Collector) {
-	if len(c.Apps) == 0 {
-		p.Addf("apps", "must list at least one app")
-	}
-	seen, keys := map[string]bool{}, map[string]bool{}
-	for i, a := range c.Apps {
-		field := at("apps", i)
-		p.Check(field, a.validate())
-		if seen[a.ID] {
-			p.Addf(field+".id", "is listed twice")
-		}
-		seen[a.ID] = true
-		unique := func(field string, list []string) {
-			for j, k := range list {
-				if keys[k] {
-					p.Addf(at(field, j), "is used twice")
-				}
-				keys[k] = true
-			}
-		}
-		unique(field+".keys", a.Keys)
-		for _, env := range slices.Sorted(maps.Keys(a.ReadKeys)) {
-			if flagdomain.ValidateEnv(env) == nil { // the app is refused otherwise
-				unique(field+".read_keys."+env, a.ReadKeys[env])
-			}
-		}
-	}
+// validateOperators checks the operators, whose keys must all differ.
+func (c Config) validateOperators(p *veto.Collector) {
+	keys := map[string]bool{}
 	for _, name := range slices.Sorted(maps.Keys(c.Operators)) {
 		k := c.Operators[name]
 		if !strings.HasPrefix(k, "mo_") {
@@ -142,48 +110,6 @@ func (c Config) validateKeys(p *veto.Collector) {
 		}
 		keys[k] = true
 	}
-}
-
-func (a App) validate() error {
-	var p veto.Collector
-	if !appPattern.MatchString(a.ID) {
-		p.Addf("id", "must be 1 to 64 letters, digits and ._-")
-	}
-	for i, k := range a.Keys {
-		if !strings.HasPrefix(k, "mk_") {
-			p.Addf(at("keys", i), "must be an app key, mk_; mast key makes one")
-		}
-	}
-	for _, env := range slices.Sorted(maps.Keys(a.ReadKeys)) {
-		if flagdomain.ValidateEnv(env) != nil {
-			// The name is not told: it may be a key in the wrong place.
-			p.Addf("read_keys", "must be by environment, read_keys.<env>, each of 1 to 64 lowercase letters, digits, - and _")
-			continue
-		}
-		for i, k := range a.ReadKeys[env] {
-			if !readKeyPattern.MatchString(k) {
-				p.Addf(at("read_keys."+env, i), "must be a read-only key, mr_ and at least 32 letters, digits, - and _; mast key -read-only makes one")
-			}
-		}
-	}
-	if a.Webhook != nil {
-		p.Check("webhook", a.Webhook.validate())
-	}
-	return p.Err()
-}
-
-func (w Webhook) validate() error {
-	var p veto.Collector
-	httpURL(&p, "url", w.URL)
-	if _, err := hail.ParseSecret(w.Secret); err != nil {
-		p.Addf("secret", "must be a webhook secret, whsec_ and base64 of at least %d bytes", hail.MinSecretLen)
-	}
-	for i, pattern := range w.Events {
-		if !slices.ContainsFunc(event.Types, func(t event.Type) bool { return t.Matches(pattern) }) {
-			p.Addf(at("events", i), "matches no event type")
-		}
-	}
-	return p.Err()
 }
 
 func (a Auth) validate() error {
@@ -206,7 +132,7 @@ func (a Auth) validate() error {
 			p.Addf(at("gateway_secrets", i), "must be base64 of at least %d bytes", pass.MinSecretSize)
 		}
 	}
-	for _, l := range a.roleLists() {
+	for _, l := range append(a.roleLists(), roleList{"settings_roles", a.SettingsRoles}) {
 		for i, r := range l.roles {
 			if r == "" || strings.TrimSpace(r) != r {
 				p.Addf(at(l.field, i), "must name a role, without space around it")
@@ -225,6 +151,7 @@ type roleList struct {
 	roles []string
 }
 
+// roleLists are the settings whose defaults take plain names too.
 func (a Auth) roleLists() []roleList {
 	return []roleList{{"viewer_roles", a.ViewerRoles}, {"editor_roles", a.EditorRoles}, {"publisher_roles", a.PublisherRoles}}
 }

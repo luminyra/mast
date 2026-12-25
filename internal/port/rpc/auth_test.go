@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/luminyra/mast/internal/testkit/static"
 	"github.com/luminyra/seal/pass"
 	ward "github.com/luminyra/ward/sdk"
 	"google.golang.org/grpc/metadata"
@@ -53,16 +54,16 @@ func TestOnlyConsoleRolesCount(t *testing.T) {
 		"without a console or an app": {"", identity{Roles: []string{"publisher", "operator"}}, ""},
 		"the console, served too":     {"shop", identity{AppID: "shop", Roles: []string{"editor"}}, "editor"},
 	} {
-		a := withRoles(NewAuth([]string{"shop", "blog"}, nil, nil, nil, nil))
+		a := withRoles(NewAuth(static.New("shop", "blog"), nil, nil))
 		a.ConsoleApp = tc.console
 		tc.who.UserID = "u-1"
 		ctx := as(a.userPrincipal(tc.who))
 		c, err := a.Caller(ctx, Viewer)
-		if (err == nil) != (tc.role != "") || c.Role != tc.role || err == nil && !slices.Equal(c.Apps, a.Apps) {
+		if (err == nil) != (tc.role != "") || c.Role != tc.role || err == nil && !slices.Equal(c.Apps, a.Apps.IDs()) {
 			t.Errorf("%s: Caller = %+v, %v, want role %q", name, c, err, tc.role)
 		}
 		for _, need := range roles {
-			for _, app := range a.Apps {
+			for _, app := range a.Apps.IDs() {
 				if _, err := a.Check(ctx, Access{Role: need}, app); (err == nil) != covers(tc.role, need) {
 					t.Errorf("%s: %s of %s = %v", name, need, app, err)
 				}
@@ -77,7 +78,7 @@ func TestOnlyConsoleRolesCount(t *testing.T) {
 // In an app that other services share, mast can be told to take its own names
 // alone.
 func TestPlainRolesCanBeLeftOut(t *testing.T) {
-	a := NewAuth([]string{"shop"}, nil, nil, nil, nil)
+	a := NewAuth(static.New("shop"), nil, nil)
 	a.ConsoleApp = "console"
 	a.ViewerRoles, a.EditorRoles, a.PublisherRoles = []string{"mast.viewer"}, []string{"mast.editor"}, []string{"mast.publisher"}
 	for want, held := range map[string][]string{
@@ -94,7 +95,7 @@ func TestPlainRolesCanBeLeftOut(t *testing.T) {
 }
 
 func TestCaller(t *testing.T) {
-	a := withRoles(NewAuth([]string{"shop", "blog"}, nil, nil, nil, nil))
+	a := withRoles(NewAuth(static.New("shop", "blog"), nil, nil))
 	a.ConsoleApp = "console"
 	ada := as(a.userPrincipal(ward.Identity{UserID: "u-1", Username: "ada", Email: "ada@example.test", AppID: "console", Roles: []string{"editor"}}))
 	if c, err := a.Caller(ada, Editor); err != nil || c.ID != "u-1" || c.Name != "ada" || c.Via != "ward" {
@@ -111,7 +112,7 @@ func TestCaller(t *testing.T) {
 // A call that nobody declared who may make is refused to all, and so is a
 // user of the app without its being theirs.
 func TestUndeclaredCallsAreRefused(t *testing.T) {
-	a := NewAuth([]string{"shop"}, nil, nil, nil, nil)
+	a := NewAuth(static.New("shop"), nil, nil)
 	for name, p := range map[string]Principal{
 		"an operator": {Kind: "operator", Operator: true},
 		"a key":       {Kind: "app_key", AppID: "shop"},
@@ -158,7 +159,7 @@ func TestGatewayIdentity(t *testing.T) {
 	if err := signer.Write(headers, pass.Identity{Issuer: "https://auth.example.com", Subject: "u-1", App: "shop", Roles: []string{"editor"}}); err != nil {
 		t.Fatal(err)
 	}
-	a := withRoles(NewAuth([]string{"shop"}, map[string][]string{"shop": {"mk_1"}}, nil, nil, verifier))
+	a := withRoles(NewAuth(static.New("shop").Publish("shop", "mk_1"), nil, verifier))
 	a.ConsoleApp = "shop"
 	call := func(authorization string, change func(metadata.MD)) (Caller, error) {
 		md := metadata.New(headers)

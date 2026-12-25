@@ -17,6 +17,7 @@ import (
 	dovenats "github.com/luminyra/dove/nats"
 	appevents "github.com/luminyra/mast/internal/application/events"
 	evdomain "github.com/luminyra/mast/internal/domain/events"
+	"github.com/luminyra/mast/internal/testkit/static"
 	till "github.com/luminyra/till/event"
 	natsgo "github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
@@ -57,7 +58,7 @@ func TestConsumerOutlivesStream(t *testing.T) {
 		}
 		got <- ev
 		return nil
-	}), []string{"shop"}, nil, slog.New(slog.DiscardHandler))
+	}), static.New("shop"), nil, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

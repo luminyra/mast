@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -43,13 +42,19 @@ type Events interface {
 	DeleteUser(ctx context.Context, appID, subjectID string, told evdomain.Event) (bool, error)
 }
 
+// Apps are the apps that mast serves now, which operators change.
+type Apps interface {
+	// App reports whether mast serves an app, and whether it is turned on.
+	App(id string) (on, served bool)
+}
+
 // NewConsumer returns the consumer of one platform stream, once across mast's
 // replicas, which gives the events of apps to events. It subscribes once there
 // is a connection and the stream exists, and again when it is deleted: mast
 // serves on without it. An event that fails is tried again for as long as the
 // stream keeps it, every five minutes in the end: one that tells of a deleted
 // user must not be lost to a database that is away for some hours.
-func NewConsumer(js jetstream.JetStream, cfg SourceConfig, events Events, apps []string, middleware []dove.Middleware, logger *slog.Logger) (*dove.Consumer, error) {
+func NewConsumer(js jetstream.JetStream, cfg SourceConfig, events Events, apps Apps, middleware []dove.Middleware, logger *slog.Logger) (*dove.Consumer, error) {
 	logger = logger.With(slog.String("source", cfg.Name))
 	prefix := strings.TrimSuffix(cmp.Or(cfg.SubjectPrefix, sources[cfg.Name].prefix), ".")
 	consumer, err := dovenats.NewConsumer(dovenats.Config{JS: js, Stream: cfg.Stream},
@@ -62,7 +67,7 @@ func NewConsumer(js jetstream.JetStream, cfg SourceConfig, events Events, apps [
 	return consumer, nil
 }
 
-func handler(cfg SourceConfig, events Events, apps []string, logger *slog.Logger) dove.Handler {
+func handler(cfg SourceConfig, events Events, apps Apps, logger *slog.Logger) dove.Handler {
 	var told sync.Map // the unknown types that the log has named
 	return func(ctx context.Context, msg dove.Message) error {
 		ev, err := Decode(cfg.Name, msg)
@@ -82,7 +87,9 @@ func handler(cfg SourceConfig, events Events, apps []string, logger *slog.Logger
 			logger.WarnContext(ctx, "platform event skipped", slog.String("id", msg.ID), slog.Any("error", err))
 			return nil
 		}
-		if !slices.Contains(apps, ev.AppID) {
+		// What is stored of an app that is turned off stays, so that its users
+		// are deleted all the same.
+		if on, served := apps.App(ev.AppID); !served || !on && ev.Name != evdomain.UserDeleted {
 			return nil
 		}
 		ev.Env = cmp.Or(cfg.Env, "prod")

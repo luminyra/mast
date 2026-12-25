@@ -3,7 +3,9 @@
 //
 //	mast -config deploy/mast.toml        serve
 //	mast check -config deploy/mast.toml  validate configuration and exit
-//	mast key [-read-only|-operator]      generate an mk_ app key, or an mr_ read-only or mo_ operator key
+//	mast key -operator                   generate an operator's key, mo_, for [operators]
+//	mast keygen                          generate a key for [secrets]
+//	mast import OLD.toml [-yes]          move the apps of a configuration file from before they were in the database into it, once
 //	mast user delete APP [ID...] [-yes]  delete users that ward deleted and mast missed
 //	mast user status APP                 deletions under way, and flag rules that name deleted users
 //	mast version                         print the version
@@ -14,14 +16,13 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/base64"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
+	"github.com/luminyra/mast/internal/application/settings"
 	"github.com/luminyra/mast/internal/mast"
 	"github.com/luminyra/srv"
 	"github.com/luminyra/ward/sdk/leavers"
@@ -40,7 +41,18 @@ func run(ctx context.Context, args []string, stdout io.Writer, lookup func(strin
 	case "check":
 		return check(ctx, args[1:], stdout, lookup)
 	case "key":
-		return genKey(args[1:], stdout)
+		if len(args) < 2 || strings.TrimLeft(args[1], "-") != "operator" {
+			return srv.UsageError(errors.New("mast key -operator makes an operator's key; the keys of apps are made in the console"))
+		}
+		if len(args) > 2 {
+			return srv.UsageError(fmt.Errorf("unexpected argument %q", args[2]))
+		}
+		_, err := fmt.Fprintln(stdout, settings.GenerateKey("mo_"))
+		return err
+	case "keygen":
+		return mast.Keygen(stdout)
+	case "import":
+		return mast.Import(ctx, args[1:], mast.Options{Version: srv.Version(), Lookup: lookup}, stdout)
 	case "user":
 		return user(ctx, args[1:], stdout, lookup)
 	case "version":
@@ -60,7 +72,7 @@ func check(ctx context.Context, args []string, stdout io.Writer, lookup func(str
 			return err
 		}
 	}
-	_, err = fmt.Fprintf(stdout, "configuration ok: %d apps\n", len(cfg.Apps))
+	_, err = fmt.Fprintln(stdout, "configuration ok")
 	return err
 }
 
@@ -79,33 +91,4 @@ func user(ctx context.Context, args []string, stdout io.Writer, lookup func(stri
 		return mast.UserStatus(ctx, flags, o, app, stdout)
 	}
 	return mast.EraseUsers(ctx, flags, o, app, ids, yes, stdout)
-}
-
-func genKey(args []string, stdout io.Writer) error {
-	fs := flag.NewFlagSet("key", flag.ContinueOnError)
-	fs.SetOutput(stdout)
-	operator := fs.Bool("operator", false, "generate an operator key (mo_) instead of an app key (mk_)")
-	readOnly := fs.Bool("read-only", false, "generate a read-only key (mr_), which syncs, evaluates and reports but publishes nothing")
-	if err := fs.Parse(args); err != nil {
-		return srv.UsageError(err)
-	}
-	if fs.NArg() > 0 {
-		return srv.UsageError(fmt.Errorf("unexpected argument %q", fs.Arg(0)))
-	}
-	if *operator && *readOnly {
-		return srv.UsageError(errors.New("-operator and -read-only exclude each other"))
-	}
-	var raw [24]byte
-	if _, err := rand.Read(raw[:]); err != nil {
-		return err
-	}
-	prefix := "mk_"
-	switch {
-	case *operator:
-		prefix = "mo_"
-	case *readOnly:
-		prefix = "mr_"
-	}
-	_, err := fmt.Fprintln(stdout, prefix+base64.RawURLEncoding.EncodeToString(raw[:]))
-	return err
 }

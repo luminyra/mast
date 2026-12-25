@@ -3,9 +3,9 @@ package mast
 import (
 	"errors"
 	"io"
+	"net/netip"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -15,14 +15,10 @@ import (
 	"github.com/luminyra/veto"
 )
 
-// Read-only keys, as long as they have to be.
-const (
-	readKey1 = "mr_AbCdEfGhIjKlMnOpQrStUvWxYz-_0001"
-	readKey2 = "mr_AbCdEfGhIjKlMnOpQrStUvWxYz-_0002"
-	readKey3 = "mr_AbCdEfGhIjKlMnOpQrStUvWxYz-_0003"
-)
-
 const testSecret = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+
+// sealKey is a key for [secrets].
+const sealKey = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
 
 // defaults returns the configuration of the default tags alone, which Load
 // returns with the error that it lacks a database and apps.
@@ -35,7 +31,7 @@ func validConfig() Config {
 	c := defaults()
 	c.Database.URL = "postgres://localhost/mast"
 	c.NATS.URL = "nats://127.0.0.1:4222"
-	c.Apps = []App{{ID: "shop", Keys: []string{"mk_1"}, Webhook: &Webhook{URL: "https://hooks.example.com/in", Secret: testSecret, Events: []string{"flag.*"}}}, {ID: "blog", Keys: []string{"mk_2"}}}
+	c.Secrets.Key = sealKey
 	c.Operators = map[string]string{"ops": "mo_1"}
 	return c
 }
@@ -47,30 +43,17 @@ func TestConfigRefuses(t *testing.T) {
 		t.Fatal(err)
 	}
 	for field, change := range map[string]func(c *Config){
-		"apps":                      func(c *Config) { c.Apps = nil },
-		"apps[1].id":                func(c *Config) { c.Apps[1].ID = "shop" },
-		"apps[0].id":                func(c *Config) { c.Apps[0].ID = "my shop" },
-		"apps[0].keys[0]":           func(c *Config) { c.Apps[0].Keys = []string{"sk_1"} },
-		"apps[1].keys[0]":           func(c *Config) { c.Apps[1].Keys = []string{"mk_1"} },
-		"apps[0].read_keys.prod[0]": func(c *Config) { c.Apps[0].ReadKeys = map[string][]string{"prod": {"mk_3"}} },
-		"apps[0].read_keys.staging[1]": func(c *Config) {
-			c.Apps[0].ReadKeys = map[string][]string{"prod": {readKey1}, "staging": {readKey2, readKey1}}
-		},
-		"apps[1].read_keys.prod[0]": func(c *Config) {
-			c.Apps[0].ReadKeys, c.Apps[1].ReadKeys = map[string][]string{"prod": {readKey1}}, map[string][]string{"prod": {readKey1}}
-		},
-		"apps[0].read_keys":         func(c *Config) { c.Apps[0].ReadKeys = map[string][]string{"Prod": {readKey1}} },
-		"apps[0].webhook.url":       func(c *Config) { c.Apps[0].Webhook.URL = "" },
-		"apps[0].webhook.secret":    func(c *Config) { c.Apps[0].Webhook.Secret = "hunter2" },
-		"apps[0].webhook.events[0]": func(c *Config) { c.Apps[0].Webhook.Events = []string{"release.*"} },
-		"operators.ops":             func(c *Config) { c.Operators["ops"] = "mk_3" },
-		"operators.ops2":            func(c *Config) { c.Operators["ops2"] = "mo_1" },
-		"auth.issuer":               func(c *Config) { c.Auth.GatewaySecrets = []string{strings.Repeat("a", 44)} },
-		"auth.gateway_secrets[0]":   func(c *Config) { c.Auth.Issuer, c.Auth.GatewaySecrets = "https://a.example.com", []string{"short"} },
-		"auth.jwks_url":             func(c *Config) { c.Auth.Issuer, c.Auth.JWKSURL = "https://a.example.com", "a.example.com/jwks" },
-		"platform[0].name":          func(c *Config) { c.Platform = []platform.SourceConfig{{Name: "weir", Stream: "WEIR"}} },
-		"platform[0].stream":        func(c *Config) { c.Platform = []platform.SourceConfig{{Name: "till"}} },
-		"platform[0].env":           func(c *Config) { c.Platform = []platform.SourceConfig{{Name: "till", Stream: "T", Env: "Prod"}} },
+		"secrets.key":                func(c *Config) { c.Secrets.Key = "" },
+		"secrets.key_file":           func(c *Config) { c.Secrets.KeyFile = "/nowhere/secrets.key" },
+		"webhooks.allow_networks[0]": func(c *Config) { c.Webhooks.AllowNetworks = make([]netip.Prefix, 1) },
+		"operators.ops":              func(c *Config) { c.Operators["ops"] = "mk_3" },
+		"operators.ops2":             func(c *Config) { c.Operators["ops2"] = "mo_1" },
+		"auth.issuer":                func(c *Config) { c.Auth.GatewaySecrets = []string{strings.Repeat("a", 44)} },
+		"auth.gateway_secrets[0]":    func(c *Config) { c.Auth.Issuer, c.Auth.GatewaySecrets = "https://a.example.com", []string{"short"} },
+		"auth.jwks_url":              func(c *Config) { c.Auth.Issuer, c.Auth.JWKSURL = "https://a.example.com", "a.example.com/jwks" },
+		"platform[0].name":           func(c *Config) { c.Platform = []platform.SourceConfig{{Name: "weir", Stream: "WEIR"}} },
+		"platform[0].stream":         func(c *Config) { c.Platform = []platform.SourceConfig{{Name: "till"}} },
+		"platform[0].env":            func(c *Config) { c.Platform = []platform.SourceConfig{{Name: "till", Stream: "T", Env: "Prod"}} },
 		"platform[1]": func(c *Config) {
 			c.Platform = []platform.SourceConfig{{Name: "till", Stream: "T"}, {Name: "till", Stream: "T", Env: "dev"}}
 		},
@@ -83,13 +66,9 @@ func TestConfigRefuses(t *testing.T) {
 		"archive.silo.access_key_id": func(c *Config) {
 			c.Archive.Enabled, c.Archive.Silo.Bucket, c.Archive.Silo.SecretAccessKey = true, "cold", "s"
 		},
-		"archive.hot_max_age":      func(c *Config) { c.Archive.Enabled, c.Archive.Dir, c.Archive.HotMaxAge = true, "/srv", 0 },
-		"archive.batch_size":       func(c *Config) { c.Archive.Enabled, c.Archive.Dir, c.Archive.BatchSize = true, "/srv", -1 },
-		"ward.origin":              func(c *Config) { c.Ward.Origin = "ward.example.com" },
-		"ward.secret_keys.nowhere": func(c *Config) { c.Ward.SecretKeys = map[string]string{"nowhere": "sk_1"} },
-		"ward.secret_keys." + validConfig().Apps[0].ID: func(c *Config) {
-			c.Ward.SecretKeys = map[string]string{c.Apps[0].ID: "mk_1"}
-		},
+		"archive.hot_max_age":        func(c *Config) { c.Archive.Enabled, c.Archive.Dir, c.Archive.HotMaxAge = true, "/srv", 0 },
+		"archive.batch_size":         func(c *Config) { c.Archive.Enabled, c.Archive.Dir, c.Archive.BatchSize = true, "/srv", -1 },
+		"ward.origin":                func(c *Config) { c.Ward.Origin = "ward.example.com" },
 		"archive.erase_every":        func(c *Config) { c.Archive.Enabled, c.Archive.Dir, c.Archive.EraseEvery = true, "/srv", 0 },
 		"rollup.every":               func(c *Config) { c.Rollup.Every = 0 },
 		"rollup":                     func(c *Config) { c.Archive.Enabled, c.Archive.Dir, c.Rollup.DayEvery = true, "/srv", 72*time.Hour },
@@ -130,86 +109,40 @@ func TestConfigRefuses(t *testing.T) {
 		t.Errorf("nats.url of a host alone: %v", err)
 	}
 	c.Events.Enabled = false
-	c.Apps, c.GRPC.Addr = nil, ""
-	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "apps") || !strings.Contains(err.Error(), "grpc.addr") {
+	c.Operators["ops"], c.GRPC.Addr = "mk_1", ""
+	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "operators.ops") || !strings.Contains(err.Error(), "grpc.addr") {
 		t.Errorf("Validate = %v, want both problems", err)
 	}
 }
 
-// A read-only key is as long as mast key makes them and holds nothing that a
-// request could not send. Those of mk_ keys stay free.
-func TestReadOnlyKeysAreStrong(t *testing.T) {
-	for _, key := range []string{"", "mr_", "mr_short", readKey1[:34], readKey1 + " ", " " + readKey1, readKey1 + "\n", readKey1[:20] + "\t" + readKey1[20:], readKey1 + "\u200b"} {
-		c := validConfig()
-		c.Apps[0].ReadKeys = map[string][]string{"prod": {key}}
-		if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "apps[0].read_keys.prod[0]") || len(key) > 3 && strings.Contains(err.Error(), key) {
-			t.Errorf("key %q = %v, want it refused and not repeated", key, err)
-		}
-	}
-	c := validConfig()
-	c.Apps[0].Keys = []string{"mk_", "mk_short", "mk_with space "}
-	c.Apps[0].ReadKeys = map[string][]string{"prod": {readKey1}}
-	if err := c.Validate(); err != nil {
-		t.Errorf("a good mr_ key and short mk_ keys = %v", err)
-	}
-}
-
-// Who swaps the two sides of the line has a key for an environment. What
-// mast says of it goes to the log.
-func TestMisplacedKeyIsNotPrinted(t *testing.T) {
-	for _, line := range []string{
-		`read_keys.` + readKey1 + ` = ["prod"]`,
-		`read_keys.` + readKey1 + ` = ["` + readKey2 + `", "mk_1"]`,
-		`read_keys.` + readKey1 + ` = "prod"`,
-		`read_keys = ["` + readKey1 + `"]`,
-		`read_keys.prod = "` + readKey1 + `"`,
+// A file from before the apps were in the database says what to do, and none of
+// its keys.
+func TestOldConfigNamesTheImport(t *testing.T) {
+	for _, old := range []string{
+		"[[apps]]\nid = \"shop\"\nkeys = [\"mk_AbCdEfGhIjKlMnOp\"]\n",
+		"[ward]\nsecret_keys = { shop = \"sk_AbCdEfGhIjKlMnOp\" }\n",
 	} {
 		path := filepath.Join(t.TempDir(), "mast.toml")
-		if err := os.WriteFile(path, []byte("[database]\nurl = \"postgres://localhost/mast\"\n[[apps]]\nid = \"shop\"\nkeys = [\"mk_1\"]\n"+line+"\n"), 0o600); err != nil {
+		if err := os.WriteFile(path, []byte("[database]\nurl = \"postgres://localhost/mast\"\n"+old), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		_, err := Load([]string{"-config", path}, func(string) (string, bool) { return "", false }, io.Discard)
-		if err == nil || !strings.Contains(err.Error(), "read_keys") || strings.Contains(err.Error(), "AbCdEfGh") {
-			t.Errorf("%s = %v, want it refused without the key", line, err)
+		if err == nil || !strings.Contains(err.Error(), "mast import") || strings.Contains(err.Error(), "AbCdEfGh") {
+			t.Errorf("%s = %v", old, err)
 		}
 	}
 }
 
 func TestReferenceConfigIsValid(t *testing.T) {
-	none := func(string) (string, bool) { return "", false }
-	if _, err := Load([]string{"-config", "../../deploy/mast.toml"}, none, io.Discard); err != nil {
+	env := func(k string) (string, bool) { return sealKey, k == "MAST_SECRETS_KEY" }
+	if _, err := Load([]string{"-config", "../../deploy/mast.toml"}, env, io.Discard); err != nil {
 		t.Error(err)
-	}
-}
-
-// The console writes the line of a read-only key as here, to paste under
-// [[apps]]. A file without one, of an older mast, is read as before.
-func TestLoadReadsReadKeys(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "mast.toml")
-	const file = `[database]
-url = "postgres://localhost/mast"
-[[apps]]
-id = "shop"
-keys = ["mk_1"]
-read_keys.prod = ["` + readKey1 + `", "` + readKey2 + `"]
-read_keys.dev = ["` + readKey3 + `"]
-[[apps]]
-id = "blog"
-keys = ["mk_2"]
-`
-	if err := os.WriteFile(path, []byte(file), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	c, err := Load([]string{"-config", path}, func(string) (string, bool) { return "", false }, io.Discard)
-	want := map[string]map[string][]string{"shop": {"prod": {readKey1, readKey2}, "dev": {readKey3}}, "blog": nil}
-	if err != nil || !reflect.DeepEqual(c.ReadKeys(), want) {
-		t.Errorf("ReadKeys = %v, %v", c.ReadKeys(), err)
 	}
 }
 
 func TestLoadReadsLookup(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "mast.toml")
-	if err := os.WriteFile(path, []byte("[[apps]]\nid = \"shop\"\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("[secrets]\nkey = \""+sealKey+"\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	env := map[string]string{"MAST_DATABASE_URL": "postgres://db.example.com/mast", "MAST_ROLLUP_EVERY": "5m"}

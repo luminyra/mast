@@ -28,6 +28,16 @@ const actions = {
   "experiment.concluded": "outline",
   "schema.registered": "outline",
   "schema.deleted": "destructive",
+  "app.created": "success",
+  "app.enabled": "success",
+  "app.disabled": "destructive",
+  "app.key.created": "outline",
+  "app.key.revoked": "destructive",
+  "app.webhook.saved": "outline",
+  "app.webhook.secret_rotated": "warning",
+  "app.webhook.deleted": "destructive",
+  "app.ward_key.set": "outline",
+  "app.ward_key.removed": "destructive",
 } as const;
 type Action = keyof typeof actions;
 const known = (a: string): a is Action => Object.hasOwn(actions, a);
@@ -43,11 +53,15 @@ const attrs = (e: AuditEntry): Record<string, unknown> => {
 // The details worth a line of their own; the rest shows on hover.
 const facts = ["name", "flag_count", "base_version", "target_version", "winning_variant", "field_count"] as const;
 
-const summary = (a: Record<string, unknown>, t: TFunction) =>
-  facts
+const summary = (a: Record<string, unknown>, t: TFunction) => {
+  if (typeof a.fields === "string") return t("audit.attrs.fields", { value: a.fields.split(", ").map((f) => t(`audit.fields.${f as "url"}`, { defaultValue: f })).join(t("audit.attrs.and")) });
+  if (a.kind === "read" || a.kind === "publish") return t(`keys.kinds.${a.kind === "read" ? "APP_KEY_KIND_READ" : "APP_KEY_KIND_PUBLISH"}`);
+  if (typeof a.overlap_hours === "number") return a.overlap_hours > 0 ? t("audit.attrs.overlap", { count: a.overlap_hours }) : t("audit.attrs.noOverlap");
+  return facts
     .filter((k) => a[k] !== undefined && a[k] !== "")
     .map((k) => t(`audit.attrs.${k}`, { value: String(a[k]), count: Number(a[k]) || 0 }))
     .join(" · ");
+};
 
 // The flags a release left killed, which its comment does not say. The kill
 // switch's own entry names its flag already.
@@ -116,7 +130,7 @@ function Target({ entry: e, app }: { entry: AuditEntry; app: string }) {
   const env = String(a.env ?? (e.resourceType === "env" ? e.resourceId : ""));
   const version = a.version ?? a.new_version;
   const page = e.resourceType === "flag" ? `flags/${encodeURIComponent(e.resourceId)}` : e.resourceType === "experiment" ? `experiments/${encodeURIComponent(e.resourceId)}` : version ? `releases/${String(version)}` : "";
-  const label = e.resourceType === "flag" || e.resourceType === "schema" ? e.resourceId : e.resourceType === "experiment" ? String(a.name ?? a.flag_key ?? e.resourceId) : version ? `v${String(version)}` : "";
+  const label = e.resourceType === "app_key" ? String(a.name ?? "") : e.resourceType === "flag" || e.resourceType === "schema" ? e.resourceId : e.resourceType === "experiment" ? String(a.name ?? a.flag_key ?? e.resourceId) : version ? `v${String(version)}` : "";
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
       {label &&

@@ -204,7 +204,8 @@ func (s *Flags) PollRelease(ctx context.Context, r *mastv1.PollReleaseRequest) (
 	if _, err := s.Auth.Require(ctx, r.GetAppId(), r.GetEnv()); err != nil {
 		return nil, err
 	}
-	rel, changed, err := s.Service.PollRelease(ctx, r.GetAppId(), r.GetEnv(), r.GetSinceVersion(), time.Duration(r.GetWaitSeconds())*time.Second)
+	still := func() error { return s.Auth.Still(ctx, r.GetAppId(), r.GetEnv()) }
+	rel, changed, err := s.Service.PollRelease(ctx, r.GetAppId(), r.GetEnv(), r.GetSinceVersion(), time.Duration(r.GetWaitSeconds())*time.Second, still)
 	if err != nil {
 		return nil, err
 	}

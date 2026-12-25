@@ -17,7 +17,7 @@ import (
 	appevents "github.com/luminyra/mast/internal/application/events"
 )
 
-// The console's app is one that ward knows and that mast does not serve.
+// The console's app is one that ward knows.
 func TestWarnings(t *testing.T) {
 	ward := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/oauth2/token" {
@@ -61,15 +61,13 @@ func TestWarnings(t *testing.T) {
 		{ward.URL, "", []string{"is not set"}},
 		{ward.URL, " console", []string{"has space around it"}},
 		{ward.URL, "console\t", []string{"has space around it"}},
-		{ward.URL, "shop", []string{"is also served"}},
 		{ward.URL, "consoel", []string{"does not exist"}},
 		{ward.URL, "busy", []string{"was not looked up"}},
 		{moved[302].URL, "consoel", []string{"was not looked up: " + moved[302].URL + "/oauth2/token redirects to " + elsewhere.URL + "/oauth2/token"}},
 		{moved[308].URL, "console", []string{"was not looked up: " + moved[308].URL + "/oauth2/token redirects to " + elsewhere.URL + "/oauth2/token"}},
-		{down.URL, "shop", []string{"is also served", "was not looked up"}},
+		{down.URL, "shop", []string{"was not looked up"}},
 	} {
 		c := defaults()
-		c.Apps = []App{{ID: "shop"}}
 		c.Auth.Issuer, c.Auth.ConsoleApp = tt.issuer, tt.app
 		got := c.Warnings(t.Context())
 		ok := len(got) == len(tt.want)
@@ -84,12 +82,14 @@ func TestWarnings(t *testing.T) {
 		t.Error("a redirect was followed")
 	}
 
-	c := defaults()
-	c.Apps = []App{{ID: "shop"}}
-	c.Auth.Issuer, c.Auth.ConsoleApp = ward.URL, "shop"
-	c.Auth.ViewerRoles, c.Auth.EditorRoles, c.Auth.PublisherRoles = []string{"mast.viewer"}, nil, []string{"mast.publisher"}
-	if got := c.Warnings(t.Context()); len(got) != 1 || !strings.Contains(got[0], "one of the roles mast.viewer, mast.publisher in that app") {
+	a := defaults().Auth
+	a.ConsoleApp = "shop"
+	a.ViewerRoles, a.EditorRoles, a.PublisherRoles = []string{"mast.viewer"}, nil, []string{"mast.publisher"}
+	if got := a.consoleServed([]string{"blog", "shop"}); !strings.Contains(got, "one of the roles mast.settings, mast.viewer, mast.publisher in that app") {
 		t.Errorf("served, with roles of its own: %q", got)
+	}
+	if got := a.consoleServed([]string{"blog"}); got != "" {
+		t.Errorf("not served: %q", got)
 	}
 }
 

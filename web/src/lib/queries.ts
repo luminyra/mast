@@ -1,7 +1,7 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import i18next from "i18next";
 
-import { api, ApiError, appPath, type Draft, enc, envPath, type Experiment, type IngestError, type Instance, isConflict, type MetricPoint, type Release, type Results, type Schema, type Scope, type Settings, type StoredEvent } from "@/lib/api";
+import { adminPath, api, ApiError, type App, type AppKey, appPath, type Draft, enc, envPath, type Experiment, type IngestError, type Instance, isConflict, type MetricPoint, type Release, type Results, type Schema, type Scope, type Settings, type StoredEvent } from "@/lib/api";
 import { type Change, changes, type Doc, docText, keepKilled, parseDoc, rebase, sameDoc } from "@/lib/doc";
 
 // The reads several pages share, cached under one key each. Every
@@ -13,6 +13,23 @@ export const settingsQuery = (app: string) =>
     queryKey: ["settings", app],
     queryFn: () => api.get<Settings>(appPath(app, "/settings")),
     staleTime: 60_000,
+  });
+
+export const appsQuery = queryOptions({
+  queryKey: ["apps"],
+  queryFn: () => api.get<{ apps?: App[] }>(adminPath()).then((r) => r.apps ?? []),
+});
+
+export const appQuery = (app: string) =>
+  queryOptions({
+    queryKey: ["apps", app],
+    queryFn: () => api.get<App>(adminPath(app)),
+  });
+
+export const appKeysQuery = (app: string) =>
+  queryOptions({
+    queryKey: ["apps", app, "keys"],
+    queryFn: () => api.get<{ keys?: AppKey[] }>(adminPath(app, "/keys")).then((r) => r.keys ?? []),
   });
 
 // Workspace is where an environment's flags stand: what is live, and the

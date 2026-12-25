@@ -134,6 +134,8 @@ export interface Scope {
 }
 
 export const appPath = (app: string, rest = "") => `/v1/apps/${enc(app)}${rest}`;
+// adminPath is an app's in AdminService, and without one that of all apps.
+export const adminPath = (app = "", rest = "") => `/v1/admin/apps${app && `/${enc(app)}`}${rest}`;
 export const envPath = ({ app, env }: Scope, rest = "") => `/v1/apps/${enc(app)}/envs/${enc(env)}${rest}`;
 
 // --- shapes of mast's API, as api/proto defines them. 64-bit numbers are
@@ -148,27 +150,52 @@ export interface Me {
   role: Role;
   via: "ward" | "key";
   apps: string[];
+  // settings says that they may set up apps.
+  settings: boolean;
 }
 
 export interface LoginInfo {
   ward: { issuer: string; clientId: string } | null;
 }
 
-// AppKey is what mast tells of a key in its configuration.
+// App is an app that mast serves, as AdminService has it. What is empty is
+// left out of its JSON.
+export interface App {
+  appId: string;
+  enabled?: boolean;
+  // console says that mast's operators sign in to this app.
+  console?: boolean;
+  keyCount?: number;
+  webhook?: Webhook;
+  wardKeyHint?: string;
+  wardKeyProblem?: string;
+}
+
 export interface AppKey {
-  kind: "read" | "publish";
+  keyId: string;
+  name: string;
+  kind: "APP_KEY_KIND_READ" | "APP_KEY_KIND_PUBLISH";
   // env is the only one of a read-only key.
   env?: string;
-  // end is the key's last 4 characters, unless it is short.
-  end?: string;
+  hint: string;
+  createTime: string;
+  createdBy?: string;
+}
+
+export interface Webhook {
+  enabled?: boolean;
+  url?: string;
+  eventTypes?: string[];
+  secretHint?: string;
+  previousSecretUntil?: string;
+  revision: string;
+  // problem is why these settings are not in use.
+  problem?: string;
 }
 
 export interface Settings {
   envs: string[];
-  // A mast before read-only keys does not list them.
-  keys?: AppKey[];
   stream: { enabled: boolean; name: string; subjectPrefix: string };
-  webhook?: { host: string; events: string[] | null; usable: boolean };
   platforms: { name: string; stream: string; subjectPrefix: string; env: string }[] | null;
   archive: { enabled: boolean; kind: "dir" | "bucket"; location: string; every: string; hotMaxAge: string };
   rollup: { every: string; dayEvery: string };

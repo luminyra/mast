@@ -43,12 +43,9 @@ func TestPlatformEventsToStreamAndBucket(t *testing.T) {
 		Endpoint: os.Getenv("MAST_TEST_S3_ENDPOINT"), Bucket: "mast", AccessKeyID: "mast-test", SecretAccessKey: "mast-test-secret", PathStyle: true,
 	}
 
-	mast, err := start(t, casktest.URL(t, "MAST_TEST_DATABASE_URL"), 1, fmt.Sprintf(`
+	mast, err := start(t, casktest.URL(t, "MAST_TEST_DATABASE_URL"), 1, shop, fmt.Sprintf(`
 [operators]
 ops = "mo_test"
-[[apps]]
-id = "shop"
-keys = ["mk_test"]
 [nats]
 url = %q
 [events]

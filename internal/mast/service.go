@@ -20,13 +20,17 @@ import (
 	"github.com/luminyra/dove/outbox"
 	"github.com/luminyra/hail"
 	"github.com/luminyra/ioc"
+	adminv1 "github.com/luminyra/mast/api/gen/go/mast/admin/v1"
 	mastv1 "github.com/luminyra/mast/api/gen/go/mast/v1"
 	"github.com/luminyra/mast/internal/adapter/ids"
+	"github.com/luminyra/mast/internal/adapter/live"
+	"github.com/luminyra/mast/internal/adapter/outbound"
 	"github.com/luminyra/mast/internal/adapter/persistence"
 	"github.com/luminyra/mast/internal/adapter/persistence/migrations"
 	appevents "github.com/luminyra/mast/internal/application/events"
 	appexp "github.com/luminyra/mast/internal/application/experiments"
 	appflags "github.com/luminyra/mast/internal/application/flags"
+	"github.com/luminyra/mast/internal/application/settings"
 	"github.com/luminyra/mast/internal/port/console"
 	"github.com/luminyra/mast/internal/port/edge"
 	"github.com/luminyra/mast/internal/port/platform"
@@ -37,6 +41,7 @@ import (
 	"github.com/luminyra/obs/oteltrans"
 	"github.com/luminyra/obs/telemetry"
 	"github.com/luminyra/resil"
+	"github.com/luminyra/seal/safe"
 	"github.com/luminyra/srv"
 	"github.com/luminyra/trans"
 	"github.com/luminyra/trans/rest"
@@ -108,6 +113,7 @@ func registerService(c *ioc.Container) {
 		counters := c.Need[*resil.SQLCounterStore]()
 		queue, box := c.Need[*hail.Queue](), c.Need[*outbox.Outbox]()
 		node := c.Need[*ids.Node]()
+		use, store, keys := c.Need[*live.Settings](), c.Need[*persistence.SettingsStore](), c.Need[*safe.Keyring]()
 
 		lifecycle.Add(
 			srv.Hook("migrations", func(ctx context.Context) error {
@@ -130,6 +136,17 @@ func registerService(c *ioc.Container) {
 				}
 				return nil
 			}, nil),
+			// Before all that asks which apps there are.
+			srv.Hook("settings", func(ctx context.Context) error {
+				if err := loadSettings(ctx, store, keys, use, logger); err != nil {
+					return fmt.Errorf("the apps cannot be read: %w", err)
+				}
+				if w := cfg.Auth.consoleServed(use.IDs()); w != "" {
+					logger.WarnContext(ctx, w)
+				}
+				return nil
+			}, nil),
+			srv.Worker("follow-settings", use.Run),
 			// Before all that makes IDs, and given up after it.
 			srv.Hook("node", node.Claim, node.Release),
 			srv.Worker("node-renewal", node.Run),
@@ -141,7 +158,7 @@ func registerService(c *ioc.Container) {
 			lifecycle.Add(srv.Serve("events-relay", newEventRelay(c)))
 		}
 		for _, src := range cfg.Platform {
-			consumer, err := platform.NewConsumer(c.Need[jetstream.JetStream](), src, deletions{eventsSvc, c.Need[*appflags.Service](), logger}, cfg.AppIDs(),
+			consumer, err := platform.NewConsumer(c.Need[jetstream.JetStream](), src, deletions{eventsSvc, c.Need[*appflags.Service](), logger}, use,
 				[]dove.Middleware{oteldove.Middleware(c.Need[*telemetry.Instruments]())}, logger)
 			if err != nil {
 				return nil, err
@@ -164,7 +181,7 @@ func registerService(c *ioc.Container) {
 					logger.Info("listening", slog.String("listener", name), slog.String("address", a.String()))
 				}
 			}
-			logger.Info("mast serving", slog.Any("apps", cfg.AppIDs()))
+			logger.Info("mast serving", slog.Any("apps", use.IDs()))
 			if started != nil {
 				started(bound)
 			}
@@ -176,9 +193,9 @@ func registerService(c *ioc.Container) {
 
 func newServer(c *ioc.Container, lifecycle *srv.App) (*rest.Server, error) {
 	cfg, logger := c.Need[Config](), c.Need[*slog.Logger]()
-	verifier := c.Need[*wardsdk.Verifier]()
-	auth := rpc.NewAuth(cfg.AppIDs(), cfg.AppKeys(), cfg.ReadKeys(), cfg.Operators, verifier)
-	auth.ConsoleApp = cfg.Auth.ConsoleApp
+	use, verifier := c.Need[*live.Settings](), c.Need[rpc.Verifier]()
+	auth := rpc.NewAuth(use, cfg.Operators, verifier)
+	auth.ConsoleApp, auth.SettingsRoles = cfg.Auth.ConsoleApp, cfg.Auth.SettingsRoles
 	auth.ViewerRoles, auth.EditorRoles, auth.PublisherRoles = cfg.Auth.ViewerRoles, cfg.Auth.EditorRoles, cfg.Auth.PublisherRoles
 	id := c.Need[membership]().identity
 	middleware := rpc.Middleware(auth, logger)
@@ -186,7 +203,7 @@ func newServer(c *ioc.Container, lifecycle *srv.App) (*rest.Server, error) {
 	edgeHandler := &edge.Handler{
 		Flags:          c.Need[*appflags.Service](),
 		Verifier:       verifier,
-		AllowedApps:    cfg.AppIDs(),
+		Apps:           use,
 		AllowedOrigins: cfg.HTTP.CORSOrigins,
 		Logger:         logger,
 	}
@@ -252,6 +269,9 @@ func newServer(c *ioc.Container, lifecycle *srv.App) (*rest.Server, error) {
 	if err := mastv1.RegisterExperimentServiceTrans(server.Gateway(), &rpc.Experiments{Service: c.Need[*appexp.Service](), Auth: auth}); err != nil {
 		return nil, err
 	}
+	if err := adminv1.RegisterAdminServiceTrans(server.Gateway(), &rpc.Admin{Service: c.Need[*settings.Service](), Auth: auth}); err != nil {
+		return nil, err
+	}
 	return server, nil
 }
 
@@ -267,12 +287,15 @@ func trustedOrigins(origins []string) *http.CrossOriginProtection {
 }
 
 func newConsole(c *ioc.Container, auth *rpc.Auth) *console.Handler {
-	cfg := c.Need[Config]()
+	cfg, use, flags := c.Need[Config](), c.Need[*live.Settings](), c.Need[*persistence.FlagStore]()
 	h := &console.Handler{
 		Auth:     auth,
-		Settings: cfg.consoleSettings,
-		Envs:     c.Need[*persistence.FlagStore]().ListEnvs,
-		Logger:   c.Need[*slog.Logger](),
+		Settings: cfg.consoleSettings(),
+		Envs: func(ctx context.Context, app string) ([]string, error) {
+			envs, err := flags.ListEnvs(ctx, app)
+			return append(envs, use.KeyEnvs(app)...), err
+		},
+		Logger: c.Need[*slog.Logger](),
 	}
 	if cfg.Auth.ConsoleApp != "" {
 		h.Login = &console.Login{Issuer: cfg.Auth.Issuer, ClientID: cfg.Auth.ConsoleApp}
@@ -310,32 +333,12 @@ func eventStream(cfg EventsConfig) jetstream.StreamConfig {
 func newDispatcher(c *ioc.Container) (*hail.Dispatcher, error) {
 	cfg, logger := c.Need[Config](), c.Need[*slog.Logger]()
 	ins := c.Need[*telemetry.Instruments]()
-	endpoints := cfg.WebhookEndpoints()
-	var send hail.Handler
-	if cfg.Webhooks.AllowPrivateNetworks {
-		base := http.DefaultTransport.(*http.Transport).Clone()
-		base.MaxIdleConnsPerHost = hail.DefaultInFlight
-		sender := &hail.Sender{
-			UserAgent: "mast",
-			Client: &http.Client{
-				Transport:     base,
-				CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-			},
-		}
-		send = sender.Send
-	} else {
-		send = (&hail.Sender{UserAgent: "mast"}).Send
-	}
-	return hail.NewDispatcher(c.Need[*hail.Queue](), hail.ResolverFunc(func(_ context.Context, app string) (hail.Endpoint, error) {
-		if ep, ok := endpoints[app]; ok {
-			return ep, nil
-		}
-		return hail.Endpoint{}, hail.ErrNoEndpoint
-	}), hail.DispatcherConfig{
+	send := &hail.Sender{UserAgent: "mast", Client: c.Need[*outbound.Networks]().Client()}
+	return hail.NewDispatcher(c.Need[*hail.Queue](), c.Need[*live.Settings](), hail.DispatcherConfig{
 		Lifetime:   cfg.Webhooks.Lifetime,
 		Timeout:    cfg.Webhooks.Timeout,
 		Logger:     logger,
-		Send:       send,
+		Send:       send.Send,
 		Middleware: []hail.Middleware{otelhail.Middleware(ins)},
 		Extract:    otelhail.Extract(ins),
 	})

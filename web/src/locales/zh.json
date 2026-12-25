@@ -48,7 +48,8 @@
       "rejected": "被拒事件",
       "instances": "实例",
       "audit": "审计日志",
-      "settings": "设置"
+      "settings": "设置",
+      "apps": "应用"
     }
   },
   "finder": {
@@ -96,7 +97,8 @@
   },
   "noApps": {
     "title": "还没有应用",
-    "description": "这个 mast 还没有接入任何应用。请在配置的 [[apps]] 中添加应用并重启。"
+    "description": "mast 还没有接入任何应用。添加一个 ward 中的应用即可开始。",
+    "ask": "mast 还没有接入任何应用。请有 mast.settings 角色的人添加。"
   },
   "overview": {
     "active": "线上版本",
@@ -542,7 +544,12 @@
       "killed_flags": "仍关停：{{value}}",
       "winning_variant": "{{value}} 胜出",
       "field_count_one": "{{count}} 个属性",
-      "field_count_other": "{{count}} 个属性"
+      "field_count_other": "{{count}} 个属性",
+      "fields": "改动：{{value}}",
+      "and": "、",
+      "overlap_one": "旧密钥继续有效 {{count}} 小时",
+      "overlap_other": "旧密钥继续有效 {{count}} 小时",
+      "noOverlap": "旧密钥立即失效"
     },
     "actions": {
       "flag_draft_updated": "保存草稿",
@@ -555,11 +562,27 @@
       "experiment_paused": "暂停实验",
       "experiment_concluded": "结束实验",
       "schema_registered": "保存事件格式",
-      "schema_deleted": "删除事件格式"
+      "schema_deleted": "删除事件格式",
+      "app_created": "添加应用",
+      "app_enabled": "启用应用",
+      "app_disabled": "停用应用",
+      "app_key_created": "创建密钥",
+      "app_key_revoked": "吊销密钥",
+      "app_webhook_saved": "保存 Webhook",
+      "app_webhook_secret_rotated": "更换签名密钥",
+      "app_webhook_deleted": "删除 Webhook",
+      "app_ward_key_set": "填写 ward 密钥",
+      "app_ward_key_removed": "移除 ward 密钥"
+    },
+    "fields": {
+      "enabled": "启用状态",
+      "url": "地址",
+      "event_types": "事件",
+      "secret": "签名密钥"
     }
   },
   "settings": {
-    "description": "mast 为这个应用所做的设置。除外观外，均来自 mast 的配置文件。",
+    "description": "mast 为这个应用所做的设置。事件流、限额和归档来自 mast 的配置文件。",
     "connect": "接入应用",
     "connectHint": "后端使用 Go SDK 和只读密钥同步开关；网页和移动客户端直接向 mast 读取快照、上报事件。",
     "app": "应用 ID",
@@ -573,12 +596,7 @@
     "streamHint": "通过 NATS 向其他服务推送版本发布、紧急关停、实验结束和事件。",
     "streamName": "流",
     "subjects": "主题",
-    "webhook": "Webhook",
-    "webhookHint": "向应用自己的地址推送同样的通知，按 Standard Webhooks 签名。",
-    "noWebhook": "这个应用没有配置 Webhook。",
-    "host": "主机",
     "everyEvent": "全部事件",
-    "badSecret": "密钥无法使用，未发送任何通知",
     "platforms": "平台事件",
     "platformsHint": "接入其他 Luminyra 服务的事件，可用作实验指标。",
     "noPlatforms": "没有接入平台服务。",
@@ -645,7 +663,25 @@
     "platformSource": "以 {{name}} 开头的来源只能由平台服务使用",
     "platformName": "以 {{name}} 开头的事件只能由平台和你的后端上报",
     "clientID": "以 {{name}} 开头的事件 ID 只用于浏览器和客户端上报的事件",
-    "notAUser": "匿名 ID 只能关联到用户，不能关联到另一个匿名 ID"
+    "notAUser": "匿名 ID 只能关联到用户，不能关联到另一个匿名 ID",
+    "appExists": "mast 已接入这个应用。",
+    "appNotFound": "mast 没有接入这个应用。",
+    "appUnknown": "ward 中没有这个 ID 的应用。",
+    "appBadID": "请填写应用在 ward 中的 ID：1 到 64 个字母、数字、点、下划线或连字符。",
+    "appUsed": "这个应用已有开关、事件等数据，不能删除，请改为停用。",
+    "wardAway": "ward 没有响应，请稍后再试。",
+    "wardKeyShape": "请填写应用在 ward 的密钥，以 sk_ 或 rk_ 开头。",
+    "wardKeyWrong": "ward 不认可这是该应用的密钥。",
+    "wardUnset": "mast 的配置中没有 ward 的地址，无法使用这个密钥。",
+    "tooManyKeys": "这个应用已有 50 个密钥，请先吊销不用的。",
+    "keyGone": "这个密钥已不存在。",
+    "webhookURL": "请填写 https 地址。",
+    "webhookUser": "地址中不能包含用户名或密码，否则能查看 mast 的人都会看到。",
+    "webhookInternal": "这个地址属于内网，或 IP 写法不规范。只有在 mast 配置的 webhooks.allow_networks 中列出后，才能发往内网。",
+    "webhookChanged": "其他人刚刚改动了 Webhook，请重新加载后再改。",
+    "webhookGone": "Webhook 已不存在。",
+    "webhookBroken": "已保存的设置无法使用。请核对地址后重新保存，会生成新密钥。",
+    "noSettings": "设置应用需要 mast.settings 角色。"
   },
   "ways": {
     "title": "开关如何取值",
@@ -780,23 +816,101 @@
   },
   "keys": {
     "title": "应用密钥",
-    "description": "后端用它连接 mast。密钥写在 mast 的配置文件里；要吊销，从中删掉并重启 mast。",
-    "none": "这个应用还没有配置密钥。",
+    "description": "后端用它连接 mast。新建或吊销后，一两秒内生效。",
+    "none": "这个应用还没有密钥。",
     "everyEnv": "所有环境",
     "kinds": {
-      "read": "只读",
-      "publish": "可发布"
+      "APP_KEY_KIND_READ": "只读",
+      "APP_KEY_KIND_PUBLISH": "可发布"
     },
+    "imported": "来自配置文件",
     "new": "新建密钥",
-    "newHint": "密钥在此浏览器中生成，不会发给 mast。写入 mast 的配置并重启后才生效。",
+    "name": "名称",
+    "nameHint": "写明谁在使用。",
     "kind": "权限",
     "readHint": "只能在一个环境中同步开关、求值，以及上报事件和实例信息。应用只需要这种密钥。",
     "publishHint": "持有此密钥的人可以在所有环境中发布、关停和回滚 {{app}} 的开关。只在工具确实需要时才创建。",
     "make": "生成密钥",
-    "madeRead": "{{env}} 环境的只读密钥",
-    "madePublish": "可发布的密钥",
+    "made": "密钥 {{name}}",
     "madeHint": "把它交给应用，作为 mast 客户端的密钥。",
-    "paste": "然后把这一行加到 mast 配置中 {{app}} 的 [[apps]] 下方。如果已有 {{field}}，把密钥加进它的列表。",
-    "restart": "重启 mast 后密钥生效。要吊销，从配置中删掉它，再重启 mast。"
+    "revoke": "吊销",
+    "revokeTitle": "吊销 {{name}}？",
+    "revokeConfirm": "几秒内，使用这个密钥的后端会被拒绝。它们会继续使用手里的开关，但收不到新版本，也不能上报事件。请先换上另一个密钥。",
+    "revoked": "密钥已吊销"
+  },
+  "apps": {
+    "app": "应用",
+    "description": "mast 接入的 ward 应用。名称和图标来自 ward。",
+    "console": "控制台应用",
+    "attention": "需要处理",
+    "off": "已停用",
+    "add": "添加应用",
+    "added": "应用已添加",
+    "addHint": "添加后，mast 会为它提供开关并接收事件。接着为它的后端创建密钥。",
+    "id": "应用 ID",
+    "idHint": "应用在 ward 中的 ID。mast 会向 ward 核对它是否存在。",
+    "statusHint": "停用后，应用的密钥和用户都不能访问。已保存的数据不变。",
+    "consoleHint": "mast 的管理员就是登录这个应用的。在其中拥有 mast 角色的人，对所有应用都有同样的权限。让控制台使用单独的应用更安全。",
+    "turnOn": "启用",
+    "turnOff": "停用",
+    "turnedOn": "应用已启用",
+    "turnedOff": "应用已停用",
+    "turnOffTitle": "停用 {{name}}？",
+    "turnOffConfirm": "几秒内，它的密钥和用户都会被拒绝，不再接收事件，也不再发送 Webhook。后端会继续使用手里的开关，所以停用应用并不会关掉功能；要关功能请关停对应的开关。停用期间的平台事件，之后不会补上。",
+    "delete": "删除应用",
+    "deleteHint": "只有没有开关、事件等任何数据的应用才能删除，其他应用请停用。",
+    "deleteTitle": "删除 {{name}}？",
+    "deleteConfirm": "它的密钥会立即失效，Webhook 也会一并删除。",
+    "deleted": "应用已删除"
+  },
+  "webhook": {
+    "title": "Webhook",
+    "description": "mast 把这个应用的事件推送到你的地址，按 Standard Webhooks 签名。",
+    "none": "这个应用还没有设置 Webhook。",
+    "unset": "未设置",
+    "url": "地址",
+    "urlHint": "必须是 https 地址。除非 mast 的配置允许，否则不能使用内网地址。",
+    "secret": "签名密钥",
+    "previous": "旧密钥有效期至",
+    "setUp": "设置 Webhook",
+    "edit": "修改 Webhook",
+    "enabled": "发送事件",
+    "enabledHint": "关闭期间的事件会丢弃，之后不会补发。",
+    "pickOne": "至少选择一种事件。",
+    "newSecret": "保存后会生成新的签名密钥，当前密钥立即停用。",
+    "problem": "这些设置无法使用：加密用的主密钥已更换，或数据库中的内容被改动过。mast 会继续使用之前的设置，没有时事件会等待。请核对地址后重新保存。",
+    "types": {
+      "flag_release_published": "发布了版本",
+      "flag_killed": "关停或恢复了开关",
+      "experiment_concluded": "实验结束",
+      "event_ingested": "收到的每个事件"
+    },
+    "rotate": "更换签名密钥",
+    "rotateConfirm": "请在当前密钥失效前，让接收方换上新密钥。",
+    "overlap": "当前密钥继续有效",
+    "overlapNone": "立即失效",
+    "overlapHours_one": "{{count}} 小时",
+    "overlapHours_other": "{{count}} 小时",
+    "overlapDays_one": "{{count}} 天",
+    "overlapDays_other": "{{count}} 天",
+    "made": "签名密钥",
+    "madeHint": "把它交给接收方，用来确认事件来自 mast。",
+    "remove": "删除 Webhook",
+    "removeTitle": "删除 {{name}} 的 Webhook？",
+    "removeConfirm": "等待发送的事件会丢弃。",
+    "removed": "Webhook 已删除"
+  },
+  "wardKey": {
+    "title": "ward 密钥",
+    "description": "仅供 mast user delete 命令使用，用来找出 mast 漏删的用户。只读密钥就够用。",
+    "none": "未设置",
+    "set": "填写密钥",
+    "replace": "更换密钥",
+    "label": "这个应用在 ward 的密钥",
+    "checked": "保存前，mast 会向 ward 核对密钥是否属于这个应用。",
+    "problem": "已保存的密钥无法解开，请重新填写。",
+    "remove": "移除",
+    "removeTitle": "移除密钥？",
+    "removeConfirm": "之后 mast user delete 无法向 ward 查询这个应用的用户。"
   }
 }

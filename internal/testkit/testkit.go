@@ -10,16 +10,20 @@ import (
 	"strings"
 	"time"
 
+	adminv1 "github.com/luminyra/mast/api/gen/go/mast/admin/v1"
 	mastv1 "github.com/luminyra/mast/api/gen/go/mast/v1"
 	"github.com/luminyra/mast/internal/adapter/audit"
+	"github.com/luminyra/mast/internal/adapter/live"
 	appevents "github.com/luminyra/mast/internal/application/events"
 	appexp "github.com/luminyra/mast/internal/application/experiments"
 	appflags "github.com/luminyra/mast/internal/application/flags"
+	"github.com/luminyra/mast/internal/application/settings"
 	"github.com/luminyra/mast/internal/port/console"
 	"github.com/luminyra/mast/internal/port/edge"
 	"github.com/luminyra/mast/internal/port/rpc"
 	"github.com/luminyra/mast/internal/testkit/memory"
 	"github.com/luminyra/seal"
+	"github.com/luminyra/seal/safe"
 	"github.com/luminyra/trans/rest"
 	"github.com/luminyra/wake"
 	ward "github.com/luminyra/ward/sdk"
@@ -46,6 +50,12 @@ type Harness struct {
 	Flags   *appflags.Service
 	Events  *appevents.Service
 	Exps    *appexp.Service
+	// Settings are the use cases that set up apps, over Store, and Live what is
+	// in use of them.
+	Settings *settings.Service
+	Store    *memory.Settings
+	Live     *live.Settings
+	Secrets  *safe.Keyring
 
 	server *rest.Server
 	ward   *httptest.Server
@@ -76,6 +86,13 @@ func Start() (_ *Harness, err error) {
 		Flags:  appflags.New(fStore, aud, nil, appflags.NewHub()),
 		Events: appevents.New(eStore, nil, nil, nil, memory.IDs("ev"), aud),
 	}
+	secret, err := safe.ParseKey(safe.GenerateKey())
+	if err != nil {
+		return nil, err
+	}
+	if h.Secrets, err = safe.NewKeyring(safe.Key{ID: "1", Secret: secret}); err != nil {
+		return nil, err
+	}
 	h.Exps = appexp.New(xStore, eStore, aud, nil, memory.IDs("exp"))
 	defer func() {
 		if err != nil {
@@ -98,27 +115,45 @@ func Start() (_ *Harness, err error) {
 		return nil, err
 	}
 	apps := []string{appID, "other"}
-	verifier, err := ward.NewVerifier(ward.VerifierConfig{Issuer: h.ward.URL, Apps: append([]string{ConsoleApp}, apps...)})
-	if err != nil {
+	h.Store = memory.NewSettings()
+	h.Live = live.New(h.Store, h.Secrets, slog.New(slog.DiscardHandler), nil)
+	h.Settings = &settings.Service{Store: h.Store, Secrets: h.Secrets, Audit: aud, Changed: h.Live.Changed}
+	by := appflags.Actor{Kind: "system", ID: "test"}
+	for _, app := range apps {
+		if err := h.Settings.CreateApp(context.Background(), by, app); err != nil {
+			return nil, err
+		}
+	}
+	for secret, key := range map[string]settings.NewKey{appKey: {Name: "backend", Kind: settings.Publish}, readKey: {Name: "staging", Kind: settings.Read, Env: "staging"}} {
+		if _, err := h.Settings.AddKey(context.Background(), by, appID, key, secret); err != nil {
+			return nil, err
+		}
+	}
+	if _, err := h.Store.Touch(context.Background()); err != nil {
 		return nil, err
 	}
-
-	auth := rpc.NewAuth(apps, map[string][]string{appID: {appKey}}, map[string]map[string][]string{appID: {"staging": {readKey}}}, map[string]string{"ops": opKey}, verifier)
+	if err := h.Live.Refresh(context.Background()); err != nil {
+		return nil, err
+	}
+	users := &rpc.Users{Apps: h.Live, ConsoleApp: ConsoleApp, New: func(apps []string) (*ward.Verifier, error) {
+		return ward.NewVerifier(ward.VerifierConfig{Issuer: h.ward.URL, Apps: apps})
+	}}
+	auth := rpc.NewAuth(h.Live, map[string]string{"ops": opKey}, users)
 	auth.ConsoleApp = ConsoleApp
 	// The names that mast takes unless it is configured otherwise.
 	auth.ViewerRoles = []string{"mast.viewer", "viewer"}
 	auth.EditorRoles = []string{"mast.editor", "editor"}
 	auth.PublisherRoles = []string{"mast.publisher", "publisher", "admin", "operator"}
+	auth.SettingsRoles = []string{"mast.settings"}
 
-	edgeHandler := &edge.Handler{Flags: h.Flags, Verifier: verifier, AllowedApps: apps, AllowedOrigins: []string{"*"}}
+	edgeHandler := &edge.Handler{Flags: h.Flags, Verifier: users, Apps: h.Live, AllowedOrigins: []string{"*"}}
 	edges := http.NewServeMux()
 	edge.Register(edges, &edge.Ingester{Events: h.Events, Base: edgeHandler})
 	consoles := &console.Handler{
-		Auth:     auth,
-		Login:    &console.Login{Issuer: h.ward.URL, ClientID: ConsoleApp},
-		Settings: func(string) console.Settings { return console.Settings{} },
-		Envs:     func(context.Context, string) ([]string, error) { return nil, nil },
-		Logger:   slog.New(slog.DiscardHandler),
+		Auth:   auth,
+		Login:  &console.Login{Issuer: h.ward.URL, ClientID: ConsoleApp},
+		Envs:   func(context.Context, string) ([]string, error) { return nil, nil },
+		Logger: slog.New(slog.DiscardHandler),
 	}
 	h.server = rest.NewServer(rest.ServerOptions{
 		GRPCAddr: "127.0.0.1:0", HTTPAddr: "127.0.0.1:0",
@@ -146,6 +181,9 @@ func Start() (_ *Harness, err error) {
 		},
 		func() error {
 			return mastv1.RegisterExperimentServiceTrans(h.server.Gateway(), &rpc.Experiments{Service: h.Exps, Auth: auth})
+		},
+		func() error {
+			return adminv1.RegisterAdminServiceTrans(h.server.Gateway(), &rpc.Admin{Service: h.Settings, Auth: auth})
 		},
 		func() error { return h.server.Start(context.Background()) },
 	} {

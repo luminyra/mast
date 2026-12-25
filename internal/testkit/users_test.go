@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	adminv1 "github.com/luminyra/mast/api/gen/go/mast/admin/v1"
 	mastv1 "github.com/luminyra/mast/api/gen/go/mast/v1"
 	"github.com/luminyra/mast/internal/port/console"
 	"github.com/luminyra/mast/internal/port/edge"
@@ -27,7 +28,9 @@ import (
 
 // whoMay says who may call what, next to operators and the app's mk_ keys,
 // which may call all: the console's users from the role on, "key" the
-// read-only keys, and "own" every user of the app, about themselves. It is
+// read-only keys, and "own" every user of the app, about themselves. Two are
+// closed to the app's keys: "people" is whoever has a role in mast, and
+// "settings" who has that to set up apps, and operators. It is
 // written out again here, so that changing who may do what takes two edits,
 // and one that is missing here fails.
 var whoMay = map[string]string{
@@ -63,6 +66,20 @@ var whoMay = map[string]string{
 	"ExperimentService/StartExperiment":      "publisher",
 	"ExperimentService/PauseExperiment":      "publisher",
 	"ExperimentService/ConcludeExperiment":   "publisher",
+
+	"AdminService/ListApps":            "people",
+	"AdminService/GetApp":              "people",
+	"AdminService/ListAppKeys":         "people",
+	"AdminService/CreateApp":           "settings",
+	"AdminService/EnableApp":           "settings",
+	"AdminService/DisableApp":          "settings",
+	"AdminService/DeleteApp":           "settings",
+	"AdminService/SetWardKey":          "settings",
+	"AdminService/CreateAppKey":        "settings",
+	"AdminService/RevokeAppKey":        "settings",
+	"AdminService/SaveWebhook":         "settings",
+	"AdminService/RotateWebhookSecret": "settings",
+	"AdminService/DeleteWebhook":       "settings",
 
 	"GET /v1/login":                  "everybody",
 	"GET /v1/me":                     "viewer",
@@ -131,6 +148,8 @@ type caller struct {
 	name, credential string
 	role             string // the strongest in mast; "all" may do everything
 	key, own         bool
+	settings         bool // may set up apps
+	people           bool // is no key of an app
 }
 
 func (c caller) may(rule string) bool {
@@ -139,22 +158,31 @@ func (c caller) may(rule string) bool {
 	if len(words) == 0 {
 		return false
 	}
+	switch words[0] {
+	case "settings":
+		return c.settings
+	case "people":
+		return c.people && c.role != ""
+	}
 	return rule == "everybody" || slices.Index(order, c.role) >= slices.Index(order, words[0]) ||
 		c.key && slices.Contains(words, "key") || c.own && slices.Contains(words, "own")
 }
 
 func callers(t *testing.T, h *testkit.Harness) []caller {
 	return []caller{
-		{name: "an operator", credential: h.OpKey, role: "all"},
+		{name: "an operator", credential: h.OpKey, role: "all", settings: true, people: true},
 		{name: "the app's key", credential: h.AppKey, role: "all"},
 		{name: "a read-only key", credential: h.ReadKey, key: true},
-		{name: "a publisher", credential: token(t, h, testkit.ConsoleApp, "u-1", "publisher"), role: "publisher"},
-		{name: "an admin", credential: token(t, h, testkit.ConsoleApp, "u-1", "admin"), role: "publisher"},
-		{name: "an editor", credential: token(t, h, testkit.ConsoleApp, "u-1", "viewer", "editor"), role: "editor"},
-		{name: "a viewer", credential: token(t, h, testkit.ConsoleApp, "u-1", "viewer"), role: "viewer"},
-		{name: "a publisher by mast's own name", credential: token(t, h, testkit.ConsoleApp, "u-1", "till.viewer", "mast.publisher"), role: "publisher"},
-		{name: "an editor by mast's own name", credential: token(t, h, testkit.ConsoleApp, "u-1", "mast.editor"), role: "editor"},
-		{name: "a viewer by mast's own name", credential: token(t, h, testkit.ConsoleApp, "u-1", "mast.viewer", "quay.publisher"), role: "viewer"},
+		{name: "a publisher", credential: token(t, h, testkit.ConsoleApp, "u-1", "publisher"), role: "publisher", people: true},
+		{name: "an admin", credential: token(t, h, testkit.ConsoleApp, "u-1", "admin"), role: "publisher", people: true},
+		{name: "an editor", credential: token(t, h, testkit.ConsoleApp, "u-1", "viewer", "editor"), role: "editor", people: true},
+		{name: "a viewer", credential: token(t, h, testkit.ConsoleApp, "u-1", "viewer"), role: "viewer", people: true},
+		{name: "a publisher by mast's own name", credential: token(t, h, testkit.ConsoleApp, "u-1", "till.viewer", "mast.publisher"), role: "publisher", people: true},
+		{name: "an editor by mast's own name", credential: token(t, h, testkit.ConsoleApp, "u-1", "mast.editor"), role: "editor", people: true},
+		{name: "a viewer by mast's own name", credential: token(t, h, testkit.ConsoleApp, "u-1", "mast.viewer", "quay.publisher"), role: "viewer", people: true},
+		{name: "who sets up apps", credential: token(t, h, testkit.ConsoleApp, "u-2", "mast.settings"), role: "viewer", settings: true, people: true},
+		{name: "a publisher who sets up apps", credential: token(t, h, testkit.ConsoleApp, "u-2", "mast.settings", "mast.publisher"), role: "publisher", settings: true, people: true},
+		{name: "a user whose app has the role to set up apps", credential: token(t, h, "demo", "u-ann", "mast.settings"), own: true},
 		{name: "a console user without a role", credential: token(t, h, testkit.ConsoleApp, "u-1", "ward.admin")},
 		{name: "a user", credential: token(t, h, "demo", "u-ann"), own: true},
 		{name: "a user whose app has such roles too", credential: token(t, h, "demo", "u-ann", "viewer", "editor", "publisher", "admin", "operator", "mast.publisher"), own: true},
@@ -184,6 +212,9 @@ func TestWhoMayCallWhat(t *testing.T) {
 	}
 	overHTTP := func(c caller, pattern, rule, body string) {
 		method, path, _ := strings.Cut(pattern, " ")
+		if strings.HasPrefix(path, "/v1/admin/") { // for the app to stay as it is
+			path = strings.ReplaceAll(path, "{app_id}", "nowhere")
+		}
 		path = strings.NewReplacer("{app_id}", "demo", "{env}", "staging", "{version}", "1").Replace(path)
 		code, answer := ask(t, h, method, strings.NewReplacer("{", "", "}", "").Replace(path), c.credential, body)
 		if refused := code == http.StatusUnauthorized || code == http.StatusForbidden; refused == c.may(rule) {
@@ -192,9 +223,10 @@ func TestWhoMayCallWhat(t *testing.T) {
 	}
 
 	rpcs := 0
-	for _, file := range []protoreflect.FileDescriptor{mastv1.File_mast_v1_flag_proto, mastv1.File_mast_v1_event_proto, mastv1.File_mast_v1_experiment_proto} {
+	for _, file := range []protoreflect.FileDescriptor{mastv1.File_mast_v1_flag_proto, mastv1.File_mast_v1_event_proto, mastv1.File_mast_v1_experiment_proto, adminv1.File_mast_admin_v1_admin_proto} {
 		for i := range file.Services().Len() {
 			service := file.Services().Get(i)
+			about := map[bool]string{true: "nowhere", false: "demo"}[service.Name() == "AdminService"]
 			for j := range service.Methods().Len() {
 				method := service.Methods().Get(j)
 				full := "/" + string(service.FullName()) + "/" + string(method.Name())
@@ -204,7 +236,7 @@ func TestWhoMayCallWhat(t *testing.T) {
 				rpcs++
 				rule := rule(string(service.Name()) + "/" + string(method.Name()))
 				in := dynamicpb.NewMessage(method.Input())
-				for name, value := range map[protoreflect.Name]string{"app_id": "demo", "env": "staging"} {
+				for name, value := range map[protoreflect.Name]string{"app_id": about, "env": "staging"} {
 					if f := method.Input().Fields().ByName(name); f != nil {
 						in.Set(f, protoreflect.ValueOf(value))
 					}

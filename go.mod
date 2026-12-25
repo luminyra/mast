@@ -7,7 +7,7 @@ require (
 	github.com/luminyra/cask/casktest v0.1.0
 	github.com/luminyra/cask/postgres v0.0.0-20261225174731-037a36354a58
 	github.com/luminyra/codec v0.7.1-0.20261225164310-46bae9676e8c
-	github.com/luminyra/conf v0.6.1-0.20261225175247-f4a19684f57d
+	github.com/luminyra/conf v0.6.1-0.20261225192356-e501b8898a3c
 	github.com/luminyra/disc v0.6.0
 	github.com/luminyra/disc/consul v0.6.0
 	github.com/luminyra/dove v0.6.0
@@ -17,7 +17,7 @@ require (
 	github.com/luminyra/hail v0.10.0
 	github.com/luminyra/ioc v0.4.1
 	github.com/luminyra/lark/event v0.4.2-0.20261225184319-6ee8558eed34
-	github.com/luminyra/mast/api v0.1.0
+	github.com/luminyra/mast/api v0.1.1-0.20261225203825-f458246cc12a
 	github.com/luminyra/mast/event v0.1.1-0.20261225133354-ec6f1c312c38
 	github.com/luminyra/murmur/event v0.1.1-0.20261225184318-cd4fbc33e8be
 	github.com/luminyra/obs/otelcask v0.1.5
@@ -28,7 +28,7 @@ require (
 	github.com/luminyra/obs/telemetry v0.10.1-0.20261225174152-d5a84b641bb4
 	github.com/luminyra/ordo v0.2.0
 	github.com/luminyra/resil v0.8.1
-	github.com/luminyra/seal v0.10.0
+	github.com/luminyra/seal v0.10.1-0.20261225173755-002b87ca99f0
 	github.com/luminyra/silo v0.2.1
 	github.com/luminyra/sl v0.7.1
 	github.com/luminyra/srv v0.10.0
@@ -42,7 +42,7 @@ require (
 	github.com/luminyra/veto v0.4.0
 	github.com/luminyra/wake v0.3.0
 	github.com/luminyra/ward/event v0.4.1-0.20261225163116-303e63360695
-	github.com/luminyra/ward/sdk v0.10.1-0.20261225163116-303e63360695
+	github.com/luminyra/ward/sdk v0.10.1-0.20261225200750-f03705181c38
 	github.com/nats-io/nats.go v1.56.0
 	go.opentelemetry.io/otel/metric v1.48.0
 	google.golang.org/genproto/googleapis/api v0.0.0-20261214173527-5f09e1c32006

@@ -15,6 +15,7 @@ import (
 	appevents "github.com/luminyra/mast/internal/application/events"
 	appflags "github.com/luminyra/mast/internal/application/flags"
 	"github.com/luminyra/mast/internal/domain/events"
+	"github.com/luminyra/mast/internal/testkit/static"
 	"github.com/luminyra/seal"
 	"github.com/luminyra/seal/pass"
 	ward "github.com/luminyra/ward/sdk"
@@ -58,7 +59,7 @@ func TestStatusOfFailures(t *testing.T) {
 		"snapshot, database down":  {nil, "GET", "/v1/edge/apps/shop/envs/prod/snapshot", "", 500},
 		"snapshot, no such env ID": {nil, "GET", "/v1/edge/apps/shop/envs/PROD/snapshot", "", 400},
 	} {
-		h := &Handler{Flags: appflags.New(downFlags{}, nil, nil, nil), AllowedApps: []string{"shop"}}
+		h := &Handler{Flags: appflags.New(downFlags{}, nil, nil, nil), Apps: static.New("shop")}
 		mux := http.NewServeMux()
 		Register(mux, &Ingester{Events: appevents.New(downEvents{}, nil, tt.limiter, nil, nil, nil), Base: h})
 		w := httptest.NewRecorder()
@@ -153,7 +154,7 @@ func TestKeysUnavailable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &Handler{Flags: appflags.New(downFlags{}, nil, nil, nil), Verifier: verifier, Logger: slog.New(slog.DiscardHandler)}
+	h := &Handler{Apps: static.New("shop"), Flags: appflags.New(downFlags{}, nil, nil, nil), Verifier: verifier, Logger: slog.New(slog.DiscardHandler)}
 	mux := http.NewServeMux()
 	Register(mux, &Ingester{Events: appevents.New(downEvents{}, nil, nil, nil, nil, nil), Base: h})
 	for _, target := range []string{"GET /v1/edge/apps/shop/envs/prod/snapshot", "POST /v1/edge/apps/shop/events"} {

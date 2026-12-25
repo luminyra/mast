@@ -16,7 +16,7 @@ const notes = "01a2a202-8d51-76f5-a2d8-edf9261bb394";
 const wardApps = (url: URL) => ({ apps: [{ app_id: shop, name: "山隅书店" }, { app_id: notes, name: "Fieldnotes" }].filter((a) => url.searchParams.getAll("app_id").includes(a.app_id)).map((a) => ({ ...a, icon_url: `${url.origin}/oauth2/apps/${a.app_id}/icon/look/128.png` })) });
 const wardIcon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#0f766e"/><path d="M12 20l18 5v24l-18-5zM52 20l-18 5v24l18-5z" fill="#fff"/></svg>';
 
-const me = { subject: uid(99), name: "林夏", role: "publisher", via: "ward", apps: [shop, notes] };
+const me = { subject: uid(99), name: "林夏", role: "publisher", via: "ward", apps: [shop, notes], settings: true };
 
 type Doc = { flags: Record<string, Record<string, unknown>> };
 const live: Doc = {
@@ -127,6 +127,9 @@ const errors = Array.from({ length: 23 }, (_, i) => ({ id: String(900 - i), even
 
 const audited = (id: number, action: string, resourceType: string, resourceId: string, days: number, who: number, attrs: object, reason = "") => ({ id: String(id), actorKind: "user", actorId: uid(who), action, resourceType, resourceId, outcome: "success", reason, attrsJson: JSON.stringify({ env: "prod", ...attrs }), occurredAt: at(days) });
 const audit = [
+  audited(90, "app.webhook.secret_rotated", "webhook", shop, 0.02, 99, { env: undefined, overlap_hours: 24 }),
+  audited(89, "app.webhook.saved", "webhook", shop, 0.021, 99, { env: undefined, fields: "url, secret", enabled: true }),
+  audited(88, "app.key.created", "app_key", "k1", 0.03, 99, { name: "checkout", kind: "read" }),
   audited(80, "flag.draft.updated", "env", "prod", 0.05, 99, { base_version: 41, flag_count: 8 }),
   audited(79, "experiment.started", "experiment", "exp_recommend", 5.2, 3, { name: "推荐模型三选一", flag_key: "recommend.model" }),
   audited(78, "schema.registered", "schema", "order.paid", 20, 2, { env: undefined, field_count: 3 }),
@@ -145,16 +148,27 @@ const audit = [
 
 const settings = {
   envs: ["dev", "staging", "prod"],
-  keys: [{ kind: "publish", end: "Qx7d" }, { kind: "read", env: "prod", end: "m2Vf" }, { kind: "read", env: "staging", end: "0-aK" }],
   stream: { enabled: true, name: "MAST", subjectPrefix: "mast" },
-  webhook: { host: "api.bookshop.example.com", events: ["flag.killed", "flag.release.published"], usable: true },
   platforms: [{ name: "till", stream: "TILL", subjectPrefix: "till", env: "prod" }],
   archive: { enabled: true, kind: "bucket", location: "s3://bookshop-events", every: "24h0m0s", hotMaxAge: "720h0m0s" },
   rollup: { every: "1m0s", dayEvery: "10m0s" },
   limits: { ingestPerWindow: 50000, usersPerWindow: 50000, visitorsPerWindow: 20000, clientPerWindow: 1000, window: "1m0s" },
 };
 
+const keys = [
+  { keyId: "k1", name: "checkout", kind: "APP_KEY_KIND_READ", env: "prod", hint: "••••m2Vf", createTime: at(31), createdBy: uid(2) },
+  { keyId: "k2", name: "read_keys.staging[0]", kind: "APP_KEY_KIND_READ", env: "staging", hint: "••••0-aK", createTime: at(60), createdBy: "import" },
+  { keyId: "k3", name: "发布脚本", kind: "APP_KEY_KIND_PUBLISH", env: "", hint: "••••Qx7d", createTime: at(12), createdBy: uid(3) },
+];
+const apps = [
+  { appId: shop, enabled: true, keyCount: 3, webhook: { enabled: true, url: "https://api.bookshop.example.com/hooks/mast", eventTypes: ["flag.killed", "flag.release.published"], secretHint: "••••pQ8=", previousSecretUntil: at(-0.6), revision: "31", updateTime: at(2) }, wardKeyHint: "••••w9Kd", revision: "31", createTime: at(60), updateTime: at(2) },
+  { appId: notes, enabled: false, console: true, keyCount: 0, webhook: { enabled: true, url: "https://fieldnotes.example.com/mast", secretHint: "••••Zk1=", revision: "20", problem: "The stored secret cannot be opened: the key that sealed it is gone, or what is beside it was changed in the database.", updateTime: at(9) }, wardKeyProblem: "The stored secret cannot be opened.", wardKeyHint: "••••1aBc", revision: "20", createTime: at(50), updateTime: at(9) },
+];
+
 interface Asked {
+  url?: string;
+  appId?: string;
+  name?: string;
   documentJson?: string;
   expectedRevision?: string;
   flagKey?: string;
@@ -165,6 +179,13 @@ function answer(method: string, url: URL, body: Asked, fresh: boolean): unknown 
   const p = decodeURIComponent(url.pathname).replace(/^\/v1/, "");
   if (p === "/login") return { ward: { issuer: url.origin, clientId: "look" } };
   if (p === "/me") return me;
+  const [, id, more = ""] = /^\/admin\/apps(?:\/([^/:]+))?(.*)$/.exec(p) ?? [];
+  if (p.startsWith("/admin/")) {
+    if (method === "GET" && !id) return { apps };
+    if (more === "/keys") return method === "GET" ? { keys: id === shop ? keys : [] } : { key: keys[0], secret: "mr_look" };
+    if (more.startsWith("/webhook") && method !== "DELETE") return { webhook: apps[0].webhook, ...(body.url !== apps[0].webhook.url && { secret: "whsec_look" }) };
+    return method === "GET" ? apps.find((a) => a.appId === id) : {};
+  }
   const rest = /^\/apps\/[^/]+(\/.*)$/.exec(p)?.[1] ?? "";
   if (rest === "/settings") return settings;
   const q = url.searchParams;
@@ -240,7 +261,8 @@ export function mock(): Plugin {
     if (state === "error" && !starts) return json({ title: "Service Unavailable", status: 503, detail: "database: connection refused" }, 503);
     const found = answer(req.method ?? "GET", url, text ? JSON.parse(text) : {}, state === "fresh" || state === "empty");
     if (found === undefined) return json({ title: "Not Found", status: 404, detail: "release not found" }, 404);
-    if (state === "viewer" && rest === "/v1/me") return json({ ...me, role: "viewer" });
+    if (state === "viewer" && rest === "/v1/me") return json({ ...me, role: "viewer", settings: false });
+    if (state === "none" && rest === "/v1/me") return json({ ...me, apps: [] });
     json(state === "empty" ? empty(found) : found);
   };
   return {

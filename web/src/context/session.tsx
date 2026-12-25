@@ -11,6 +11,10 @@ export interface Session {
   // ward is the issuer of the ward they signed in at.
   ward: string;
   can: (role: Role) => boolean;
+  // apps are those that mast serves, as last heard; refresh asks again, after
+  // one was added or deleted.
+  apps: () => string[];
+  refresh: () => Promise<unknown>;
   signOut: () => void;
 }
 

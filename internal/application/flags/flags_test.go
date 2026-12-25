@@ -2,6 +2,7 @@ package flags_test
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"sync"
 	"testing"
@@ -81,7 +82,7 @@ func TestFlagsWorkflowAndLongPoll(t *testing.T) {
 	var pollErr error
 	go func() {
 		defer close(pollDone)
-		polled, changed, pollErr = svc.PollRelease(ctx, "app1", "prod", 1, 5*time.Second)
+		polled, changed, pollErr = svc.PollRelease(ctx, "app1", "prod", 1, 5*time.Second, nil)
 	}()
 	time.Sleep(30 * time.Millisecond)
 
@@ -247,7 +248,7 @@ func TestReleasesAreReadOnce(t *testing.T) {
 		if !on() {
 			t.Fatal("pay is off")
 		}
-		if _, changed, err := svc.PollRelease(ctx, "shop", "prod", 1, time.Nanosecond); changed || err != nil {
+		if _, changed, err := svc.PollRelease(ctx, "shop", "prod", 1, time.Nanosecond, nil); changed || err != nil {
 			t.Fatalf("PollRelease = %v, %v", changed, err)
 		}
 	}
@@ -260,7 +261,7 @@ func TestReleasesAreReadOnce(t *testing.T) {
 	if on() {
 		t.Error("pay is on once killed")
 	}
-	if rel, changed, err := svc.PollRelease(ctx, "shop", "prod", 1, time.Nanosecond); !changed || err != nil || rel.Version != 2 || !rel.Document.Flags["pay"].Killed {
+	if rel, changed, err := svc.PollRelease(ctx, "shop", "prod", 1, time.Nanosecond, nil); !changed || err != nil || rel.Version != 2 || !rel.Document.Flags["pay"].Killed {
 		t.Errorf("PollRelease = %+v, %v, %v", rel, changed, err)
 	}
 }
@@ -327,7 +328,7 @@ func TestPollReleaseAnswersWithinItsDeadline(t *testing.T) {
 		} {
 			ctx, cancel := context.WithTimeout(t.Context(), limit)
 			start := time.Now()
-			_, changed, err := svc.PollRelease(ctx, "shop", "prod", 0, 25*time.Second)
+			_, changed, err := svc.PollRelease(ctx, "shop", "prod", 0, 25*time.Second, nil)
 			if took := time.Since(start); changed || err != nil || took != want {
 				t.Errorf("with %s: %v, %v after %s, want no change after %s", limit, changed, err, took, want)
 			}
@@ -341,13 +342,57 @@ func TestEndPollsAnswersThoseThatWait(t *testing.T) {
 		svc := appflags.New(memory.NewFlags(), nil, nil, nil)
 		start := time.Now()
 		time.AfterFunc(time.Second, func() { _ = svc.EndPolls(t.Context()) })
-		_, changed, err := svc.PollRelease(t.Context(), "shop", "prod", 0, 25*time.Second)
+		_, changed, err := svc.PollRelease(t.Context(), "shop", "prod", 0, 25*time.Second, nil)
 		if took := time.Since(start); changed || err != nil || took != time.Second {
 			t.Errorf("one that waits: %v, %v after %s, want no change after 1s", changed, err, took)
 		}
-		_, _, err = svc.PollRelease(t.Context(), "shop", "prod", 0, 25*time.Second)
+		_, _, err = svc.PollRelease(t.Context(), "shop", "prod", 0, 25*time.Second, nil)
 		if code, _ := errs.Code.From(err); code != fault.CodeUnavailable || time.Since(start) != time.Second {
 			t.Errorf("one after: %v after %s, want it refused at once", err, time.Since(start))
 		}
 	})
+}
+
+// awayStore is a store whose database can be away.
+type awayStore struct {
+	appflags.Store
+	away bool
+}
+
+func (s *awayStore) LatestVersion(ctx context.Context, app, env string) (int64, error) {
+	if s.away {
+		return 0, errors.New("the database is away")
+	}
+	return s.Store.LatestVersion(ctx, app, env)
+}
+
+// While the database is away, flags are what they were. An environment that
+// was not served before is an error, and not one without flags; and a backend
+// that polls is not given a release from memory.
+func TestFlagsStayWithoutTheDatabase(t *testing.T) {
+	store := &awayStore{Store: memory.NewFlags()}
+	svc := appflags.New(store, nil, nil, nil)
+	for _, env := range []string{"prod", "dev"} {
+		if _, err := svc.PublishRelease(t.Context(), "shop", env, appflags.Publication{DocumentJSON: `{"flags":{"pay":{"default":"on"}}}`}, appflags.Actor{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before, err := svc.Snapshot(t.Context(), "shop", "prod", vane.Context{Subject: "u"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.away = true
+	got, err := svc.Snapshot(t.Context(), "shop", "prod", vane.Context{Subject: "u"})
+	if err != nil || got.ETag != before.ETag || len(got.Flags) != 1 {
+		t.Errorf("prod = %+v, %v, want %+v", got, err, before)
+	}
+	if r, err := svc.Evaluate(t.Context(), "shop", "prod", "pay", vane.Context{Subject: "u"}, false); err != nil || r.ValueJSON != "true" {
+		t.Errorf("pay = %+v, %v", r, err)
+	}
+	if got, err := svc.Snapshot(t.Context(), "shop", "dev", vane.Context{Subject: "u"}); err == nil {
+		t.Errorf("dev = %+v, want an error", got)
+	}
+	if _, changed, err := svc.PollRelease(t.Context(), "shop", "prod", 0, time.Nanosecond, nil); err == nil || changed {
+		t.Errorf("a poll = %v, %v, want an error", changed, err)
+	}
 }

@@ -156,12 +156,9 @@ func TestNATSOutages(t *testing.T) {
 	})
 	way := newRelay(t, os.Getenv("MAST_TEST_NATS_URL"))
 	database := casktest.URL(t, "MAST_TEST_DATABASE_URL")
-	r, err := start(t, database, 21, fmt.Sprintf(`
+	r, err := start(t, database, 21, shop, fmt.Sprintf(`
 [operators]
 ops = "mo_test"
-[[apps]]
-id = "shop"
-keys = ["mk_test"]
 [nats]
 url = "nats://%s"
 [events]
@@ -322,7 +319,9 @@ func TestUserCommands(t *testing.T) {
 		last    = "01890001-0000-7000-8000-000000000006" // made after all others
 	)
 	ward := wardOf(t, "shop", "sk_shop", here)
-	r, err := start(t, casktest.URL(t, "MAST_TEST_DATABASE_URL"), 22, fmt.Sprintf("[operators]\nops = \"mo_test\"\n[ward]\norigin = %q\nsecret_keys = { shop = \"sk_shop\", other = \"sk_shop\" }\n[[apps]]\nid = \"shop\"\nkeys = [\"mk_test\"]\n[[apps]]\nid = \"other\"\n[[apps]]\nid = \"bare\"\n", ward.URL))
+	r, err := start(t, casktest.URL(t, "MAST_TEST_DATABASE_URL"), 22,
+		"ward.secret_keys = { shop = \"sk_shop\", other = \"sk_shop\" }\n"+shop+"[[apps]]\nid = \"other\"\n[[apps]]\nid = \"bare\"\n",
+		fmt.Sprintf("[operators]\nops = \"mo_test\"\n[ward]\norigin = %q\n", ward.URL))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -405,7 +404,7 @@ func TestUserCommands(t *testing.T) {
 func emptyDatabase(t *testing.T) string {
 	t.Helper()
 	path := t.TempDir() + "/mast.toml"
-	if err := os.WriteFile(path, fmt.Appendf(nil, "[database]\nurl = %q\n[[apps]]\nid = \"shop\"\n", casktest.URL(t, "MAST_TEST_DATABASE_URL")), 0o600); err != nil {
+	if err := os.WriteFile(path, fmt.Appendf(nil, "[secrets]\nkey = %q\n[database]\nurl = %q\n", sealKey, casktest.URL(t, "MAST_TEST_DATABASE_URL")), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return path

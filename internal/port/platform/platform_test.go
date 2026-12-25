@@ -15,6 +15,7 @@ import (
 	lark "github.com/luminyra/lark/event"
 	evdomain "github.com/luminyra/mast/internal/domain/events"
 	"github.com/luminyra/mast/internal/domain/fault"
+	"github.com/luminyra/mast/internal/testkit/static"
 	murmur "github.com/luminyra/murmur/event"
 	till "github.com/luminyra/till/event"
 	ward "github.com/luminyra/ward/event"
@@ -238,13 +239,27 @@ func TestDeletedUser(t *testing.T) {
 		"deleted":     {gone("shop", "u1"), nil, "u1", false},
 		"another app": {gone("blog", "u1"), nil, "", false},
 		"failed":      {gone("shop", "u1"), away, "u1", true},
+		"turned off":  {gone("off", "u1"), nil, "u1", false},
 		"no user":     {gone("shop", ""), fault.Invalid("no user", nil), "system:ward", false},
 	} {
 		d := &deletion{err: tt.fail}
-		err := handler(SourceConfig{Name: "ward"}, d, []string{"shop"}, slog.New(slog.DiscardHandler))(t.Context(), tt.msg)
-		if (err != nil) != tt.retrying || d.user != tt.user || tt.user != "" && (d.app != "shop" || d.told.EventID != "ward:m1" || !d.told.OccurredAt.Equal(at) || d.told.Env != "prod") {
+		apps := static.New("shop", "off")
+		apps.Off = []string{"off"}
+		err := handler(SourceConfig{Name: "ward"}, d, apps, slog.New(slog.DiscardHandler))(t.Context(), tt.msg)
+		if (err != nil) != tt.retrying || d.user != tt.user || tt.user != "" && (d.app != "shop" && d.app != "off" || d.told.EventID != "ward:m1" || !d.told.OccurredAt.Equal(at) || d.told.Env != "prod") {
 			t.Errorf("%s = %v, %+v", name, err, d)
 		}
+	}
+}
+
+// What the platform tells of an app that is turned off is not counted, but for
+// who was deleted. Ingesting would panic here.
+func TestAnAppThatIsTurnedOff(t *testing.T) {
+	apps := static.New("shop")
+	apps.Off = []string{"shop"}
+	created := message(t, ward.Message[ward.UserData]{Type: ward.UserCreated, Timestamp: at, Data: ward.UserData{AppID: "shop", User: ward.User{UserID: "u1"}}})
+	if err := handler(SourceConfig{Name: "ward"}, nil, apps, slog.New(slog.DiscardHandler))(t.Context(), created); err != nil {
+		t.Error(err)
 	}
 }
 
@@ -253,7 +268,7 @@ func TestDeletedUser(t *testing.T) {
 // read is still told of each time.
 func TestUnknownTypes(t *testing.T) {
 	var log strings.Builder
-	h := handler(SourceConfig{Name: "till"}, nil, []string{"shop"}, slog.New(slog.NewTextHandler(&log, nil)))
+	h := handler(SourceConfig{Name: "till"}, nil, static.New("shop"), slog.New(slog.NewTextHandler(&log, nil)))
 	for _, body := range []string{`{"type":"payout.sent"}`, `{"type":"payout.sent"}`, `{"type":"payout.failed"}`, `{}`, `oops`} {
 		if err := h(t.Context(), dove.Message{ID: "m1", Payload: []byte(body)}); err != nil {
 			t.Errorf("%s: %v", body, err)
