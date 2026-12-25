@@ -1,0 +1,295 @@
+syntax = "proto3";
+
+package mast.admin.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "trans/v1/access.proto";
+
+option go_package = "github.com/luminyra/mast/api/gen/go/mast/admin/v1;adminv1";
+
+// AdminService sets up which apps of ward mast serves, with their keys and
+// webhooks. It is for the people who operate mast: users of the ward app that
+// auth.console_app names, and holders of an operator's key. The keys of apps do
+// not work here. Whoever has a role in mast may read; changes need one of
+// auth.settings_roles. A change holds for every replica within about a second,
+// and is recorded in the app's audit log in the transaction that makes it, by
+// the names of what changed and without a value.
+service AdminService {
+  // ListApps lists the apps that mast serves, those turned off among them.
+  rpc ListApps(ListAppsRequest) returns (ListAppsResponse) {
+    option (google.api.http) = {get: "/v1/admin/apps"};
+    option (trans.v1.access) = {};
+  }
+
+  // GetApp returns an app with how it is set up.
+  rpc GetApp(GetAppRequest) returns (App) {
+    option (google.api.http) = {get: "/v1/admin/apps/{app_id}"};
+    option (trans.v1.access) = {};
+  }
+
+  // CreateApp adds an app of ward to those that mast serves, without a key or
+  // a webhook. ward is asked first whether it has the app.
+  rpc CreateApp(CreateAppRequest) returns (App) {
+    option (google.api.http) = {
+      post: "/v1/admin/apps"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  // EnableApp turns an app on again.
+  rpc EnableApp(EnableAppRequest) returns (App) {
+    option (google.api.http) = {
+      post: "/v1/admin/apps/{app_id}:enable"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  // DisableApp turns an app off: its keys and its users are refused with
+  // MAST_APP_DISABLED, its events are not taken and its webhook gets none. What
+  // is stored stays, and can still be read and changed in the console. Users
+  // whom ward deletes are still deleted. Backends go on with the flags that
+  // they have: to turn a feature off, kill its flag.
+  rpc DisableApp(DisableAppRequest) returns (App) {
+    option (google.api.http) = {
+      post: "/v1/admin/apps/{app_id}:disable"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  // DeleteApp deletes an app that nothing is stored of, with its keys and its
+  // webhook. Any other can be turned off.
+  rpc DeleteApp(DeleteAppRequest) returns (DeleteAppResponse) {
+    option (google.api.http) = {delete: "/v1/admin/apps/{app_id}"};
+    option (trans.v1.access) = {};
+  }
+
+  // SetWardKey sets the secret key with which "mast user delete" asks ward
+  // about the app's users, or removes it. ward is asked first whether the key
+  // is the app's.
+  rpc SetWardKey(SetWardKeyRequest) returns (App) {
+    option (google.api.http) = {
+      post: "/v1/admin/apps/{app_id}:setWardKey"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  // ListAppKeys lists the keys of an app, without the keys themselves.
+  rpc ListAppKeys(ListAppKeysRequest) returns (ListAppKeysResponse) {
+    option (google.api.http) = {get: "/v1/admin/apps/{app_id}/keys"};
+    option (trans.v1.access) = {};
+  }
+
+  // CreateAppKey makes a key of an app. The answer has the key, which is shown
+  // this once.
+  rpc CreateAppKey(CreateAppKeyRequest) returns (CreateAppKeyResponse) {
+    option (google.api.http) = {
+      post: "/v1/admin/apps/{app_id}/keys"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  // RevokeAppKey deletes a key, which stops working within about a second. A
+  // backend that waits for a release with it is refused within three.
+  rpc RevokeAppKey(RevokeAppKeyRequest) returns (RevokeAppKeyResponse) {
+    option (google.api.http) = {delete: "/v1/admin/apps/{app_id}/keys/{key_id}"};
+    option (trans.v1.access) = {};
+  }
+
+  // SaveWebhook sets up the app's webhook, or changes it. The first time, and
+  // whenever the address changes, mast makes a new signing secret, which the
+  // answer has this once: the one before is not used with another address.
+  rpc SaveWebhook(SaveWebhookRequest) returns (SaveWebhookResponse) {
+    option (google.api.http) = {
+      put: "/v1/admin/apps/{app_id}/webhook"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  // RotateWebhookSecret makes a new signing secret. mast signs with the one
+  // before as well for as long as the request says.
+  rpc RotateWebhookSecret(RotateWebhookSecretRequest) returns (SaveWebhookResponse) {
+    option (google.api.http) = {
+      post: "/v1/admin/apps/{app_id}/webhook:rotateSecret"
+      body: "*"
+    };
+    option (trans.v1.access) = {};
+  }
+
+  // DeleteWebhook deletes the app's webhook. What waits for it is dropped.
+  rpc DeleteWebhook(DeleteWebhookRequest) returns (DeleteWebhookResponse) {
+    option (google.api.http) = {delete: "/v1/admin/apps/{app_id}/webhook"};
+    option (trans.v1.access) = {};
+  }
+}
+
+// App is an app of ward that mast serves. What it is called, and its icon, are
+// ward's to tell.
+message App {
+  // The app's ID at ward.
+  string app_id = 1;
+  bool enabled = 2;
+  // Whether operators of mast sign in to this app: whoever has one of mast's
+  // roles in it has it in mast, for every app.
+  bool console = 3;
+  int32 key_count = 4;
+  // Not set for an app without a webhook.
+  Webhook webhook = 5;
+  // How the app's key at ward ends. Empty without one.
+  string ward_key_hint = 6;
+  // Why the stored key at ward cannot be used, in English. Empty when it can.
+  string ward_key_problem = 7;
+  // The revision of all settings when the app was changed last.
+  int64 revision = 8;
+  google.protobuf.Timestamp create_time = 9;
+  google.protobuf.Timestamp update_time = 10;
+}
+
+// AppKeyKind is what the holder of a key may do.
+enum AppKeyKind {
+  APP_KEY_KIND_UNSPECIFIED = 0;
+  // Sync and evaluate flags and report events and instances, in one
+  // environment. It starts with mr_.
+  APP_KEY_KIND_READ = 1;
+  // All that a publisher does, in every environment of the app. It starts with
+  // mk_.
+  APP_KEY_KIND_PUBLISH = 2;
+}
+
+// AppKey is a key of an app's backends.
+message AppKey {
+  string key_id = 1;
+  string name = 2;
+  AppKeyKind kind = 3;
+  // The environment of a key to read, and empty for one to publish.
+  string env = 4;
+  // How the key ends.
+  string hint = 5;
+  google.protobuf.Timestamp create_time = 6;
+  // Who made it: a user's ID at ward, op: and the name of an operator's key,
+  // or import.
+  string created_by = 7;
+}
+
+// Webhook is where mast posts an app's events.
+message Webhook {
+  bool enabled = 1;
+  string url = 2;
+  // Patterns of event types, such as flag.*. Empty is all.
+  repeated string event_types = 3;
+  // How the signing secret ends.
+  string secret_hint = 4;
+  // Until when mast signs with the secret before as well. Not set when it does
+  // not.
+  google.protobuf.Timestamp previous_secret_until = 5;
+  // The revision to save over.
+  int64 revision = 6;
+  // Why these settings are not in use, in English: those from before are, or
+  // events wait. Empty when they are.
+  string problem = 7;
+  google.protobuf.Timestamp update_time = 8;
+}
+
+message ListAppsRequest {}
+
+message ListAppsResponse {
+  // By ID.
+  repeated App apps = 1;
+}
+
+message GetAppRequest {
+  string app_id = 1;
+}
+
+message CreateAppRequest {
+  // The app's ID at ward.
+  string app_id = 1;
+}
+
+message EnableAppRequest {
+  string app_id = 1;
+}
+
+message DisableAppRequest {
+  string app_id = 1;
+}
+
+message DeleteAppRequest {
+  string app_id = 1;
+}
+
+message DeleteAppResponse {}
+
+message SetWardKeyRequest {
+  string app_id = 1;
+  // A secret key of the app at ward, sk_, or rk_ for one that only reads,
+  // which is enough. Empty removes the one there is.
+  string key = 2;
+}
+
+message ListAppKeysRequest {
+  string app_id = 1;
+}
+
+message ListAppKeysResponse {
+  // The oldest first.
+  repeated AppKey keys = 1;
+}
+
+message CreateAppKeyRequest {
+  string app_id = 1;
+  // What uses the key, up to 64 characters.
+  string name = 2;
+  AppKeyKind kind = 3;
+  // The environment of a key to read, such as prod. Leave it out for one to
+  // publish.
+  string env = 4;
+}
+
+message CreateAppKeyResponse {
+  AppKey key = 1;
+  // The key itself, which is not shown again.
+  string secret = 2;
+}
+
+message RevokeAppKeyRequest {
+  string app_id = 1;
+  string key_id = 2;
+}
+
+message RevokeAppKeyResponse {}
+
+message SaveWebhookRequest {
+  string app_id = 1;
+  bool enabled = 2;
+  // An https address.
+  string url = 3;
+  repeated string event_types = 4;
+  // The revision that was read, and 0 for the first save. With another, it
+  // fails with MAST_CONFLICT.
+  int64 revision = 5;
+}
+
+message SaveWebhookResponse {
+  Webhook webhook = 1;
+  // The new signing secret, whsec_, when one was made. It is not shown again.
+  string secret = 2;
+}
+
+message RotateWebhookSecretRequest {
+  string app_id = 1;
+  // How long the secret before stays in use, 0 to 168.
+  int32 overlap_hours = 2;
+}
+
+message DeleteWebhookRequest {
+  string app_id = 1;
+}
+
+message DeleteWebhookResponse {}
