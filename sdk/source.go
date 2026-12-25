@@ -1,12 +1,15 @@
 package mast
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -37,11 +40,19 @@ type cachedRelease struct {
 // atomically, persists a disk cache for offline startup, and reports applied
 // or rejected versions back to mast, also with each poll that brings nothing
 // new, for mast to know that the instance is there.
+//
+// While the app is turned off at mast, the flags stay as they are, but for those
+// that are killed there: these are killed here too, and in the cache.
 type Syncer struct {
 	client  *Client
 	flags   *vane.Flags
 	cfg     SyncConfig
 	version atomic.Int64
+
+	// While mast has the app turned off, it tells only which flags are killed:
+	// off says that it does, and told what it told last.
+	off  bool
+	told []string
 }
 
 // NewSyncer constructs a Syncer bound to client and flags.
@@ -115,9 +126,20 @@ func (s *Syncer) SyncOnce(ctx context.Context) (bool, error) {
 		Env:          s.cfg.Env,
 		SinceVersion: s.version.Load(),
 		WaitSeconds:  s.cfg.PollSeconds,
+		KilledFlags:  s.killed(),
 	})
 	if err != nil {
 		return false, err
+	}
+	if s.off != resp.GetAppDisabled() {
+		if s.off = !s.off; s.off {
+			s.logger().WarnContext(ctx, "the app is turned off at mast; its flags stay as they are, but for those that are killed", slog.String("app", s.cfg.AppID))
+		} else {
+			s.logger().InfoContext(ctx, "the app is turned on again at mast", slog.String("app", s.cfg.AppID))
+		}
+	}
+	if s.off {
+		return s.kill(resp.GetKilledFlags())
 	}
 	if !resp.GetChanged() || resp.GetRelease() == nil {
 		return false, nil
@@ -133,19 +155,58 @@ func (s *Syncer) SyncOnce(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	s.version.Store(rel.GetVersion())
+	s.told = nil
 	_ = s.writeCache(rel.GetVersion(), rel.GetDocumentJson())
 	s.report(ctx, rel.GetVersion(), 0, "")
 	return true, nil
 }
 
+// killed returns the flags that are killed here, and those that mast said are
+// but that are not here.
+func (s *Syncer) killed() []string {
+	out := slices.Clone(s.told)
+	for key, f := range s.flags.Document().Flags {
+		if f.Killed && !slices.Contains(out, key) {
+			out = append(out, key)
+		}
+	}
+	return out
+}
+
+// kill kills the flags at keys, as far as they are here. The version stays: once
+// the app is on again, mast has a newer release.
+func (s *Syncer) kill(keys []string) (bool, error) {
+	if len(keys) == 0 {
+		return false, nil
+	}
+	doc := s.flags.Document()
+	doc.Flags = maps.Clone(doc.Flags)
+	changed := false
+	for _, key := range keys {
+		if f, ok := doc.Flags[key]; ok && !f.Killed {
+			f.Killed, changed = true, true
+			doc.Flags[key] = f
+		}
+	}
+	if changed {
+		if err := s.flags.Update(doc); err != nil {
+			return false, err
+		}
+		if raw, err := json.Marshal(doc); err == nil {
+			_ = s.writeCache(s.version.Load(), string(raw))
+		}
+	}
+	s.told = keys
+	return changed, nil
+}
+
+func (s *Syncer) logger() *slog.Logger { return cmp.Or(s.cfg.Logger, slog.Default()) }
+
 // Run loads any local cache and continuously long-polls mast until ctx ends.
 // Fits srv.Worker directly.
 func (s *Syncer) Run(ctx context.Context) error {
 	_ = s.LoadCache()
-	log := s.cfg.Logger
-	if log == nil {
-		log = slog.Default()
-	}
+	log := s.logger()
 	for ctx.Err() == nil {
 		start := time.Now()
 		changed, err := s.SyncOnce(ctx)
