@@ -1,12 +1,16 @@
 package mast
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/luminyra/cask"
@@ -15,7 +19,9 @@ import (
 	appflags "github.com/luminyra/mast/internal/application/flags"
 	domain "github.com/luminyra/mast/internal/domain/events"
 	"github.com/luminyra/mast/internal/port/platform"
+	"github.com/luminyra/seal/workload"
 	"github.com/luminyra/srv"
+	"github.com/luminyra/ward/sdk/leavers"
 )
 
 // deletions deletes the users that ward says were deleted. For the rest it is
@@ -49,30 +55,167 @@ func (d deletions) DeleteUser(ctx context.Context, appID, subjectID string, told
 	return true, nil
 }
 
-// EraseUsers deletes users of app from a mast that may be serving meanwhile,
-// and returns when nothing in PostgreSQL has them any more.
-func EraseUsers(ctx context.Context, args []string, o Options, app string, users []string, out io.Writer) error {
-	return offline(ctx, args, o, app, func(events *appevents.Service, flags *appflags.Service) error {
-		for i, id := range users {
-			deleted, err := events.EraseUser(ctx, app, id)
-			if err != nil {
-				return fmt.Errorf("user %d of %d: %w; those before are deleted", i+1, len(users), err)
-			}
-			if !deleted {
-				_, _ = fmt.Fprintf(out, "user %d of %d is being deleted already\n", i+1, len(users))
-			}
+// EraseUsers finds the users of app whom ward deleted without mast hearing of
+// it, among ids or, without any, among all whom mast has something of, and
+// says on out what is stored of each. With yes it deletes them, and returns
+// when nothing in PostgreSQL has them any more; a mast may serve meanwhile. It
+// asks ward with the app's key, and deletes nobody whom ward does not say to
+// be gone.
+func EraseUsers(ctx context.Context, args []string, o Options, app string, ids []string, yes bool, out io.Writer) error {
+	return offline(ctx, args, o, app, func(c *ioc.Container, events *appevents.Service, flags *appflags.Service) error {
+		cfg, err := c.Resolve[Config]()
+		if err != nil {
+			return err
 		}
-		if _, err := events.EraseStored(ctx, math.MaxInt64); err != nil {
-			return fmt.Errorf("the users are noted as deleted, and the serving mast goes on with it: %w", err)
+		key, origin := cfg.Ward.SecretKeys[app], cmp.Or(cfg.Ward.Origin, cfg.Auth.Issuer)
+		if key == "" || origin == "" {
+			return srv.UsageError(fmt.Errorf("asking ward takes ward.secret_keys of %q, and ward.origin or auth.issuer", app))
 		}
-		return status(ctx, events, flags, app, out)
+		link, err := workload.New(cfg.Identity, "mast", slog.Default())
+		if err != nil {
+			return srv.UsageError(fmt.Errorf("identity: %w", err))
+		}
+		users := &stored{app: app, ids: ids, events: events, flags: flags}
+		sweep := leavers.Sweep{
+			Ward: origin, App: app, Key: key,
+			IDs:      ids,
+			Known:    users.known,
+			Describe: users.describe,
+			Delete: func(ctx context.Context, id string) (string, error) {
+				what, err := users.describe(ctx, id)
+				if err != nil {
+					return "", err
+				}
+				_, err = events.EraseUser(ctx, app, id)
+				return what, err
+			},
+			// Once for all of them, since it goes through all of the events.
+			Finish: func(ctx context.Context) error {
+				if _, err := events.EraseStored(ctx, math.MaxInt64); err != nil {
+					return fmt.Errorf("the users are noted as deleted, and the serving mast goes on with it: %w", err)
+				}
+				return nil
+			},
+			Yes: yes,
+			Out: out,
+		}
+		if link != nil {
+			sweep.Client = link.HTTPClient("ward")
+		}
+		err = sweep.Run(ctx)
+		if errors.Is(err, leavers.ErrUsage) {
+			return srv.UsageError(err)
+		}
+		return err
 	})
+}
+
+// stored tells what mast has of the users of an app.
+type stored struct {
+	app    string
+	ids    []string // those that the operator named
+	events *appevents.Service
+	flags  *appflags.Service
+
+	loaded  bool
+	records map[string]appevents.SubjectRecord
+	rules   map[string]int // how many flag rules name a user
+}
+
+// load looks up the users that the operator named, or all. It does so at once,
+// since each time goes through all of the app's events.
+func (s *stored) load(ctx context.Context) error {
+	if s.loaded {
+		return nil
+	}
+	records, err := s.events.UserRecords(ctx, s.app, s.ids)
+	if err != nil {
+		return err
+	}
+	s.records, s.rules = map[string]appevents.SubjectRecord{}, map[string]int{}
+	for _, r := range records {
+		s.records[r.ID] = r
+	}
+	// Rules match countries and the like, too, which are nobody.
+	named, err := s.flags.NamedSubjects(ctx, s.app, func(_ context.Context, subjects []string) (map[string]bool, error) {
+		users := map[string]bool{}
+		for _, id := range subjects {
+			users[id] = leavers.IsID(id)
+		}
+		return users, nil
+	})
+	if err != nil {
+		return err
+	}
+	for _, n := range named {
+		s.rules[n.Subject]++
+	}
+	s.loaded = true
+	return nil
+}
+
+// known returns the users that mast has something of and did not delete.
+func (s *stored) known(ctx context.Context) ([]string, error) {
+	all := stored{app: s.app, events: s.events, flags: s.flags}
+	if len(s.ids) == 0 {
+		all = *s
+	}
+	if err := all.load(ctx); err != nil {
+		return nil, err
+	}
+	if len(s.ids) == 0 {
+		*s = all
+	}
+	users := map[string]bool{}
+	for id := range all.records {
+		users[id] = true
+	}
+	for id := range all.rules {
+		users[id] = true
+	}
+	ids := slices.Sorted(maps.Keys(users))
+	deleted, err := s.events.Erased(ctx, s.app, ids)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(ids, func(id string) bool { return deleted[id] || isMachine(id) }), nil
+}
+
+// isMachine reports whether id is of a machine of ward's. What mast has of one
+// says nothing of a person, and it does not delete that.
+func isMachine(id string) bool { return strings.HasPrefix(id, "machine_") }
+
+// describe says what mast has of a user.
+func (s *stored) describe(ctx context.Context, id string) (string, error) {
+	if err := s.load(ctx); err != nil {
+		return "", err
+	}
+	r, ok := s.records[id]
+	rules := s.rules[id]
+	if isMachine(id) {
+		return "", leavers.ErrUnknown
+	}
+	if !ok && rules == 0 {
+		deleted, err := s.events.Erased(ctx, s.app, []string{id})
+		if err != nil {
+			return "", err
+		}
+		if !deleted[id] {
+			return "", leavers.ErrUnknown
+		}
+		return "what is left of them, deleted here before", nil
+	}
+	text := fmt.Sprintf("who they are in events: %d, and links to anonymous IDs: %d", r.Events, r.AnonymousIDs)
+	if rules > 0 {
+		text += fmt.Sprintf("; flag rules that name them, for you to change: %d", rules)
+	}
+	return text, nil
 }
 
 // UserStatus writes to out which deletions in app are under way, and which
 // flag rules name a deleted user.
 func UserStatus(ctx context.Context, args []string, o Options, app string, out io.Writer) error {
-	return offline(ctx, args, o, app, func(events *appevents.Service, flags *appflags.Service) error {
+	return offline(ctx, args, o, app, func(_ *ioc.Container, events *appevents.Service, flags *appflags.Service) error {
 		return status(ctx, events, flags, app, out)
 	})
 }
@@ -110,7 +253,7 @@ func status(ctx context.Context, events *appevents.Service, flags *appflags.Serv
 
 // offline runs fn with services on the database of mast's configuration.
 // Nothing listens, and no job runs.
-func offline(ctx context.Context, args []string, o Options, app string, fn func(*appevents.Service, *appflags.Service) error) error {
+func offline(ctx context.Context, args []string, o Options, app string, fn func(*ioc.Container, *appevents.Service, *appflags.Service) error) error {
 	return assemble(ctx, args, o, func(c *ioc.Container) error {
 		cfg, err := c.Resolve[Config]()
 		if err != nil {
@@ -135,6 +278,6 @@ func offline(ctx context.Context, args []string, o Options, app string, fn func(
 		if err != nil {
 			return err
 		}
-		return fn(events, flags)
+		return fn(c, events, flags)
 	})
 }

@@ -205,21 +205,25 @@ Times are kept, for the series depend on them. Whoever has another system's reco
 
 ### Deletions that mast missed
 
-NATS keeps ward's events for a limited time. When mast was away for longer, or a backup was restored, delete the users by hand, with the configuration of the mast that serves, which may go on serving:
+NATS keeps ward's events for a limited time. mast misses deletions when it was away for longer, when a backup was restored, and those from before this version, which stored `user.deleted` as an event and deleted nothing. A command finds the users of an app whom ward no longer has:
 
 ```sh
-mast user delete -app shop -config prod.toml < ids.txt   # one ID a line, or as arguments
-mast user status -app shop -config prod.toml             # what is under way, and rules that name deleted users
+mast user delete APP [ID...] [-yes] [-config FILE]
+mast user status APP [-config FILE]
 ```
 
-`mast user delete` returns when nothing in PostgreSQL has them; the archive follows with its job. Deleting a user again does no harm, and looks through the stored events once more.
+`mast user delete shop` lists them, with how much is stored of each, and changes nothing. With `-yes` it asks ward again and deletes them, and returns when nothing in PostgreSQL has them; the archive follows with its job. The mast that serves can go on meanwhile. Without IDs it goes through every user that mast has something of. With IDs it looks at those alone, by the same rules; one who was deleted before is gone through again, which does no harm.
 
-mast before this version stored `user.deleted` as an event and deleted nothing. Those users are found by it:
+It asks ward with a secret key of the app, at `ward.origin`, or at `auth.issuer` when that is not set:
 
-```sh
-psql "$DATABASE_URL" -Atc "SELECT DISTINCT subject_id FROM events WHERE app_id = 'shop' AND name = 'ward.user.deleted' AND subject_id <> '' AND subject_id NOT LIKE 'erased:%'" \
-  | mast user delete -app shop -config prod.toml
+```toml
+[ward]
+secret_keys = { shop = "sk_…" }
 ```
+
+It deletes only whom ward clearly says it does not have, by ward's own kind of ID, and nobody when the key is not the app's or when ward knows none of the app's users, which looks like the wrong ward. It ends with 0 when all is done or listed, 1 when some could not be settled or it stopped, and 2 for a mistake in the command or the configuration. Machines are left alone: what mast has of them says nothing of a person.
+
+`mast user status shop` tells which deletions are under way, and which rules name deleted users.
 
 ### Cold archive
 

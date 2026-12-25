@@ -40,6 +40,12 @@ read_keys.prod = ["mr_change_me_to_what_mast_key_read_only_prints"]
 # app that is for mast alone. See web/README.md.
 # console_app = ""
 
+# For "mast user delete" alone, which asks ward whose deletion mast missed. The
+# address of ward, when it is not auth.issuer, and a secret key of each app.
+# [ward]
+# origin = "https://ward.internal:8443"
+# secret_keys = { demo = "sk_change_me" }
+
 [events]
 enabled = false
 stream = "MAST_EVENTS"

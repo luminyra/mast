@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -52,6 +53,9 @@ type ErasureStore interface {
 	// ErasureApps returns the apps with erasures at one of stages.
 	ErasureApps(ctx context.Context, stages ...string) ([]string, error)
 	ErasureStatus(ctx context.Context, appID string) ([]ErasureCount, error)
+	// SubjectRecords returns what is stored of each of subjects, or of every
+	// subject when there are none, in the order of their IDs.
+	SubjectRecords(ctx context.Context, appID string, subjects []string) ([]SubjectRecord, error)
 
 	// StartScan moves up to limit erasures from one stage to the next, whose
 	// scan starts, and returns how many. There is one scan of a stage at once.
@@ -86,6 +90,30 @@ type ErasureCount struct {
 	Oldest time.Time
 }
 
+// SubjectRecord is how much is stored under the ID of a subject.
+type SubjectRecord struct {
+	ID string
+	// Events are those with the ID, without those of anonymous IDs.
+	Events int
+	// AnonymousIDs are those linked to the subject.
+	AnonymousIDs int
+}
+
+// UserRecords returns what is stored of the users among subjects, or of all of
+// the app's users when there are none. Visitors and deleted users are none.
+func (s *Service) UserRecords(ctx context.Context, appID string, subjects []string) ([]SubjectRecord, error) {
+	records, err := s.store.SubjectRecords(ctx, appID, subjects)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(records, func(r SubjectRecord) bool { return !isUser(r.ID) }), nil
+}
+
+// isUser reports whether a subject's ID can be a user's.
+func isUser(id string) bool {
+	return id != "" && !slices.ContainsFunc([]string{domain.AnonymousPrefix, domain.ErasedPrefix, "system:"}, func(p string) bool { return strings.HasPrefix(id, p) })
+}
+
 // DeleteUser deletes subjectID, of whom told says at the platform that they
 // were deleted. From when it returns, nothing about them is stored any more;
 // what is stored goes with EraseStored and EraseArchived. told itself is kept
@@ -108,10 +136,8 @@ func (s *Service) erase(ctx context.Context, appID, subjectID string, by Actor, 
 	if strings.ContainsRune(appID+subjectID, 0) {
 		return false, fault.Invalid("identifiers must not contain NUL characters", nil)
 	}
-	for _, prefix := range []string{domain.AnonymousPrefix, domain.ErasedPrefix, "system:"} {
-		if strings.HasPrefix(subjectID, prefix) {
-			return false, fault.Invalid(fmt.Sprintf("user_id must be a user, and none has an ID that starts with %q", prefix), nil)
-		}
+	if !isUser(subjectID) {
+		return false, fault.Invalid(fmt.Sprintf("user_id must be a user, and none has an ID such as %q", subjectID), nil)
 	}
 	started := false
 	err := s.store.Tx(ctx, func(ctx context.Context) error {

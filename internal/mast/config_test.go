@@ -83,8 +83,13 @@ func TestConfigRefuses(t *testing.T) {
 		"archive.silo.access_key_id": func(c *Config) {
 			c.Archive.Enabled, c.Archive.Silo.Bucket, c.Archive.Silo.SecretAccessKey = true, "cold", "s"
 		},
-		"archive.hot_max_age":        func(c *Config) { c.Archive.Enabled, c.Archive.Dir, c.Archive.HotMaxAge = true, "/srv", 0 },
-		"archive.batch_size":         func(c *Config) { c.Archive.Enabled, c.Archive.Dir, c.Archive.BatchSize = true, "/srv", -1 },
+		"archive.hot_max_age":      func(c *Config) { c.Archive.Enabled, c.Archive.Dir, c.Archive.HotMaxAge = true, "/srv", 0 },
+		"archive.batch_size":       func(c *Config) { c.Archive.Enabled, c.Archive.Dir, c.Archive.BatchSize = true, "/srv", -1 },
+		"ward.origin":              func(c *Config) { c.Ward.Origin = "ward.example.com" },
+		"ward.secret_keys.nowhere": func(c *Config) { c.Ward.SecretKeys = map[string]string{"nowhere": "sk_1"} },
+		"ward.secret_keys." + validConfig().Apps[0].ID: func(c *Config) {
+			c.Ward.SecretKeys = map[string]string{c.Apps[0].ID: "mk_1"}
+		},
 		"archive.erase_every":        func(c *Config) { c.Archive.Enabled, c.Archive.Dir, c.Archive.EraseEvery = true, "/srv", 0 },
 		"rollup.every":               func(c *Config) { c.Rollup.Every = 0 },
 		"rollup":                     func(c *Config) { c.Archive.Enabled, c.Archive.Dir, c.Rollup.DayEvery = true, "/srv", 72*time.Hour },
@@ -204,5 +209,19 @@ func TestLoadReadsLookup(t *testing.T) {
 	c, err := Load([]string{"-config", path}, lookup, io.Discard)
 	if err != nil || c.Database.URL != env["MAST_DATABASE_URL"] || c.Rollup.Every != 5*time.Minute {
 		t.Errorf("Load = %+v, %+v, %v", c.Database, c.Rollup, err)
+	}
+}
+
+// The secret keys do not go over an open network unless one says so.
+func TestWardOrigin(t *testing.T) {
+	for origin, ok := range map[string]bool{"https://ward.example.com": true, "http://127.0.0.1:8080": true, "http://ward.example.com": false} {
+		c := validConfig()
+		c.Ward.Origin = origin
+		if err := c.Validate(); (err == nil) != ok {
+			t.Errorf("%s = %v", origin, err)
+		}
+		if c.Auth.JWKS.AllowHTTP = true; c.Validate() != nil {
+			t.Errorf("%s is refused with allow_http", origin)
+		}
 	}
 }

@@ -5,10 +5,12 @@ package mast
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"slices"
@@ -24,6 +26,7 @@ import (
 	dovenats "github.com/luminyra/dove/nats"
 	"github.com/luminyra/mast/event"
 	ward "github.com/luminyra/ward/event"
+	"github.com/luminyra/ward/sdk/leavers"
 	"github.com/nats-io/nats.go/jetstream"
 )
 
@@ -276,44 +279,111 @@ subject_prefix = "ward_%s"
 	r.connected(t, "0")
 }
 
-// The commands for operators work beside a mast that serves, and tell which
-// rules name a deleted user.
+// wardOf answers as ward does about the users of one app, with its key.
+func wardOf(t *testing.T, app, key string, users ...string) *httptest.Server {
+	t.Helper()
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		id, isUser := strings.CutPrefix(r.URL.Path, "/v1/users/")
+		_, isMachine := strings.CutPrefix(r.URL.Path, "/v1/machines/")
+		switch {
+		case r.URL.Path == "/oauth2/revoke" && r.FormValue("client_id") == app && r.FormValue("client_secret") == key:
+		case r.URL.Path == "/oauth2/revoke":
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = io.WriteString(w, `{"error":"invalid_client"}`)
+		case !isUser && !isMachine || r.Header.Get("Authorization") != "Bearer "+key:
+			w.WriteHeader(http.StatusUnauthorized)
+		case slices.Contains(users, id):
+			_, _ = io.WriteString(w, `{}`)
+		case isMachine:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"details":[{"reason":"MACHINE_NOT_FOUND","domain":"ward.luminyra.dev"}]}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"details":[{"reason":"USER_NOT_FOUND","domain":"ward.luminyra.dev"}]}`)
+		}
+	}))
+	t.Cleanup(s.Close)
+	return s
+}
+
+// The commands for operators work beside a mast that serves. They delete whom
+// ward does not have, and tell which rules name a deleted user.
 func TestUserCommands(t *testing.T) {
 	t.Parallel()
-	r, err := start(t, casktest.URL(t, "MAST_TEST_DATABASE_URL"), 22, "[operators]\nops = \"mo_test\"\n[[apps]]\nid = \"shop\"\nkeys = [\"mk_test\"]\n")
+	const (
+		here    = "01890000-0000-7000-8000-000000000001"
+		gone    = "01890000-0000-7000-8000-000000000002"
+		inRule  = "01890000-0000-7000-8000-000000000003"
+		nobody  = "01890000-0000-7000-8000-000000000004"
+		machine = "machine_01890000-0000-7000-8000-000000000005"
+		guest   = "guest-7"
+	)
+	ward := wardOf(t, "shop", "sk_shop", here)
+	r, err := start(t, casktest.URL(t, "MAST_TEST_DATABASE_URL"), 22, fmt.Sprintf("[operators]\nops = \"mo_test\"\n[ward]\norigin = %q\nsecret_keys = { shop = \"sk_shop\", other = \"sk_shop\" }\n[[apps]]\nid = \"shop\"\nkeys = [\"mk_test\"]\n[[apps]]\nid = \"other\"\n[[apps]]\nid = \"bare\"\n", ward.URL))
 	if err != nil {
 		t.Fatal(err)
 	}
-	const user, other = "user_01JONE0000", "user_01JTWO0000"
-	if status, answer := post(t, r, "/v1/apps/shop/events:ingest", "mk_test", `{"events":[{"name":"viewed","subjectId":"`+user+`"},{"name":"viewed","subjectId":"`+other+`"}]}`); status != http.StatusOK {
+	events := fmt.Sprintf(`{"events":[{"name":"viewed","subjectId":%q},{"name":"viewed","subjectId":%q},{"name":"viewed","subjectId":%q},{"name":"viewed","subjectId":%q}]}`, here, gone, machine, guest)
+	if status, answer := post(t, r, "/v1/apps/shop/events:ingest", "mk_test", events); status != http.StatusOK {
 		t.Fatalf("reporting = %d %s", status, answer)
 	}
+	if status, answer := post(t, r, "/v1/apps/shop/identities:alias", "mk_test", fmt.Sprintf(`{"subjectId":%q,"anonymousId":"a-1"}`, gone)); status != http.StatusOK {
+		t.Fatalf("linking = %d %s", status, answer)
+	}
 	if status, answer := post(t, r, "/v1/apps/shop/envs/prod/releases", "mo_test",
-		`{"documentJson":"{\"flags\":{\"pay\":{\"default\":\"off\",\"rules\":[{\"id\":\"friends\",\"subjects\":[\"`+user+`\",\"`+other+`\"],\"serve\":\"on\"}]}}}"}`); status != http.StatusOK {
+		fmt.Sprintf(`{"documentJson":"{\"flags\":{\"pay\":{\"default\":\"off\",\"rules\":[{\"id\":\"friends\",\"subjects\":[\"%s\",\"%s\",\"%s\"],\"serve\":\"on\"}]}}}"}`, here, gone, inRule)); status != http.StatusOK {
 		t.Fatalf("publishing = %d %s", status, answer)
 	}
 	args, o := []string{"-config", r.config}, Options{Log: io.Discard, Lookup: func(string) (string, bool) { return "", false }}
-	var out strings.Builder
-	if err := UserStatus(t.Context(), args, o, "shop", &out); err != nil || out.String() != "no deletion is under way\n" {
-		t.Errorf("status = %q, %v", out.String(), err)
+	run := func(app string, yes bool, ids ...string) (string, error) {
+		var out strings.Builder
+		err := EraseUsers(t.Context(), args, o, app, ids, yes, &out)
+		return out.String(), err
 	}
-	want := "no deletion is under way\nrule \"friends\" of flag \"pay\" in release 1 of prod names the deleted user " + user + "\n"
-	for range 2 { // again for one who is gone does no harm
-		out.Reset()
-		if err := EraseUsers(t.Context(), args, o, "shop", []string{user}, &out); err != nil || out.String() != want {
-			t.Errorf("delete = %q, %v, want %q", out.String(), err, want)
+	status := func(want string) {
+		t.Helper()
+		var out strings.Builder
+		if err := UserStatus(t.Context(), args, o, "shop", &out); err != nil || out.String() != want {
+			t.Errorf("status = %q, %v, want %q", out.String(), err, want)
 		}
 	}
-	if status, answer := post(t, r, "/v1/apps/shop/events:ingest", "mk_test", `{"events":[{"name":"viewed","subjectId":"`+user+`"},{"name":"viewed","subjectId":"`+other+`"}]}`); status != http.StatusOK || !strings.Contains(answer, `"accepted":1`) || !strings.Contains(answer, `"rejected":1`) {
+	const has = "who they are in events: 1, and links to anonymous IDs: 1; flag rules that name them, for you to change: 1"
+	out, err := run("shop", false)
+	if err != nil || !strings.Contains(out, gone+"  deleted at ward, would delete "+has+"\n") || !strings.Contains(out, inRule) ||
+		strings.Contains(out, here) || strings.Contains(out, machine) || !strings.Contains(out, "2 to delete, 1 still at ward") {
+		t.Errorf("looking = %v\n%s", err, out)
+	}
+	status("no deletion is under way\n")
+	if out, err = run("shop", true, nobody, machine, here); err != nil || !strings.Contains(out, "0 deleted, 1 still at ward, 2 without a record") {
+		t.Errorf("nobody of ours = %v\n%s", err, out)
+	}
+	status("no deletion is under way\n")
+	if out, err = run("shop", true); err != nil || !strings.Contains(out, gone+"  deleted at ward, deleted "+has+"\n") || !strings.Contains(out, "2 deleted, 1 still at ward") {
+		t.Errorf("deleting = %v\n%s", err, out)
+	}
+	rule := "rule \"friends\" of flag \"pay\" in release 1 of prod names the deleted user "
+	status("no deletion is under way\n" + rule + gone + "\n" + rule + inRule + "\n")
+	if out, err = run("shop", true); err != nil || strings.Contains(out, gone) || !strings.Contains(out, "0 deleted, 1 still at ward") {
+		t.Errorf("a second time = %v\n%s", err, out)
+	}
+	// Who is named is gone through again, though only another is still there.
+	if out, err = run("shop", true, gone); err != nil || !strings.Contains(out, "1 deleted, 0 still at ward") {
+		t.Errorf("again, by name = %v\n%s", err, out)
+	}
+	if status, answer := post(t, r, "/v1/apps/shop/events:ingest", "mk_test", events); status != http.StatusOK || !strings.Contains(answer, `"accepted":3`) || !strings.Contains(answer, `"rejected":1`) {
 		t.Errorf("reporting after the deletion = %d %s", status, answer)
 	}
-	if err := EraseUsers(t.Context(), args, o, "blog", []string{user}, &out); err == nil || !strings.Contains(err.Error(), "blog") {
-		t.Errorf("an app that is not there = %v", err)
+
+	if out, err = run("other", true); !errors.Is(err, leavers.ErrKey) {
+		t.Errorf("with the key of another app = %v\n%s", err, out)
 	}
-	if err := EraseUsers(t.Context(), args, o, "shop", []string{"anon:x"}, &out); err == nil {
-		t.Error("an anonymous ID was deleted as a user")
+	for _, app := range []string{"bare", "blog"} { // without a key, and unknown
+		if out, err = run(app, true); err == nil || !strings.Contains(err.Error(), app) {
+			t.Errorf("app %s = %v\n%s", app, err, out)
+		}
 	}
-	if err := UserStatus(t.Context(), []string{"-config", emptyDatabase(t)}, o, "shop", &out); err == nil || !strings.Contains(err.Error(), "has not started") {
+	if err := UserStatus(t.Context(), []string{"-config", emptyDatabase(t)}, o, "shop", io.Discard); err == nil || !strings.Contains(err.Error(), "has not started") {
 		t.Errorf("a database without tables = %v", err)
 	}
 }

@@ -33,6 +33,7 @@ type Config struct {
 	Apps      []App                   `toml:"apps" reload:"restart"`
 	Operators map[string]string       `toml:"operators" secret:"true" reload:"restart"`
 	Auth      Auth                    `toml:"auth" env:"AUTH" reload:"restart"`
+	Ward      Ward                    `toml:"ward" env:"WARD" reload:"restart"`
 	Database  cask.PoolConfig         `toml:"database" env:"DATABASE" reload:"restart"`
 	NATS      dovenats.Connection     `toml:"nats" env:"NATS" reload:"restart"`
 	Events    EventsConfig            `toml:"events" env:"EVENTS" reload:"restart"`
@@ -81,6 +82,16 @@ type Auth struct {
 	// to. Its users' roles viewer, editor and publisher count in every app
 	// listed here; those of other apps do not count. Empty leaves the console without a sign-in.
 	ConsoleApp string `toml:"console_app" env:"CONSOLE_APP"`
+}
+
+// Ward is how "mast user delete" asks ward who was deleted. The mast that
+// serves does not use it.
+type Ward struct {
+	// Origin is ward's HTTP address, such as inside the cluster. Empty means
+	// auth.issuer.
+	Origin string `toml:"origin" env:"ORIGIN"`
+	// SecretKeys are the apps' sk_ secret keys at ward, by app ID.
+	SecretKeys map[string]string `toml:"secret_keys" secret:"true"`
 }
 
 // EventsConfig controls mast's outbound JetStream event publishing.

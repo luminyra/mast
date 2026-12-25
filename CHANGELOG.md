@@ -57,15 +57,15 @@ All notable changes to mast are documented in this file.
 
   An older mast does not start on it: go back with the backup. What was deleted meanwhile is then there again, until mast reads ward's events again or [an operator deletes it](README.md#deletions-that-mast-missed).
 - Replace till and mast together, as said under Changed: stop till, let mast take what waits in till's stream, and start both anew. ward, lark and bell can go before or after.
-- The upgrade deletes nobody whom ward deleted before it. [Delete them by hand](README.md#deletions-that-mast-missed) once mast runs.
+- The upgrade deletes nobody whom ward deleted before it. Once mast runs, [have `mast user delete` find them](README.md#deletions-that-mast-missed), which takes a secret key of each app from ward, `ward.secret_keys`.
 - With the archive in S3, let its key list the bucket and get objects besides putting them. In a bucket that keeps old versions, have those expire.
 - Alert on `messaging_client_connected`, since `/readyz` no longer tells that NATS is away.
-- No setting has to change. `archive.erase_every` is new; take it out before going back to an older mast, which refuses it.
+- No setting has to change. `archive.erase_every` and `[ward]` are new; take them out before going back to an older mast, which refuses them.
 
 ### Added
 
 - **When ward deletes a user, mast deletes what it stores of them**: their anonymous IDs at once, and then, in the background, who they were in stored events, rejected events, queues and the archive. Metric series and experiments keep their numbers. Events of theirs that arrive late or again are not taken, and linking an anonymous ID to them fails with `MAST_CONFLICT`. The README says [what is deleted, replaced and kept, and for how long](README.md#when-a-user-is-deleted). mast stored `user.deleted` as an event and did no more.
-- `mast user delete` deletes users whose deletion mast missed, and `mast user status` shows what is under way and which flag rules name a deleted user. mast changes no rule on its own, and logs a warning.
+- `mast user delete` finds and deletes users whose deletion mast missed: it asks ward about each that it has something of, with `ward.secret_keys` at `ward.origin`, and only lists them without `-yes`. `mast user status` shows what is under way and which flag rules name a deleted user. mast changes no rule on its own, and logs a warning.
 - `archive.erase_every` (`MAST_ARCHIVE_ERASE_EVERY`), 24 hours by default: how often deleted users are taken out of the archive.
 - `NewConsumer`, `Subjects` and `Events.Dove` in the SDK receive mast's events over NATS, with the same functions as the webhook.
 - `messaging_client_connected{messaging_system="nats"}`: whether mast is connected to NATS.
