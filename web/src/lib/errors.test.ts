@@ -15,6 +15,8 @@ test("mast's sentences are known, with the names in them", () => {
     ['properties.x is not allowed by strict schema "order.paid"', "propertyExtra", { name: "x" }],
     ['event_id must not start with "till:", which is reserved for events of the platform', "platformID", { name: "till:" }],
     ['source must not start with "platform:", which is reserved for events of the platform', "platformSource", { name: "platform:" }],
+    ["subject_id needs the access token of the user it is about", "unproven", { name: "subject_id" }],
+    ["org_id must be that of the access token, or left out", "anothers", { name: "org_id" }],
     ["vane: invalid document: flags.search.semantic.rules[0]: unknown operator", "badDocument", { at: "flags.search.semantic.rules[0]" }],
     ["invalid vane document: unexpected end of JSON input", "badDocument", { at: "" }],
   ];

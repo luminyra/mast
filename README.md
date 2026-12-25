@@ -7,7 +7,7 @@ mast is the feature flag, A/B experimentation, and event hub service of the Lumi
 - **Multi-app flag control plane.** Drafts, diffs (`vane.Diff`), immutable versioned releases, one-click rollback, emergency kill switches (`killed = true`), and live rule explanation (`vane.Evaluate`), isolated per [ward](https://github.com/luminyra/ward) `app_id` and environment (`dev`, `staging`, `prod`).
 - **Kill switches that stay on.** A killed flag is only turned on again by restoring it (`POST …/flags/{flag_key}:kill` with `"killed": false`, or Restore in the console). Rolling back, saving a draft and publishing leave it killed whatever their document says, also when the flag was removed in between, and the rest of the document goes out as it is. A rollback at the same moment as a kill leaves the flag killed. Restored, a flag serves by the rules it has in the latest release: after a rollback to v1, those of v1. Rolling back to a release in which a flag was killed kills it again. Releases name their killed flags as `killed_flags` in the audit log and `killedFlags` in the `flag.release.published` event.
 - **Low-latency sync for Go services (`mast/sdk`).** Backends long-poll mast for new releases, keep a local disk cache for offline startup, evaluate flags in-memory at ~70 ns with zero network I/O, and report their applied version back.
-- **Direct edge endpoints for Web & Flutter (`sail`).** `GET /v1/edge/apps/{app_id}/envs/{env}/snapshot` serves user-specific snapshots with `ETag`/`304 Not Modified`; `POST /v1/edge/apps/{app_id}/events` accepts batched JSON, `gzip`, and browser `navigator.sendBeacon` payloads.
+- **Direct edge endpoints for Web & Flutter (`sail`).** `GET /v1/edge/apps/{app_id}/envs/{env}/snapshot` serves user-specific snapshots with `ETag`/`304 Not Modified`; `POST /v1/edge/apps/{app_id}/events` accepts batched JSON, `gzip`, and browser `navigator.sendBeacon` payloads. A user is who their access token says, and gets and reports [what is theirs](#who-may-do-what).
 - **Event schema governance & redaction.** Register schemas validated with [veto](https://github.com/luminyra/veto) (strict or loose), link pre-login `anonymous_id` to ward `subject_id` via `AliasIdentity`, hide credentials and personal data in properties before they are stored ([what is hidden](#what-is-hidden-in-events)), and inspect rejected payloads in `ingest_errors`.
 - **Automatic platform events.** Subscribe to NATS JetStream ([dove](https://github.com/luminyra/dove)) streams of `ward`, `till` and `lark` so registrations, payments, subscriptions and messages feed experiment metrics without duplicate tracking code. Each is stored as `<service>.<type>`, such as `till.payment.succeeded`, with amounts as its value and without names, addresses or message text. These events do not count towards their app's `limits.ingest_per_window`.
 - **Pure-Go A/B experiment statistics.** First-exposure deduplication, configurable attribution windows, two-proportion Z-test (conversion rates), Welch's t-test (continuous values like revenue/latency/cost), 95% confidence intervals, and Sample Ratio Mismatch (SRM) chi-square alerts (`p < 0.001`).
@@ -95,6 +95,36 @@ What an app reports is not kept apart by environment in three ways, so a read-on
 - A link between an anonymous ID and a user holds in every environment of the app.
 - An `event_id` counts once in the app. After staging reports `order-1`, the `order-1` of prod is dropped as sent twice. The Go SDK makes random IDs; if you choose your own, put the environment in them.
 - `limits.ingest_per_window` is for the app as a whole. When staging has used it up, prod is refused too until the next window.
+
+## Who may do what
+
+Besides the holders of [keys](#keys), people call mast with an access token of ward's, or behind a gateway that signs who they are. What they may do depends on the ward app the token is of:
+
+- **Roles in mast** are `viewer`, `editor` and `publisher`, given in the ward app that `auth.console_app` names. They count in every app mast serves. `admin` and `operator` in it count as `publisher`.
+- **Roles of any other app are that app's own.** A `viewer` or `publisher` of your shop is nobody in particular to mast, in the shop's flags too, though rules may of course ask for the role. So give mast an app of its own in ward, not one whose roles mean something else.
+- **Everybody else** with a token of an app is a user of that app, and does what is theirs alone.
+
+| Call | User of the app | `mr_` key | Role in mast, at least |
+| --- | --- | --- | --- |
+| Edge: `GET …/snapshot`, `POST …/events` | themselves, or nobody known | | |
+| `Snapshot` | their own flags | yes | `viewer` |
+| `IngestEvents` | their own events | yes | `editor` |
+| `AliasIdentity` | an anonymous ID to themselves | yes | `editor` |
+| `PollRelease` (`…/sync`), `Evaluate` | no | yes, of what is published | `viewer` |
+| `ReportInstance` | no | yes | `editor` |
+| `GetDraft`, `DiffDraft`, `GetRelease`, `ListReleases`, `ListInstances`, `ListAudit`, `ListSchemas`, `ListRecentEvents`, `ListIngestErrors`, `QueryMetricSeries`, `GetExperiment`, `ListExperiments`, `GetExperimentResults`; the console's `/v1/me` and `…/settings` | no | no | `viewer` |
+| `PutDraft`, `DiscardDraft`, `RegisterSchema`, `DeleteSchema`, `CreateExperiment` | no | no | `editor` |
+| `PublishRelease`, `RollbackRelease`, `KillFlag`, `StartExperiment`, `PauseExperiment`, `ConcludeExperiment` | no | no | `publisher` |
+
+An app's `mk_` key may do all of it for its app, and an operator's for every app. `GET /v1/login`, which says where the console signs in, is open to everybody. The same holds over gRPC and HTTP. It is declared in [`access.go`](internal/port/rpc/access.go), and a call that is not is refused to everybody.
+
+What is a user's own:
+
+- **Who they are comes from the token.** A request may leave out the subject, the organization and the app, or name those of the token. `Snapshot` and `AliasIdentity` fail with `MAST_OTHER_USER` when it names another, and an event that does is rejected while the rest of its batch is taken. For `Snapshot`, only `platform` and `client_version` may be told besides: roles are the token's, and attributes are for backends.
+- **At the edge, an event without a token is nobody's.** It takes an `anonymous_id`, and is rejected with a `subject_id` or `org_id`. A token that does not hold, such as one that has expired, is answered 401 there, for the client to send the events again with a new one.
+- **An anonymous ID is the user's who links it first.** Another user who claims it gets `MAST_CONFLICT`; the app's backend may move it.
+
+An anonymous ID proves nothing. Whoever knows one, or sends a user's ID as one, sees at the edge the flags that `subjects` or a percentage give to it, and can report events under it. Keep what must not be seen in `server_only` flags, and take decisions that matter, and the events that count for money, from your backend.
 
 ## Platform events and those of apps
 

@@ -182,6 +182,32 @@ func exec(t *testing.T, db *cask.DB, query string) {
 	}
 }
 
+// A user links an anonymous ID that nobody has, or that is theirs already. A
+// backend may move one from a user to another.
+func TestClaimIdentityOnPostgres(t *testing.T) {
+	store := persistence.NewEventStore(open(t))
+	svc := appevents.New(store, nil, nil, nil, memory.IDs("ev"), nil)
+	owner := func(want string) {
+		t.Helper()
+		if got, err := store.ResolveAliases(t.Context(), app, []string{"anon"}); err != nil || got["anon"] != want {
+			t.Errorf("anon is %v's, %v, want %s's", got, err, want)
+		}
+	}
+	for _, subject := range []string{"ann", "ann"} {
+		if err := svc.ClaimIdentity(t.Context(), app, "anon", subject); err != nil {
+			t.Error(err)
+		}
+	}
+	if err := svc.ClaimIdentity(t.Context(), app, "anon", "bob"); err == nil {
+		t.Error("bob takes ann's anonymous ID")
+	}
+	owner("ann")
+	if err := svc.AliasIdentity(t.Context(), app, "anon", "bob"); err != nil {
+		t.Error(err)
+	}
+	owner("bob")
+}
+
 // A batch goes in at once: what is stored already, or twice in it, stays out,
 // and what an event holds comes back as it was.
 func TestIngestOnPostgres(t *testing.T) {

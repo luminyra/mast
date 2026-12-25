@@ -112,12 +112,28 @@ type Handler struct {
 	Logger *slog.Logger
 }
 
+// Route is an endpoint of the console, and who may call it.
+type Route struct {
+	// Public is open to everybody, without a credential.
+	Public bool
+	// Access is as for an RPC.
+	Access rpc.Access
+	serve  func(h *Handler, w http.ResponseWriter, r *http.Request)
+}
+
+// Routes are the endpoints, by method and path.
+var Routes = map[string]Route{
+	"GET /v1/login":                  {Public: true, serve: (*Handler).login},
+	"GET /v1/me":                     {Access: rpc.Access{Role: rpc.Viewer}, serve: (*Handler).me},
+	"GET /v1/apps/{app_id}/settings": {Access: rpc.Access{Role: rpc.Viewer}, serve: (*Handler).settings},
+}
+
 // Wrap answers the console's endpoints and passes every other request on.
 func (h *Handler) Wrap(next http.Handler) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /v1/login", h.login)
-	mux.HandleFunc("GET /v1/me", h.authenticated(h.me))
-	mux.HandleFunc("GET /v1/apps/{app_id}/settings", h.authenticated(h.settings))
+	for pattern, route := range Routes {
+		mux.HandleFunc(pattern, h.guarded(route))
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, pattern := mux.Handler(r); pattern != "" && r.Method == http.MethodGet {
 			mux.ServeHTTP(w, r)
@@ -132,7 +148,7 @@ func (h *Handler) login(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
-	caller, err := h.Auth.Caller(r.Context())
+	caller, err := h.Auth.Caller(r.Context(), rpc.Viewer)
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -142,10 +158,6 @@ func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) settings(w http.ResponseWriter, r *http.Request) {
 	app := r.PathValue("app_id")
-	if _, err := h.Auth.RequireApp(r.Context(), app, "viewer"); err != nil {
-		h.fail(w, r, err)
-		return
-	}
 	used, err := h.Envs(r.Context(), app)
 	if err != nil {
 		h.fail(w, r, err)
@@ -161,9 +173,13 @@ func (h *Handler) settings(w http.ResponseWriter, r *http.Request) {
 	h.write(w, out)
 }
 
-// authenticated reads the caller as the RPCs do, from the bearer token or the
-// identity a gateway in front signed, into the request's context.
-func (h *Handler) authenticated(next http.HandlerFunc) http.HandlerFunc {
+// guarded lets through who may call route. It reads the caller as the RPCs
+// do, from the bearer token or the identity a gateway in front signed, into
+// the request's context.
+func (h *Handler) guarded(route Route) http.HandlerFunc {
+	if route.Public {
+		return func(w http.ResponseWriter, r *http.Request) { route.serve(h, w, r) }
+	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		md := metadata.MD{}
 		for _, name := range ward.GatewayHeaders {
@@ -176,7 +192,16 @@ func (h *Handler) authenticated(next http.HandlerFunc) http.HandlerFunc {
 			h.fail(w, r, err)
 			return
 		}
-		next(w, r.WithContext(ctx))
+		if app := r.PathValue("app_id"); app != "" {
+			_, err = h.Auth.Check(ctx, route.Access, app)
+		} else {
+			_, err = h.Auth.Caller(ctx, route.Access.Role)
+		}
+		if err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		route.serve(h, w, r.WithContext(ctx))
 	}
 }
 

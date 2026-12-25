@@ -96,14 +96,14 @@ func TestEndToEndFlagsEdgeAndExperiments(t *testing.T) {
 		ctrlUser := fmt.Sprintf("u-ctrl-%d", i)
 		treatUser := fmt.Sprintf("u-treat-%d", i)
 		edgeEvents = append(edgeEvents,
-			map[string]any{"name": "$mast.exposure", "env": "prod", "subject_id": ctrlUser, "properties": map[string]any{"flag": "checkout-v2", "variant": "control"}, "occurred_at": now},
-			map[string]any{"name": "$mast.exposure", "env": "prod", "subject_id": treatUser, "properties": map[string]any{"flag": "checkout-v2", "variant": "treatment"}, "occurred_at": now},
+			map[string]any{"name": "$mast.exposure", "env": "prod", "anonymous_id": ctrlUser, "properties": map[string]any{"flag": "checkout-v2", "variant": "control"}, "occurred_at": now},
+			map[string]any{"name": "$mast.exposure", "env": "prod", "anonymous_id": treatUser, "properties": map[string]any{"flag": "checkout-v2", "variant": "treatment"}, "occurred_at": now},
 		)
 		if i < 10 {
-			edgeEvents = append(edgeEvents, map[string]any{"name": "till.payment.succeeded", "env": "prod", "subject_id": ctrlUser, "value": 19.99, "occurred_at": now.Add(time.Second)})
+			edgeEvents = append(edgeEvents, map[string]any{"name": "till.payment.succeeded", "env": "prod", "anonymous_id": ctrlUser, "value": 19.99, "occurred_at": now.Add(time.Second)})
 		}
 		if i < 30 {
-			edgeEvents = append(edgeEvents, map[string]any{"name": "till.payment.succeeded", "env": "prod", "subject_id": treatUser, "value": 19.99, "occurred_at": now.Add(time.Second)})
+			edgeEvents = append(edgeEvents, map[string]any{"name": "till.payment.succeeded", "env": "prod", "anonymous_id": treatUser, "value": 19.99, "occurred_at": now.Add(time.Second)})
 		}
 	}
 	var gzBuf bytes.Buffer

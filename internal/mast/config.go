@@ -79,7 +79,7 @@ type Auth struct {
 	GatewaySecrets []string        `toml:"gateway_secrets" secret:"true"`
 	// ConsoleApp is the ID of the ward app that the web console signs in
 	// to. Its users' roles viewer, editor and publisher count in every app
-	// listed here. Empty leaves the console without a sign-in.
+	// listed here; those of other apps do not count. Empty leaves the console without a sign-in.
 	ConsoleApp string `toml:"console_app" env:"CONSOLE_APP"`
 }
 

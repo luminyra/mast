@@ -15,31 +15,43 @@ func as(p Principal) context.Context {
 	return context.WithValue(context.Background(), principalKey{}, p)
 }
 
-func TestConsoleRolesReachEveryApp(t *testing.T) {
-	a := NewAuth([]string{"shop", "blog"}, nil, nil, nil, nil)
-	a.ConsoleApp = "console"
-	user := func(app string, roles ...string) context.Context {
-		return as(userPrincipal(ward.Identity{UserID: "u-1", AppID: app, Roles: roles}))
-	}
+// Roles count as mast's when they are of the console's app, and then in every
+// app; the same names in another app mean nothing, in that app either.
+func TestOnlyConsoleRolesCount(t *testing.T) {
+	type identity = ward.Identity
 	for name, tc := range map[string]struct {
-		ctx  context.Context
-		app  string
-		need string
-		ok   bool
+		console string
+		who     identity
+		role    string // none is refused
 	}{
-		"console viewer reads":              {user("console", "viewer"), "shop", "viewer", true},
-		"console viewer does not edit":      {user("console", "viewer"), "shop", "editor", false},
-		"console editor does not publish":   {user("console", "editor"), "blog", "publisher", false},
-		"console publisher publishes":       {user("console", "publisher"), "blog", "publisher", true},
-		"console user without a role":       {user("console"), "shop", "", false},
-		"unknown app":                       {user("console", "publisher"), "other", "viewer", false},
-		"another app's publisher":           {user("shop", "publisher"), "blog", "viewer", false},
-		"an app's own publisher":            {user("shop", "publisher"), "shop", "publisher", true},
-		"an app's user without a role":      {user("shop"), "shop", "", true},
-		"an app's user does not read flags": {user("shop"), "shop", "viewer", false},
+		"viewer":                      {"console", identity{AppID: "console", Roles: []string{"viewer"}}, "viewer"},
+		"the strongest":               {"console", identity{AppID: "console", Roles: []string{"viewer", "publisher", "editor"}}, "publisher"},
+		"admin":                       {"console", identity{AppID: "console", Roles: []string{"admin"}}, "publisher"},
+		"operator":                    {"console", identity{AppID: "console", Roles: []string{"operator"}}, "publisher"},
+		"another role":                {"console", identity{AppID: "console", Roles: []string{"ward.admin", "Viewer", ""}}, ""},
+		"a role in an organization":   {"console", identity{AppID: "console", OrganizationRoles: []string{"publisher"}}, ""},
+		"an app's publisher":          {"console", identity{AppID: "shop", Roles: []string{"publisher", "operator"}}, ""},
+		"without a console":           {"", identity{AppID: "shop", Roles: []string{"publisher", "operator"}}, ""},
+		"without a console or an app": {"", identity{Roles: []string{"publisher", "operator"}}, ""},
+		"the console, served too":     {"shop", identity{AppID: "shop", Roles: []string{"editor"}}, "editor"},
 	} {
-		if _, err := a.RequireApp(tc.ctx, tc.app, tc.need); (err == nil) != tc.ok {
-			t.Errorf("%s: RequireApp = %v, want ok %v", name, err, tc.ok)
+		a := NewAuth([]string{"shop", "blog"}, nil, nil, nil, nil)
+		a.ConsoleApp = tc.console
+		tc.who.UserID = "u-1"
+		ctx := as(a.userPrincipal(tc.who))
+		c, err := a.Caller(ctx, Viewer)
+		if (err == nil) != (tc.role != "") || c.Role != tc.role || err == nil && !slices.Equal(c.Apps, a.Apps) {
+			t.Errorf("%s: Caller = %+v, %v, want role %q", name, c, err, tc.role)
+		}
+		for _, need := range roles {
+			for _, app := range a.Apps {
+				if _, err := a.Check(ctx, Access{Role: need}, app); (err == nil) != covers(tc.role, need) {
+					t.Errorf("%s: %s of %s = %v", name, need, app, err)
+				}
+			}
+		}
+		if _, err := a.Check(ctx, Access{Role: Viewer}, "other"); err == nil {
+			t.Errorf("%s: reaches an app that mast does not serve", name)
 		}
 	}
 }
@@ -47,19 +59,40 @@ func TestConsoleRolesReachEveryApp(t *testing.T) {
 func TestCaller(t *testing.T) {
 	a := NewAuth([]string{"shop", "blog"}, nil, nil, nil, nil)
 	a.ConsoleApp = "console"
-	c, err := a.Caller(as(userPrincipal(ward.Identity{UserID: "u-1", Username: "ada", Email: "ada@example.test", AppID: "console", Roles: []string{"viewer", "editor"}})))
-	if err != nil || c.Name != "ada" || c.Role != "editor" || c.Via != "ward" || !slices.Equal(c.Apps, []string{"shop", "blog"}) {
+	ada := as(a.userPrincipal(ward.Identity{UserID: "u-1", Username: "ada", Email: "ada@example.test", AppID: "console", Roles: []string{"editor"}}))
+	if c, err := a.Caller(ada, Editor); err != nil || c.ID != "u-1" || c.Name != "ada" || c.Via != "ward" {
 		t.Errorf("console editor = %+v, %v", c, err)
 	}
-	c, err = a.Caller(as(userPrincipal(ward.Identity{UserID: "u-2", Email: "bob@example.test", AppID: "shop", Roles: []string{"viewer"}})))
-	if err != nil || c.Name != "bob@example.test" || !slices.Equal(c.Apps, []string{"shop"}) {
-		t.Errorf("app viewer = %+v, %v", c, err)
+	if _, err := a.Caller(ada, Publisher); err == nil {
+		t.Error("an editor is a publisher")
 	}
-	if _, err := a.Caller(as(userPrincipal(ward.Identity{UserID: "u-3", AppID: "console"}))); err == nil {
-		t.Error("a user without a role is a caller")
-	}
-	if _, err := a.Caller(context.Background()); err == nil {
+	if _, err := a.Caller(context.Background(), Viewer); err == nil {
 		t.Error("nobody is a caller")
+	}
+}
+
+// A call that nobody declared who may make is refused to all, and so is a
+// user of the app without its being theirs.
+func TestUndeclaredCallsAreRefused(t *testing.T) {
+	a := NewAuth([]string{"shop"}, nil, nil, nil, nil)
+	for name, p := range map[string]Principal{
+		"an operator": {Kind: "operator", Operator: true},
+		"a key":       {Kind: "app_key", AppID: "shop"},
+		"a user":      {Kind: "user", ID: "u-1", AppID: "shop", Role: Publisher},
+	} {
+		if err := a.Authorize(as(p)); err == nil {
+			t.Errorf("Authorize lets %s through", name)
+		}
+		if _, err := a.Require(as(p), "shop"); err == nil {
+			t.Errorf("Require lets %s through", name)
+		}
+	}
+	user := as(a.userPrincipal(ward.Identity{UserID: "u-1", AppID: "shop"}))
+	if g, err := a.Check(user, Access{Role: Viewer, Own: true}, "shop"); err != nil || g.Own == nil || g.Own.UserID != "u-1" {
+		t.Errorf("a user's own = %+v, %v", g, err)
+	}
+	if _, err := a.Check(user, Access{Role: Viewer}, "shop"); err == nil {
+		t.Error("a user reads what is not theirs")
 	}
 }
 
@@ -81,6 +114,7 @@ func TestGatewayIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := NewAuth([]string{"shop"}, map[string][]string{"shop": {"mk_1"}}, nil, nil, verifier)
+	a.ConsoleApp = "shop"
 	call := func(authorization string, change func(metadata.MD)) (Caller, error) {
 		md := metadata.New(headers)
 		change(md)
@@ -88,7 +122,7 @@ func TestGatewayIdentity(t *testing.T) {
 		if err != nil {
 			return Caller{}, err
 		}
-		return a.Caller(ctx)
+		return a.Caller(ctx, Viewer)
 	}
 	if c, err := call("", func(metadata.MD) {}); err != nil || c.ID != "u-1" || c.Role != "editor" || c.Via != "ward" {
 		t.Errorf("signed identity = %+v, %v", c, err)

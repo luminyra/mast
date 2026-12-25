@@ -26,7 +26,7 @@ type Flags struct {
 }
 
 func (s *Flags) GetDraft(ctx context.Context, r *mastv1.GetDraftRequest) (*mastv1.Draft, error) {
-	if _, err := s.Auth.RequireApp(ctx, r.GetAppId(), "viewer"); err != nil {
+	if _, err := s.Auth.Require(ctx, r.GetAppId()); err != nil {
 		return nil, err
 	}
 	d, err := s.Service.GetDraft(ctx, r.GetAppId(), r.GetEnv())
@@ -37,11 +37,11 @@ func (s *Flags) GetDraft(ctx context.Context, r *mastv1.GetDraftRequest) (*mastv
 }
 
 func (s *Flags) PutDraft(ctx context.Context, r *mastv1.PutDraftRequest) (*mastv1.Draft, error) {
-	actor, err := s.Auth.RequireApp(ctx, r.GetAppId(), "editor")
+	who, err := s.Auth.Require(ctx, r.GetAppId())
 	if err != nil {
 		return nil, err
 	}
-	d, err := s.Service.PutDraft(ctx, r.GetAppId(), r.GetEnv(), r.GetDocumentJson(), r.GetExpectedBaseVersion(), r.GetExpectedRevision(), actor)
+	d, err := s.Service.PutDraft(ctx, r.GetAppId(), r.GetEnv(), r.GetDocumentJson(), r.GetExpectedBaseVersion(), r.GetExpectedRevision(), who.Actor)
 	if err != nil {
 		return nil, err
 	}
@@ -49,11 +49,11 @@ func (s *Flags) PutDraft(ctx context.Context, r *mastv1.PutDraftRequest) (*mastv
 }
 
 func (s *Flags) DiscardDraft(ctx context.Context, r *mastv1.DiscardDraftRequest) (*mastv1.DiscardDraftResponse, error) {
-	actor, err := s.Auth.RequireApp(ctx, r.GetAppId(), "editor")
+	who, err := s.Auth.Require(ctx, r.GetAppId())
 	if err != nil {
 		return nil, err
 	}
-	ok, err := s.Service.DiscardDraft(ctx, r.GetAppId(), r.GetEnv(), r.GetExpectedRevision(), actor)
+	ok, err := s.Service.DiscardDraft(ctx, r.GetAppId(), r.GetEnv(), r.GetExpectedRevision(), who.Actor)
 	if err != nil {
 		return nil, err
 	}
@@ -61,7 +61,7 @@ func (s *Flags) DiscardDraft(ctx context.Context, r *mastv1.DiscardDraftRequest)
 }
 
 func (s *Flags) DiffDraft(ctx context.Context, r *mastv1.DiffDraftRequest) (*mastv1.DiffDraftResponse, error) {
-	if _, err := s.Auth.RequireApp(ctx, r.GetAppId(), "viewer"); err != nil {
+	if _, err := s.Auth.Require(ctx, r.GetAppId()); err != nil {
 		return nil, err
 	}
 	base, changes, err := s.Service.DiffDraft(ctx, r.GetAppId(), r.GetEnv())
@@ -81,7 +81,7 @@ func (s *Flags) DiffDraft(ctx context.Context, r *mastv1.DiffDraftRequest) (*mas
 }
 
 func (s *Flags) PublishRelease(ctx context.Context, r *mastv1.PublishReleaseRequest) (*mastv1.Release, error) {
-	actor, err := s.Auth.RequireApp(ctx, r.GetAppId(), "publisher")
+	who, err := s.Auth.Require(ctx, r.GetAppId())
 	if err != nil {
 		return nil, err
 	}
@@ -90,7 +90,7 @@ func (s *Flags) PublishRelease(ctx context.Context, r *mastv1.PublishReleaseRequ
 		DocumentJSON:  r.GetDocumentJson(),
 		BaseVersion:   r.GetExpectedBaseVersion(),
 		DraftRevision: r.GetExpectedDraftRevision(),
-	}, actor)
+	}, who.Actor)
 	if err != nil {
 		return nil, err
 	}
@@ -98,11 +98,11 @@ func (s *Flags) PublishRelease(ctx context.Context, r *mastv1.PublishReleaseRequ
 }
 
 func (s *Flags) RollbackRelease(ctx context.Context, r *mastv1.RollbackReleaseRequest) (*mastv1.Release, error) {
-	actor, err := s.Auth.RequireApp(ctx, r.GetAppId(), "publisher")
+	who, err := s.Auth.Require(ctx, r.GetAppId())
 	if err != nil {
 		return nil, err
 	}
-	rel, err := s.Service.RollbackRelease(ctx, r.GetAppId(), r.GetEnv(), r.GetTargetVersion(), r.GetComment(), actor)
+	rel, err := s.Service.RollbackRelease(ctx, r.GetAppId(), r.GetEnv(), r.GetTargetVersion(), r.GetComment(), who.Actor)
 	if err != nil {
 		return nil, err
 	}
@@ -110,11 +110,11 @@ func (s *Flags) RollbackRelease(ctx context.Context, r *mastv1.RollbackReleaseRe
 }
 
 func (s *Flags) KillFlag(ctx context.Context, r *mastv1.KillFlagRequest) (*mastv1.Release, error) {
-	actor, err := s.Auth.RequireApp(ctx, r.GetAppId(), "publisher")
+	who, err := s.Auth.Require(ctx, r.GetAppId())
 	if err != nil {
 		return nil, err
 	}
-	rel, err := s.Service.KillFlag(ctx, r.GetAppId(), r.GetEnv(), r.GetFlagKey(), r.GetKilled(), r.GetComment(), actor)
+	rel, err := s.Service.KillFlag(ctx, r.GetAppId(), r.GetEnv(), r.GetFlagKey(), r.GetKilled(), r.GetComment(), who.Actor)
 	if err != nil {
 		return nil, err
 	}
@@ -122,7 +122,7 @@ func (s *Flags) KillFlag(ctx context.Context, r *mastv1.KillFlagRequest) (*mastv
 }
 
 func (s *Flags) GetRelease(ctx context.Context, r *mastv1.GetReleaseRequest) (*mastv1.Release, error) {
-	if _, err := s.Auth.RequireApp(ctx, r.GetAppId(), "viewer"); err != nil {
+	if _, err := s.Auth.Require(ctx, r.GetAppId()); err != nil {
 		return nil, err
 	}
 	rel, err := s.Service.GetRelease(ctx, r.GetAppId(), r.GetEnv(), r.GetVersion())
@@ -133,7 +133,7 @@ func (s *Flags) GetRelease(ctx context.Context, r *mastv1.GetReleaseRequest) (*m
 }
 
 func (s *Flags) ListReleases(ctx context.Context, r *mastv1.ListReleasesRequest) (*mastv1.ListReleasesResponse, error) {
-	if _, err := s.Auth.RequireApp(ctx, r.GetAppId(), "viewer"); err != nil {
+	if _, err := s.Auth.Require(ctx, r.GetAppId()); err != nil {
 		return nil, err
 	}
 	list, next, err := s.Service.ListReleases(ctx, r.GetAppId(), r.GetEnv(), r.GetPageToken(), int(r.GetLimit()))
@@ -148,14 +148,12 @@ func (s *Flags) ListReleases(ctx context.Context, r *mastv1.ListReleasesRequest)
 }
 
 func (s *Flags) Evaluate(ctx context.Context, r *mastv1.EvaluateRequest) (*mastv1.EvaluateResponse, error) {
-	if err := s.Auth.RequireSync(ctx, r.GetAppId(), "viewer", r.GetEnv()); err != nil {
+	who, err := s.Auth.Require(ctx, r.GetAppId(), r.GetEnv())
+	if err != nil {
 		return nil, err
 	}
-	if r.GetUseDraft() {
-		// A draft is not published yet: no read-only key sees it.
-		if _, err := s.Auth.RequireApp(ctx, r.GetAppId(), "viewer"); err != nil {
-			return nil, err
-		}
+	if r.GetUseDraft() && who.ReadKey {
+		return nil, errReadOnly // a draft is not published yet
 	}
 	res, err := s.Service.Evaluate(ctx, r.GetAppId(), r.GetEnv(), r.GetFlagKey(), callerFromPB(r.GetCaller()), r.GetUseDraft())
 	if err != nil {
@@ -173,10 +171,17 @@ func (s *Flags) Evaluate(ctx context.Context, r *mastv1.EvaluateRequest) (*mastv
 }
 
 func (s *Flags) Snapshot(ctx context.Context, r *mastv1.SnapshotRequest) (*mastv1.SnapshotResponse, error) {
-	if err := s.Auth.RequireSync(ctx, r.GetAppId(), "", r.GetEnv()); err != nil {
+	who, err := s.Auth.Require(ctx, r.GetAppId(), r.GetEnv())
+	if err != nil {
 		return nil, err
 	}
-	res, err := s.Service.Snapshot(ctx, r.GetAppId(), r.GetEnv(), callerFromPB(r.GetCaller()))
+	caller := callerFromPB(r.GetCaller())
+	if who.Own != nil {
+		if caller, err = ownContext(*who.Own, r.GetAppId(), r.GetCaller()); err != nil {
+			return nil, err
+		}
+	}
+	res, err := s.Service.Snapshot(ctx, r.GetAppId(), r.GetEnv(), caller)
 	if err != nil {
 		return nil, err
 	}
@@ -196,7 +201,7 @@ func (s *Flags) Snapshot(ctx context.Context, r *mastv1.SnapshotRequest) (*mastv
 }
 
 func (s *Flags) PollRelease(ctx context.Context, r *mastv1.PollReleaseRequest) (*mastv1.PollReleaseResponse, error) {
-	if err := s.Auth.RequireSync(ctx, r.GetAppId(), "", r.GetEnv()); err != nil {
+	if _, err := s.Auth.Require(ctx, r.GetAppId(), r.GetEnv()); err != nil {
 		return nil, err
 	}
 	rel, changed, err := s.Service.PollRelease(ctx, r.GetAppId(), r.GetEnv(), r.GetSinceVersion(), time.Duration(r.GetWaitSeconds())*time.Second)
@@ -211,7 +216,7 @@ func (s *Flags) PollRelease(ctx context.Context, r *mastv1.PollReleaseRequest) (
 }
 
 func (s *Flags) ReportInstance(ctx context.Context, r *mastv1.ReportInstanceRequest) (*mastv1.InstanceStatus, error) {
-	if err := s.Auth.RequireSync(ctx, r.GetAppId(), "", r.GetEnv()); err != nil {
+	if _, err := s.Auth.Require(ctx, r.GetAppId(), r.GetEnv()); err != nil {
 		return nil, err
 	}
 	st, err := s.Service.ReportInstance(ctx, flagdomain.InstanceStatus{
@@ -231,7 +236,7 @@ func (s *Flags) ReportInstance(ctx context.Context, r *mastv1.ReportInstanceRequ
 }
 
 func (s *Flags) ListInstances(ctx context.Context, r *mastv1.ListInstancesRequest) (*mastv1.ListInstancesResponse, error) {
-	if _, err := s.Auth.RequireApp(ctx, r.GetAppId(), "viewer"); err != nil {
+	if _, err := s.Auth.Require(ctx, r.GetAppId()); err != nil {
 		return nil, err
 	}
 	list, err := s.Service.ListInstances(ctx, r.GetAppId(), r.GetEnv())
@@ -246,7 +251,7 @@ func (s *Flags) ListInstances(ctx context.Context, r *mastv1.ListInstancesReques
 }
 
 func (s *Flags) ListAudit(ctx context.Context, r *mastv1.ListAuditRequest) (*mastv1.ListAuditResponse, error) {
-	if _, err := s.Auth.RequireApp(ctx, r.GetAppId(), "viewer"); err != nil {
+	if _, err := s.Auth.Require(ctx, r.GetAppId()); err != nil {
 		return nil, err
 	}
 	page, err := s.Service.ListAudit(ctx, r.GetAppId(), wake.Query{
@@ -289,7 +294,7 @@ type Events struct {
 }
 
 func (s *Events) RegisterSchema(ctx context.Context, r *mastv1.RegisterSchemaRequest) (*mastv1.EventSchema, error) {
-	actor, err := s.Auth.RequireApp(ctx, r.GetAppId(), "editor")
+	who, err := s.Auth.Require(ctx, r.GetAppId())
 	if err != nil {
 		return nil, err
 	}
@@ -308,7 +313,7 @@ func (s *Events) RegisterSchema(ctx context.Context, r *mastv1.RegisterSchemaReq
 		Description: r.GetDescription(),
 		Strict:      r.GetStrict(),
 		Fields:      fields,
-	}, actor)
+	}, who.Actor)
 	if err != nil {
 		return nil, err
 	}
@@ -316,7 +321,7 @@ func (s *Events) RegisterSchema(ctx context.Context, r *mastv1.RegisterSchemaReq
 }
 
 func (s *Events) ListSchemas(ctx context.Context, r *mastv1.ListSchemasRequest) (*mastv1.ListSchemasResponse, error) {
-	if _, err := s.Auth.RequireApp(ctx, r.GetAppId(), "viewer"); err != nil {
+	if _, err := s.Auth.Require(ctx, r.GetAppId()); err != nil {
 		return nil, err
 	}
 	list, err := s.Service.ListSchemas(ctx, r.GetAppId())
@@ -331,11 +336,11 @@ func (s *Events) ListSchemas(ctx context.Context, r *mastv1.ListSchemasRequest) 
 }
 
 func (s *Events) DeleteSchema(ctx context.Context, r *mastv1.DeleteSchemaRequest) (*mastv1.DeleteSchemaResponse, error) {
-	actor, err := s.Auth.RequireApp(ctx, r.GetAppId(), "editor")
+	who, err := s.Auth.Require(ctx, r.GetAppId())
 	if err != nil {
 		return nil, err
 	}
-	deleted, err := s.Service.DeleteSchema(ctx, r.GetAppId(), r.GetName(), actor)
+	deleted, err := s.Service.DeleteSchema(ctx, r.GetAppId(), r.GetName(), who.Actor)
 	if err != nil {
 		return nil, err
 	}
@@ -347,7 +352,8 @@ func (s *Events) IngestEvents(ctx context.Context, r *mastv1.IngestEventsRequest
 	for _, in := range r.GetEvents() {
 		envs = append(envs, cmp.Or(in.GetEnv(), evdomain.DefaultEnv))
 	}
-	if err := s.Auth.RequireSync(ctx, r.GetAppId(), "", envs...); err != nil {
+	who, err := s.Auth.Require(ctx, r.GetAppId(), envs...)
+	if err != nil {
 		return nil, err
 	}
 	batch := make([]evdomain.Event, 0, len(r.GetEvents()))
@@ -384,7 +390,12 @@ func (s *Events) IngestEvents(ctx context.Context, r *mastv1.IngestEventsRequest
 	if r.GetSentAt() != nil {
 		sentAt = r.GetSentAt().AsTime()
 	}
-	res, err := s.Service.IngestBatch(ctx, r.GetAppId(), batch, sentAt)
+	var res appevents.IngestResult
+	if own := who.Own; own != nil {
+		res, err = s.Service.IngestFrom(ctx, r.GetAppId(), appevents.Reporter{SubjectID: own.UserID, OrgID: own.OrganizationID}, batch, sentAt)
+	} else {
+		res, err = s.Service.IngestBatch(ctx, r.GetAppId(), batch, sentAt)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -398,8 +409,18 @@ func (s *Events) IngestEvents(ctx context.Context, r *mastv1.IngestEventsRequest
 
 func (s *Events) AliasIdentity(ctx context.Context, r *mastv1.AliasIdentityRequest) (*mastv1.AliasIdentityResponse, error) {
 	// The link holds in every environment of the app, as its users do.
-	if err := s.Auth.RequireSync(ctx, r.GetAppId(), ""); err != nil {
+	who, err := s.Auth.Require(ctx, r.GetAppId())
+	if err != nil {
 		return nil, err
+	}
+	if own := who.Own; own != nil {
+		if id := r.GetSubjectId(); id != "" && id != own.UserID {
+			return nil, errOtherUser
+		}
+		if err := s.Service.ClaimIdentity(ctx, r.GetAppId(), r.GetAnonymousId(), own.UserID); err != nil {
+			return nil, err
+		}
+		return &mastv1.AliasIdentityResponse{Linked: true}, nil
 	}
 	if err := s.Service.AliasIdentity(ctx, r.GetAppId(), r.GetAnonymousId(), r.GetSubjectId()); err != nil {
 		return nil, err
@@ -408,7 +429,7 @@ func (s *Events) AliasIdentity(ctx context.Context, r *mastv1.AliasIdentityReque
 }
 
 func (s *Events) ListRecentEvents(ctx context.Context, r *mastv1.ListRecentEventsRequest) (*mastv1.ListRecentEventsResponse, error) {
-	if _, err := s.Auth.RequireApp(ctx, r.GetAppId(), "viewer"); err != nil {
+	if _, err := s.Auth.Require(ctx, r.GetAppId()); err != nil {
 		return nil, err
 	}
 	list, next, err := s.Service.ListRecentEvents(ctx, r.GetAppId(), r.GetEnv(), r.GetName(), r.GetSubjectId(), r.GetPageToken(), int(r.GetLimit()))
@@ -447,7 +468,7 @@ func (s *Events) ListRecentEvents(ctx context.Context, r *mastv1.ListRecentEvent
 }
 
 func (s *Events) ListIngestErrors(ctx context.Context, r *mastv1.ListIngestErrorsRequest) (*mastv1.ListIngestErrorsResponse, error) {
-	if _, err := s.Auth.RequireApp(ctx, r.GetAppId(), "viewer"); err != nil {
+	if _, err := s.Auth.Require(ctx, r.GetAppId()); err != nil {
 		return nil, err
 	}
 	list, next, err := s.Service.ListIngestErrors(ctx, r.GetAppId(), r.GetPageToken(), int(r.GetLimit()))
@@ -470,7 +491,7 @@ func (s *Events) ListIngestErrors(ctx context.Context, r *mastv1.ListIngestError
 }
 
 func (s *Events) QueryMetricSeries(ctx context.Context, r *mastv1.QueryMetricSeriesRequest) (*mastv1.QueryMetricSeriesResponse, error) {
-	if _, err := s.Auth.RequireApp(ctx, r.GetAppId(), "viewer"); err != nil {
+	if _, err := s.Auth.Require(ctx, r.GetAppId()); err != nil {
 		return nil, err
 	}
 	var start, end time.Time
@@ -504,7 +525,7 @@ type Experiments struct {
 }
 
 func (s *Experiments) CreateExperiment(ctx context.Context, r *mastv1.CreateExperimentRequest) (*mastv1.Experiment, error) {
-	actor, err := s.Auth.RequireApp(ctx, r.GetAppId(), "editor")
+	who, err := s.Auth.Require(ctx, r.GetAppId())
 	if err != nil {
 		return nil, err
 	}
@@ -526,7 +547,7 @@ func (s *Experiments) CreateExperiment(ctx context.Context, r *mastv1.CreateExpe
 		ExpectedWeights:  weights,
 		PrimaryMetric:    metricFromPB(r.GetPrimaryMetric()),
 		GuardrailMetrics: guardrails,
-	}, actor)
+	}, who.Actor)
 	if err != nil {
 		return nil, err
 	}
@@ -534,7 +555,7 @@ func (s *Experiments) CreateExperiment(ctx context.Context, r *mastv1.CreateExpe
 }
 
 func (s *Experiments) GetExperiment(ctx context.Context, r *mastv1.GetExperimentRequest) (*mastv1.Experiment, error) {
-	if _, err := s.Auth.RequireApp(ctx, r.GetAppId(), "viewer"); err != nil {
+	if _, err := s.Auth.Require(ctx, r.GetAppId()); err != nil {
 		return nil, err
 	}
 	exp, err := s.Service.Get(ctx, r.GetAppId(), r.GetEnv(), r.GetId())
@@ -545,7 +566,7 @@ func (s *Experiments) GetExperiment(ctx context.Context, r *mastv1.GetExperiment
 }
 
 func (s *Experiments) ListExperiments(ctx context.Context, r *mastv1.ListExperimentsRequest) (*mastv1.ListExperimentsResponse, error) {
-	if _, err := s.Auth.RequireApp(ctx, r.GetAppId(), "viewer"); err != nil {
+	if _, err := s.Auth.Require(ctx, r.GetAppId()); err != nil {
 		return nil, err
 	}
 	list, err := s.Service.List(ctx, r.GetAppId(), r.GetEnv())
@@ -560,11 +581,11 @@ func (s *Experiments) ListExperiments(ctx context.Context, r *mastv1.ListExperim
 }
 
 func (s *Experiments) StartExperiment(ctx context.Context, r *mastv1.StartExperimentRequest) (*mastv1.Experiment, error) {
-	actor, err := s.Auth.RequireApp(ctx, r.GetAppId(), "publisher")
+	who, err := s.Auth.Require(ctx, r.GetAppId())
 	if err != nil {
 		return nil, err
 	}
-	exp, err := s.Service.Start(ctx, r.GetAppId(), r.GetEnv(), r.GetId(), actor)
+	exp, err := s.Service.Start(ctx, r.GetAppId(), r.GetEnv(), r.GetId(), who.Actor)
 	if err != nil {
 		return nil, err
 	}
@@ -572,11 +593,11 @@ func (s *Experiments) StartExperiment(ctx context.Context, r *mastv1.StartExperi
 }
 
 func (s *Experiments) PauseExperiment(ctx context.Context, r *mastv1.PauseExperimentRequest) (*mastv1.Experiment, error) {
-	actor, err := s.Auth.RequireApp(ctx, r.GetAppId(), "publisher")
+	who, err := s.Auth.Require(ctx, r.GetAppId())
 	if err != nil {
 		return nil, err
 	}
-	exp, err := s.Service.Pause(ctx, r.GetAppId(), r.GetEnv(), r.GetId(), actor)
+	exp, err := s.Service.Pause(ctx, r.GetAppId(), r.GetEnv(), r.GetId(), who.Actor)
 	if err != nil {
 		return nil, err
 	}
@@ -584,11 +605,11 @@ func (s *Experiments) PauseExperiment(ctx context.Context, r *mastv1.PauseExperi
 }
 
 func (s *Experiments) ConcludeExperiment(ctx context.Context, r *mastv1.ConcludeExperimentRequest) (*mastv1.Experiment, error) {
-	actor, err := s.Auth.RequireApp(ctx, r.GetAppId(), "publisher")
+	who, err := s.Auth.Require(ctx, r.GetAppId())
 	if err != nil {
 		return nil, err
 	}
-	exp, err := s.Service.Conclude(ctx, r.GetAppId(), r.GetEnv(), r.GetId(), r.GetWinningVariant(), r.GetConclusion(), actor)
+	exp, err := s.Service.Conclude(ctx, r.GetAppId(), r.GetEnv(), r.GetId(), r.GetWinningVariant(), r.GetConclusion(), who.Actor)
 	if err != nil {
 		return nil, err
 	}
@@ -596,7 +617,7 @@ func (s *Experiments) ConcludeExperiment(ctx context.Context, r *mastv1.Conclude
 }
 
 func (s *Experiments) GetExperimentResults(ctx context.Context, r *mastv1.GetExperimentResultsRequest) (*mastv1.ExperimentResults, error) {
-	if _, err := s.Auth.RequireApp(ctx, r.GetAppId(), "viewer"); err != nil {
+	if _, err := s.Auth.Require(ctx, r.GetAppId()); err != nil {
 		return nil, err
 	}
 	res, err := s.Service.GetResults(ctx, r.GetAppId(), r.GetEnv(), r.GetId())

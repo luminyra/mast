@@ -36,7 +36,8 @@ read_keys.prod = ["mr_change_me_to_what_mast_key_read_only_prints"]
 # issuer = "https://auth.example.com"
 # jwks_url = "https://auth.example.com/.well-known/jwks.json"
 # The ward app that the web console signs in to. Its users' roles viewer,
-# editor and publisher count in every app above. See web/README.md.
+# editor and publisher count in every app above, and no other app's do: use an
+# app that is for mast alone. See web/README.md.
 # console_app = ""
 
 [events]

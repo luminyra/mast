@@ -102,6 +102,17 @@ func (m *Events) UpsertAlias(_ context.Context, a evdomain.Alias) error {
 	return nil
 }
 
+func (m *Events) ClaimAlias(_ context.Context, a evdomain.Alias) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := a.AppID + ":" + a.AnonymousID
+	if owner, ok := m.aliases[key]; ok && owner != a.SubjectID {
+		return false, nil
+	}
+	m.aliases[key] = a.SubjectID
+	return true, nil
+}
+
 func (m *Events) ResolveAliases(_ context.Context, appID string, anonymousIDs []string) (map[string]string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

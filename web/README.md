@@ -38,7 +38,7 @@ Register an app for the console in ward, and give it:
 - the console's origin among its allowed origins, since the browser calls the token endpoint;
 - users with one of the roles `viewer`, `editor` or `publisher`. Viewers read; editors change drafts, schemas and create experiments; publishers also publish, roll back, kill flags and run experiments. The console hides what a role cannot do.
 
-Then name the app to mast. Its roles count in every app mast serves:
+Make it an app for mast alone: whoever holds one of these roles in it manages the flags of every app mast serves, and the same names in any other app count for nothing at mast. Then name the app to mast:
 
 ```toml
 [http]

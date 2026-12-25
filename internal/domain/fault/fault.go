@@ -15,7 +15,8 @@ const (
 // NotFound reports that what the caller names does not exist.
 func NotFound(msg string) error { return coded(CodeNotFound, msg) }
 
-// Conflict reports that something changed since the caller read it.
+// Conflict reports that something changed since the caller read it, or is
+// another's already.
 func Conflict(msg string) error { return coded(CodeConflict, msg) }
 
 // RateLimited reports that the caller has to slow down.
