@@ -50,11 +50,17 @@ func knownToWard(ctx context.Context, issuer, app string) (bool, error) {
 		return false, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	resp, err := http.DefaultClient.Do(req)
+	// A redirect would turn the request into another, whose answer says
+	// nothing about the app, and might leave for a host nobody named.
+	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Do(req)
 	if err != nil {
 		return false, err
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if to, err := resp.Location(); err == nil && resp.StatusCode/100 == 3 {
+		return false, fmt.Errorf("%s redirects to %s; auth.issuer must be the address that answers itself", req.URL, to.Redacted())
+	}
 	var answer struct{ Error string }
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&answer); err != nil || answer.Error == "" {
 		return false, fmt.Errorf("%s answered %s", req.URL, resp.Status)

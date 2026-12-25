@@ -1,6 +1,8 @@
 package events
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
 	"math"
 	"strings"
@@ -27,7 +29,8 @@ const PlatformSource = "platform:"
 
 // ClientSource is the source of what a browser or an app reports itself, and
 // starts it when the client says more: client:web. Such an event is stored
-// under client:<its ID>, so that it never has the ID of a backend's.
+// under client:<who sent it>:<its ID>, so that it never has the ID of a
+// backend's or of somebody else's.
 const ClientSource = "client"
 
 // AnonymousPrefix starts the subject that stands for somebody known by an
@@ -129,9 +132,18 @@ func (e Event) ValidateClient() error {
 	return nil
 }
 
-// FromClient returns e as what a browser or an app reported.
-func (e Event) FromClient() Event {
-	e.EventID = ClientSource + ":" + e.EventID
+// FromClient returns e as what a browser or an app reported, with the access
+// token of user, or as nobody known when user is empty. Its ID gets a digest
+// of the sender, so that nobody takes the ID of another's event first, which
+// would then be dropped as sent twice. Sent again by the same, it has the same.
+func (e Event) FromClient(user string) Event {
+	sender := "user\x00" + user
+	if user == "" {
+		sender = "visitor\x00" + e.AnonymousID
+	}
+	// A digest, for an anonymous ID can be long and have any characters.
+	sum := sha256.Sum256([]byte(sender))
+	e.EventID = ClientSource + ":" + base64.RawURLEncoding.EncodeToString(sum[:12]) + ":" + e.EventID
 	if e.Source == "" || e.Source == ClientSource {
 		e.Source = ClientSource
 	} else {

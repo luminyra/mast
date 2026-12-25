@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	appflags "github.com/luminyra/mast/internal/application/flags"
+	evdomain "github.com/luminyra/mast/internal/domain/events"
 	"github.com/luminyra/trans"
 	"github.com/luminyra/trans/rpc/mw"
 	ward "github.com/luminyra/ward/sdk"
@@ -168,7 +169,8 @@ func (a *Auth) Authenticate(ctx context.Context, authorization string) (context.
 	if err != nil {
 		return ctx, err
 	}
-	if id, ok := ward.FromContext(ctx); ok {
+	// A user of such an ID would be taken for a visitor.
+	if id, ok := ward.FromContext(ctx); ok && !strings.HasPrefix(id.UserID, evdomain.AnonymousPrefix) {
 		return context.WithValue(ctx, principalKey{}, a.userPrincipal(id)), nil
 	}
 	return ctx, errUnauthenticated

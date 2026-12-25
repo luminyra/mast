@@ -372,7 +372,16 @@ func TestPeopleOnPostgres(t *testing.T) {
 	}
 	people("ann", "anon:a-1", "anon:bob", "bob")
 
-	for subject, want := range map[string]int{"bob": 2, "anon:bob": 2, "a-1": 0, "anon:a-1": 4, "anon:": 0, "": 8} {
+	// A backend that says anon:<ID> means the visitor, linked or not, and one
+	// that sends the anonymous ID alone the user.
+	for _, who := range [][2]string{{"anon:a-1", ""}, {"", "a-1"}} {
+		if res, err := svc.IngestBatch(t.Context(), app, []events.Event{event(events.ExposureEventName, who[0], who[1]), event("signup", who[0], who[1])}, time.Time{}); err != nil || res.Accepted != 2 {
+			t.Fatal(res, err)
+		}
+	}
+	people("ann", "ann", "anon:a-1", "anon:a-1", "anon:bob", "bob")
+
+	for subject, want := range map[string]int{"bob": 2, "anon:bob": 2, "a-1": 0, "anon:a-1": 8, "anon:": 0, "": 12} {
 		if list, _, err := svc.ListRecentEvents(t.Context(), app, "", "", subject, "", 100); err != nil || len(list) != want {
 			t.Errorf("events of %q = %d, %v, want %d", subject, len(list), err, want)
 		}
@@ -387,6 +396,9 @@ func TestEventIDsOfClientsAndBackendsOnPostgres(t *testing.T) {
 	for i, want := range []int{1, 0} {
 		if res, err := svc.IngestFrom(t.Context(), app, appevents.Reporter{}, order, time.Time{}); err != nil || res.Accepted != want {
 			t.Errorf("a client's, %d: %+v, %v", i, res, err)
+		}
+		if res, err := svc.IngestFrom(t.Context(), app, appevents.Reporter{SubjectID: "ann"}, order, time.Time{}); err != nil || res.Accepted != want {
+			t.Errorf("a user's, %d: %+v, %v", i, res, err)
 		}
 		if res, err := svc.IngestBatch(t.Context(), app, order, time.Time{}); err != nil || res.Accepted != want {
 			t.Errorf("the backend's, %d: %+v, %v", i, res, err)

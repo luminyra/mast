@@ -112,6 +112,10 @@ func (h *Handler) user(w http.ResponseWriter, r *http.Request, appID string) (id
 		return wardsdk.Identity{}, false, false
 	}
 	id, found := wardsdk.FromContext(ctx)
+	if strings.HasPrefix(id.UserID, evdomain.AnonymousPrefix) { // It would be taken for a visitor's.
+		writeError(w, http.StatusUnauthorized, "invalid access token")
+		return wardsdk.Identity{}, false, false
+	}
 	return id, found && id.UserID != "" && id.AppID == appID, true
 }
 
