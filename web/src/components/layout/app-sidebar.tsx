@@ -1,3 +1,4 @@
+import { AppMark } from "@luminyra/console/app-mark";
 import { Segmented } from "@luminyra/console/segmented";
 import { Sidebar, switcherTrigger } from "@luminyra/console/sidebar";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@luminyra/console/ui/dropdown-menu";
@@ -7,9 +8,9 @@ import { useLocation, useNavigate } from "@tanstack/react-router";
 import { Check, ChevronsUpDown } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { AppMark } from "@/components/app-mark";
 import { nav, pageOf, within } from "@/components/layout/nav";
 import { useSession } from "@/context/session";
+import { useApps } from "@/lib/apps";
 import { settingsQuery, workspaceQuery } from "@/lib/queries";
 import { scopePath, useScope } from "@/lib/scope";
 
@@ -29,6 +30,7 @@ function ScopeSwitcher() {
   const { me } = useSession();
   const { setOpenMobile } = useSidebar();
   const open = useSwitch();
+  const describe = useApps();
   const known = useQuery(settingsQuery(app)).data?.envs ?? [];
   const envs = known.includes(env) ? known : [env, ...known];
   const go = (a: string, e: string) => {
@@ -38,9 +40,9 @@ function ScopeSwitcher() {
   return (
     <div className="mb-3 flex flex-col gap-2 px-4 group-data-[collapsible=icon]:px-0">
       <DropdownMenu>
-        <DropdownMenuTrigger aria-label={t("nav.switchApp", { app, env })} className={switcherTrigger}>
-          <AppMark app={app} size="sm" />
-          <span className="min-w-0 flex-1 truncate font-medium group-data-[collapsible=icon]:hidden">{app}</span>
+        <DropdownMenuTrigger aria-label={t("nav.switchApp", { app: describe(app).name, env })} className={switcherTrigger}>
+          <AppMark {...describe(app)} size="sm" beside />
+          <span className="min-w-0 flex-1 truncate font-medium group-data-[collapsible=icon]:hidden">{describe(app).name}</span>
           <ChevronsUpDown className="size-4 shrink-0 text-sidebar-muted group-data-[collapsible=icon]:hidden" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="max-h-96 min-w-56">
@@ -48,8 +50,8 @@ function ScopeSwitcher() {
             <DropdownMenuLabel>{t("nav.apps")}</DropdownMenuLabel>
             {me.apps.map((a) => (
               <DropdownMenuItem key={a} onClick={() => go(a, env)}>
-                <AppMark app={a} size="xs" />
-                <span className="truncate">{a}</span>
+                <AppMark {...describe(a)} size="xs" beside />
+                <span className="truncate">{describe(a).name}</span>
                 {a === app && <Check className="ml-auto" />}
               </DropdownMenuItem>
             ))}

@@ -12,6 +12,7 @@ import { useTranslation } from "react-i18next";
 
 import { ChoiceField, SelectField } from "@/components/fields";
 import { Note } from "@/components/note";
+import { useApps } from "@/lib/apps";
 import type { AppKey } from "@/lib/api";
 import { type KeyKind, keyEnvs, keyLine, keyName, newKey } from "@/lib/keys";
 import { useScope } from "@/lib/scope";
@@ -50,6 +51,7 @@ interface Values {
 function NewKey({ envs }: { envs: string[] }) {
   const { t } = useTranslation();
   const { app, env } = useScope();
+  const { name: appName } = useApps()(app);
   const [open, setOpen] = useState(false);
   const [made, setMade] = useState<(Values & { key: string }) | null>(null);
   const choices = keyEnvs(env, envs);
@@ -88,7 +90,7 @@ function NewKey({ envs }: { envs: string[] }) {
         {kind === "read" ? (
           <SelectField control={form.control} name="env" label={t("nav.environment")} items={choices.map((value) => ({ value, label: value }))} />
         ) : (
-          <Note tone="warning">{t("keys.publishHint", { app })}</Note>
+          <Note tone="warning">{t("keys.publishHint", { app: appName })}</Note>
         )}
       </FormDialog>
       <SecretDialog value={made?.key ?? null} title={made?.kind === "publish" ? t("keys.madePublish") : t("keys.madeRead", { env: made?.env })} description={t("keys.madeHint")} onClose={() => setMade(null)}>

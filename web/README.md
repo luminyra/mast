@@ -72,6 +72,6 @@ docker build -t mast-console .
 docker run -p 8081:80 -e MAST_SERVER=https://mast-api.example.com -e MAST_WARD=https://auth.example.com mast-console
 ```
 
-The image writes `config.json` from `MAST_SERVER` and the optional `LOOK_DOMAIN` at start and serves the console with the headers in `deploy/nginx.conf.template`; `MAST_WARD` is ward's origin, which the console fetches discovery and tokens from. On another host, set the same headers yourself. The console needs neither `'unsafe-inline'` nor `'unsafe-eval'`.
+The image writes `config.json` from `MAST_SERVER` and the optional `LOOK_DOMAIN` at start and serves the console with the headers in `deploy/nginx.conf.template`; `MAST_WARD` is ward's origin, which the console fetches discovery, tokens and the names and icons of apps from. On another host, set the same headers yourself. The console needs neither `'unsafe-inline'` nor `'unsafe-eval'`.
 
 Serve it over HTTPS: the token travels in every request's `Authorization` header.
