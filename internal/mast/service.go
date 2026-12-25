@@ -179,6 +179,7 @@ func newServer(c *ioc.Container, lifecycle *srv.App) (*rest.Server, error) {
 	verifier := c.Need[*wardsdk.Verifier]()
 	auth := rpc.NewAuth(cfg.AppIDs(), cfg.AppKeys(), cfg.ReadKeys(), cfg.Operators, verifier)
 	auth.ConsoleApp = cfg.Auth.ConsoleApp
+	auth.ViewerRoles, auth.EditorRoles, auth.PublisherRoles = cfg.Auth.ViewerRoles, cfg.Auth.EditorRoles, cfg.Auth.PublisherRoles
 	id := c.Need[membership]().identity
 	middleware := rpc.Middleware(auth, logger)
 

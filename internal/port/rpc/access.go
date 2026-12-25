@@ -21,8 +21,8 @@ type Access struct {
 	Own bool
 }
 
-// The roles in mast, which its console app at ward gives. Each may do what
-// those before it may.
+// The roles in mast, which its console app at ward gives, by the names that
+// Auth lists. Each may do what those before it may.
 const (
 	Viewer    = "viewer"
 	Editor    = "editor"
@@ -75,21 +75,6 @@ func (a Access) declared() bool { return slices.Contains(roles, a.Role) }
 // covers reports whether a user with the role have may do what needs need.
 func covers(have, need string) bool {
 	return slices.Contains(roles, need) && slices.Index(roles, have) >= slices.Index(roles, need)
-}
-
-// roleOf is the strongest role in mast among those a user holds in the
-// console's app, where admin and operator count as publisher.
-func roleOf(names []string) string {
-	best := ""
-	for _, name := range names {
-		if name == "admin" || name == "operator" {
-			name = Publisher
-		}
-		if slices.Index(roles, name) > slices.Index(roles, best) {
-			best = name
-		}
-	}
-	return best
 }
 
 // UserContext is what flags are evaluated for when a user of app asks for

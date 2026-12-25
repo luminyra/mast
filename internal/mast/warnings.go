@@ -27,13 +27,48 @@ func (c Config) Warnings(ctx context.Context) []string {
 	}
 	var out []string
 	if slices.Contains(c.AppIDs(), app) {
-		out = append(out, fmt.Sprintf("auth.console_app %q is also served, under apps: whoever has a role called viewer, editor, publisher, admin or operator in that app has it in mast too, for every app; give the console an app of its own", app))
+		var roles []string
+		for _, l := range c.Auth.roleLists() {
+			roles = append(roles, l.roles...)
+		}
+		out = append(out, fmt.Sprintf("auth.console_app %q is also served, under apps: whoever has one of the roles %s in that app has it in mast too, for every app; give the console an app of its own", app, strings.Join(roles, ", ")))
 	}
+	out = append(out, c.Auth.plainRoles()...)
 	switch known, err := knownToWard(ctx, c.Auth.Issuer, app); {
 	case err != nil:
 		out = append(out, fmt.Sprintf("auth.console_app %q was not looked up: %v", app, err))
 	case !known:
 		out = append(out, fmt.Sprintf("auth.console_app %q does not exist at %s: nobody can sign in to the console, and no user has a role in mast", app, c.Auth.Issuer))
+	}
+	return out
+}
+
+// plainRoles warns of the lists of roles that still take a name which other
+// services use too, once another list takes mast's own names alone: whoever
+// shares the console's app with other services has to change all three. Before
+// they changed any, mast cannot tell that the app is shared, and says nothing.
+func (a Auth) plainRoles() []string {
+	plain := func(role string) bool {
+		return slices.Contains([]string{"viewer", "editor", "publisher", "admin", "operator"}, role)
+	}
+	var out []string
+	narrowed := false
+	for _, l := range a.roleLists() {
+		var left []string
+		for _, r := range l.roles {
+			if plain(r) {
+				left = append(left, r)
+			}
+		}
+		if len(left) > 0 {
+			out = append(out, fmt.Sprintf("auth.%s still takes %s, which another service that shares auth.console_app may give for itself: list names of mast's own alone, such as mast.%s",
+				l.field, strings.Join(left, ", "), strings.TrimSuffix(l.field, "_roles")))
+		} else if len(l.roles) > 0 {
+			narrowed = true
+		}
+	}
+	if !narrowed {
+		return nil
 	}
 	return out
 }

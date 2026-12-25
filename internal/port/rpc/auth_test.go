@@ -3,6 +3,7 @@ package rpc
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"slices"
 	"testing"
 
@@ -13,6 +14,15 @@ import (
 
 func as(p Principal) context.Context {
 	return context.WithValue(context.Background(), principalKey{}, p)
+}
+
+// withRoles gives a the names that mast takes unless it is configured
+// otherwise.
+func withRoles(a *Auth) *Auth {
+	a.ViewerRoles = []string{"mast.viewer", "viewer"}
+	a.EditorRoles = []string{"mast.editor", "editor"}
+	a.PublisherRoles = []string{"mast.publisher", "publisher", "admin", "operator"}
+	return a
 }
 
 // Roles count as mast's when they are of the console's app, and then in every
@@ -28,6 +38,14 @@ func TestOnlyConsoleRolesCount(t *testing.T) {
 		"the strongest":               {"console", identity{AppID: "console", Roles: []string{"viewer", "publisher", "editor"}}, "publisher"},
 		"admin":                       {"console", identity{AppID: "console", Roles: []string{"admin"}}, "publisher"},
 		"operator":                    {"console", identity{AppID: "console", Roles: []string{"operator"}}, "publisher"},
+		"viewer, new name":            {"console", identity{AppID: "console", Roles: []string{"mast.viewer"}}, "viewer"},
+		"editor, new name":            {"console", identity{AppID: "console", Roles: []string{"mast.editor"}}, "editor"},
+		"publisher, new name":         {"console", identity{AppID: "console", Roles: []string{"mast.publisher"}}, "publisher"},
+		"both names":                  {"console", identity{AppID: "console", Roles: []string{"mast.editor", "editor"}}, "editor"},
+		"the strongest of both":       {"console", identity{AppID: "console", Roles: []string{"mast.viewer", "editor"}}, "editor"},
+		"another service's role":      {"console", identity{AppID: "console", Roles: []string{"quay.publisher", "till.admin"}}, ""},
+		"no role":                     {"console", identity{AppID: "console"}, ""},
+		"an app's mast.publisher":     {"console", identity{AppID: "shop", Roles: []string{"mast.publisher"}}, ""},
 		"another role":                {"console", identity{AppID: "console", Roles: []string{"ward.admin", "Viewer", ""}}, ""},
 		"a role in an organization":   {"console", identity{AppID: "console", OrganizationRoles: []string{"publisher"}}, ""},
 		"an app's publisher":          {"console", identity{AppID: "shop", Roles: []string{"publisher", "operator"}}, ""},
@@ -35,7 +53,7 @@ func TestOnlyConsoleRolesCount(t *testing.T) {
 		"without a console or an app": {"", identity{Roles: []string{"publisher", "operator"}}, ""},
 		"the console, served too":     {"shop", identity{AppID: "shop", Roles: []string{"editor"}}, "editor"},
 	} {
-		a := NewAuth([]string{"shop", "blog"}, nil, nil, nil, nil)
+		a := withRoles(NewAuth([]string{"shop", "blog"}, nil, nil, nil, nil))
 		a.ConsoleApp = tc.console
 		tc.who.UserID = "u-1"
 		ctx := as(a.userPrincipal(tc.who))
@@ -56,8 +74,27 @@ func TestOnlyConsoleRolesCount(t *testing.T) {
 	}
 }
 
+// In an app that other services share, mast can be told to take its own names
+// alone.
+func TestPlainRolesCanBeLeftOut(t *testing.T) {
+	a := NewAuth([]string{"shop"}, nil, nil, nil, nil)
+	a.ConsoleApp = "console"
+	a.ViewerRoles, a.EditorRoles, a.PublisherRoles = []string{"mast.viewer"}, []string{"mast.editor"}, []string{"mast.publisher"}
+	for want, held := range map[string][]string{
+		"":        {"viewer", "editor", "publisher", "admin", "operator"},
+		Viewer:    {"publisher", "mast.viewer"},
+		Editor:    {"mast.editor", "mast.viewer"},
+		Publisher: {"mast.publisher"},
+	} {
+		c, err := a.Caller(as(a.userPrincipal(ward.Identity{UserID: "u-1", AppID: "console", Roles: held})), Viewer)
+		if c.Role != want || want == "" && !errors.Is(err, errNoRole) {
+			t.Errorf("%q: Caller = %+v, %v, want role %q", held, c, err, want)
+		}
+	}
+}
+
 func TestCaller(t *testing.T) {
-	a := NewAuth([]string{"shop", "blog"}, nil, nil, nil, nil)
+	a := withRoles(NewAuth([]string{"shop", "blog"}, nil, nil, nil, nil))
 	a.ConsoleApp = "console"
 	ada := as(a.userPrincipal(ward.Identity{UserID: "u-1", Username: "ada", Email: "ada@example.test", AppID: "console", Roles: []string{"editor"}}))
 	if c, err := a.Caller(ada, Editor); err != nil || c.ID != "u-1" || c.Name != "ada" || c.Via != "ward" {
@@ -121,7 +158,7 @@ func TestGatewayIdentity(t *testing.T) {
 	if err := signer.Write(headers, pass.Identity{Issuer: "https://auth.example.com", Subject: "u-1", App: "shop", Roles: []string{"editor"}}); err != nil {
 		t.Fatal(err)
 	}
-	a := NewAuth([]string{"shop"}, map[string][]string{"shop": {"mk_1"}}, nil, nil, verifier)
+	a := withRoles(NewAuth([]string{"shop"}, map[string][]string{"shop": {"mk_1"}}, nil, nil, verifier))
 	a.ConsoleApp = "shop"
 	call := func(authorization string, change func(metadata.MD)) (Caller, error) {
 		md := metadata.New(headers)

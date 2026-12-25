@@ -202,7 +202,27 @@ func (a Auth) validate() error {
 			p.Addf(at("gateway_secrets", i), "must be base64 of at least %d bytes", pass.MinSecretSize)
 		}
 	}
+	for _, l := range a.roleLists() {
+		for i, r := range l.roles {
+			if r == "" || strings.TrimSpace(r) != r {
+				p.Addf(at(l.field, i), "must name a role, without space around it")
+			}
+		}
+	}
+	if a.ConsoleApp != "" && len(a.ViewerRoles)+len(a.EditorRoles)+len(a.PublisherRoles) == 0 {
+		p.Addf("publisher_roles", "must name a role, or viewer_roles or editor_roles must, or nobody could use the console")
+	}
 	return p.Err()
+}
+
+// roleList is a setting that names roles of the console's app.
+type roleList struct {
+	field string
+	roles []string
+}
+
+func (a Auth) roleLists() []roleList {
+	return []roleList{{"viewer_roles", a.ViewerRoles}, {"editor_roles", a.EditorRoles}, {"publisher_roles", a.PublisherRoles}}
 }
 
 func (e EventsConfig) validate() error {

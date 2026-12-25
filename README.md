@@ -101,8 +101,8 @@ What an app reports is not kept apart by environment in three ways, so a read-on
 
 Besides the holders of [keys](#keys), people call mast with an access token of ward's, or behind a gateway that signs who they are. What they may do depends on the ward app the token is of:
 
-- **Roles in mast** are `viewer`, `editor` and `publisher`, given in the ward app that `auth.console_app` names. They count in every app mast serves. `admin` and `operator` in it count as `publisher`.
-- **Roles of any other app are that app's own.** A `viewer` or `publisher` of your shop is nobody in particular to mast, in the shop's flags too, though rules may of course ask for the role. So give mast an app of its own in ward, not one whose roles mean something else. `mast check` warns when `auth.console_app` is unset, has space around it, is served under `[[apps]]` too, or is unknown to ward, which it asks at `auth.issuer`. It follows no redirect there, and says where one leads.
+- **Roles in mast** are `viewer`, `editor` and `publisher`. A user gets one by a role in the ward app that `auth.console_app` names: `mast.viewer`, `mast.editor` or `mast.publisher`, or [others that you list](#the-consoles-app). They count in every app mast serves.
+- **Roles of any other app are that app's own.** A `viewer` or `publisher` of your shop is nobody in particular to mast, in the shop's flags too, though rules may of course ask for the role. So give the console an app of its own in ward, not one of those under `[[apps]]`.
 - **Everybody else** with a token of an app is a user of that app, and does what is theirs alone.
 
 | Call | User of the app | `mr_` key | Role in mast, at least |
@@ -126,6 +126,37 @@ What is a user's own:
 - **A token that does not hold is answered 401 at the edge**, for flags and events alike, and 503 while ward's keys cannot be had. Such a request is never taken for nobody's: get a new token, or wait, and send it again. One with a token of another app is nobody's.
 - **No user has an ID that starts with `anon:`.** A token of one is answered 401, for its user would be taken for a visitor.
 - **An anonymous ID is the user's who links it first.** Another user who claims it gets `MAST_CONFLICT`; the app's backend may move it.
+
+### The console's app
+
+`auth.console_app` may be an app for mast alone, or one that the consoles of several services share, so that operators sign in once. These settings say which of its roles count:
+
+| Setting | Default | Makes somebody a |
+| --- | --- | --- |
+| `auth.viewer_roles` | `["mast.viewer", "viewer"]` | `viewer` |
+| `auth.editor_roles` | `["mast.editor", "editor"]` | `editor` |
+| `auth.publisher_roles` | `["mast.publisher", "publisher", "admin", "operator"]` | `publisher` |
+
+Of several, the strongest counts. `/v1/me` answers `viewer`, `editor` or `publisher`, whatever the name in ward.
+
+**In an app that several services share, give people only the names that start with `mast.`**, never `publisher`: every service that takes the plain name would let them publish there too. Once nobody needs the plain names, have mast stop taking them:
+
+```toml
+[http]
+# Every origin that calls mast: its own console's, and that of the console for all services.
+cors_origins = ["https://mast.example.com", "https://console.example.com"]
+
+[auth]
+issuer = "https://auth.example.com"
+console_app = "0193a4c2-7d1e-7c3a-9b1f-2a3b4c5d6e7f"   # the app's ID in ward, in lower case
+viewer_roles = ["mast.viewer"]
+editor_roles = ["mast.editor"]
+publisher_roles = ["mast.publisher"]
+```
+
+Or set `MAST_AUTH_VIEWER_ROLES`, `MAST_AUTH_EDITOR_ROLES` and `MAST_AUTH_PUBLISHER_ROLES`, each a list with commas. An empty list in the file gives nobody the role.
+
+`mast check` warns when `auth.console_app` is unset, has space around it, is served under `[[apps]]` too, or is unknown to ward, which it asks at `auth.issuer`. It follows no redirect there, and says where one leads. It also warns when some of the lists take only names of mast's own while another still takes a plain one. With the defaults it says nothing, since it cannot tell whether the app is shared.
 
 ### Anonymous visitors
 

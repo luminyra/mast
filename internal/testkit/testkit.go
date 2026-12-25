@@ -105,6 +105,10 @@ func Start() (_ *Harness, err error) {
 
 	auth := rpc.NewAuth(apps, map[string][]string{appID: {appKey}}, map[string]map[string][]string{appID: {"staging": {readKey}}}, map[string]string{"ops": opKey}, verifier)
 	auth.ConsoleApp = ConsoleApp
+	// The names that mast takes unless it is configured otherwise.
+	auth.ViewerRoles = []string{"mast.viewer", "viewer"}
+	auth.EditorRoles = []string{"mast.editor", "editor"}
+	auth.PublisherRoles = []string{"mast.publisher", "publisher", "admin", "operator"}
 
 	edgeHandler := &edge.Handler{Flags: h.Flags, Verifier: verifier, AllowedApps: apps, AllowedOrigins: []string{"*"}}
 	edges := http.NewServeMux()

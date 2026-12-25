@@ -2,8 +2,11 @@ package mast
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -64,6 +67,51 @@ func TestConsoleAppNeedsIssuer(t *testing.T) {
 	c.HTTP.CORSOrigins = []string{"https://console.example.com/"}
 	if err := c.Validate(); err == nil {
 		t.Error("an origin with a path is accepted")
+	}
+}
+
+// The names of roles are settings: a file or a variable that has them
+// replaces the defaults, which take the plain names too.
+func TestConsoleRoles(t *testing.T) {
+	const file = `apps = [{ id = "shop" }]
+[database]
+url = "postgres://localhost/mast"
+[auth]
+issuer = "https://auth.example.com"
+console_app = "console"
+`
+	load := func(more string, env map[string]string) (Auth, error) {
+		path := filepath.Join(t.TempDir(), "mast.toml")
+		if err := os.WriteFile(path, []byte(file+more), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c, err := Load([]string{"-config", path}, func(k string) (string, bool) { v, ok := env[k]; return v, ok }, io.Discard)
+		return c.Auth, err
+	}
+	for name, tt := range map[string]struct {
+		file string
+		env  map[string]string
+		want [3][]string
+	}{
+		"defaults": {"", nil, [3][]string{{"mast.viewer", "viewer"}, {"mast.editor", "editor"}, {"mast.publisher", "publisher", "admin", "operator"}}},
+		"file": {"viewer_roles = []\neditor_roles = [\"mast.editor\"]\npublisher_roles = [\"mast.publisher\"]\n", nil,
+			[3][]string{{}, {"mast.editor"}, {"mast.publisher"}}},
+		"environment": {"", map[string]string{"MAST_AUTH_VIEWER_ROLES": "mast.viewer, support", "MAST_AUTH_EDITOR_ROLES": "mast.editor", "MAST_AUTH_PUBLISHER_ROLES": "mast.publisher"},
+			[3][]string{{"mast.viewer", "support"}, {"mast.editor"}, {"mast.publisher"}}},
+	} {
+		a, err := load(tt.file, tt.env)
+		if err != nil || !slices.Equal(a.ViewerRoles, tt.want[0]) || !slices.Equal(a.EditorRoles, tt.want[1]) || !slices.Equal(a.PublisherRoles, tt.want[2]) {
+			t.Errorf("%s: %q, %q, %q, %v; want %q", name, a.ViewerRoles, a.EditorRoles, a.PublisherRoles, err, tt.want)
+		}
+	}
+	for more, field := range map[string]string{
+		`viewer_roles = [""]`:                                        "auth.viewer_roles[0]",
+		`editor_roles = ["mast.editor", " editor"]`:                  "auth.editor_roles[1]",
+		"viewer_roles = []\neditor_roles = []\npublisher_roles = []": "auth.publisher_roles",
+	} {
+		if _, err := load(more, nil); err == nil || !strings.Contains(err.Error(), field) {
+			t.Errorf("%s: %v, want an error of %s", more, err, field)
+		}
 	}
 }
 

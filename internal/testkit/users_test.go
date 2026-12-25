@@ -152,9 +152,12 @@ func callers(t *testing.T, h *testkit.Harness) []caller {
 		{name: "an admin", credential: token(t, h, testkit.ConsoleApp, "u-1", "admin"), role: "publisher"},
 		{name: "an editor", credential: token(t, h, testkit.ConsoleApp, "u-1", "viewer", "editor"), role: "editor"},
 		{name: "a viewer", credential: token(t, h, testkit.ConsoleApp, "u-1", "viewer"), role: "viewer"},
+		{name: "a publisher by mast's own name", credential: token(t, h, testkit.ConsoleApp, "u-1", "till.viewer", "mast.publisher"), role: "publisher"},
+		{name: "an editor by mast's own name", credential: token(t, h, testkit.ConsoleApp, "u-1", "mast.editor"), role: "editor"},
+		{name: "a viewer by mast's own name", credential: token(t, h, testkit.ConsoleApp, "u-1", "mast.viewer", "quay.publisher"), role: "viewer"},
 		{name: "a console user without a role", credential: token(t, h, testkit.ConsoleApp, "u-1", "ward.admin")},
 		{name: "a user", credential: token(t, h, "demo", "u-ann"), own: true},
-		{name: "a user whose app has such roles too", credential: token(t, h, "demo", "u-ann", "viewer", "editor", "publisher", "admin", "operator"), own: true},
+		{name: "a user whose app has such roles too", credential: token(t, h, "demo", "u-ann", "viewer", "editor", "publisher", "admin", "operator", "mast.publisher"), own: true},
 		{name: "another app's publisher", credential: token(t, h, "other", "u-ann", "publisher", "admin", "operator")},
 		{name: "nobody"},
 	}

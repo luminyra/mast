@@ -66,6 +66,8 @@ All notable changes to mast are documented in this file.
 
 ### Added
 
+- `auth.viewer_roles`, `auth.editor_roles` and `auth.publisher_roles` name the roles in the ward app of `auth.console_app` that make somebody a viewer, an editor or a publisher in mast. The defaults take `mast.viewer`, `mast.editor` and `mast.publisher` besides the names of before, so nothing changes until you set them. In an app that several services share, give people only the new names, and [stop taking the plain ones](README.md#the-consoles-app): a `publisher` there could publish in every service. An older mast refuses the three settings: take them out before going back.
+- `mast check` warns when one of these lists still takes a plain name while another takes only mast's own.
 - `Events.AppID` of the SDK: a receiver that serves one app names it, and events of any other are logged and dropped.
 - **When ward deletes a user, mast deletes what it stores of them**: their anonymous IDs at once, and then, in the background, who they were in stored events, rejected events, queues and the archive. Metric series and experiments keep their numbers. Events of theirs that arrive late or again are not taken, and linking an anonymous ID to them fails with `MAST_CONFLICT`. The README says [what is deleted, replaced and kept, and for how long](README.md#when-a-user-is-deleted). mast stored `user.deleted` as an event and did no more.
 - `mast user delete` finds and deletes users whose deletion mast missed: it asks ward about each that it has something of, with `ward.secret_keys` at `ward.origin`, and only lists them without `-yes`. `mast user status` shows what is under way and which flag rules name a deleted user. mast changes no rule on its own, and logs a warning.
