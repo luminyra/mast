@@ -177,11 +177,13 @@ type Release struct {
 	Env     string                 `protobuf:"bytes,2,opt,name=env,proto3" json:"env,omitempty"`
 	Version int64                  `protobuf:"varint,3,opt,name=version,proto3" json:"version,omitempty"`
 	// JSON-encoded vane.Document.
-	DocumentJson  string                 `protobuf:"bytes,4,opt,name=document_json,json=documentJson,proto3" json:"document_json,omitempty"`
-	Sha256        string                 `protobuf:"bytes,5,opt,name=sha256,proto3" json:"sha256,omitempty"`
-	Comment       string                 `protobuf:"bytes,6,opt,name=comment,proto3" json:"comment,omitempty"`
-	PublishedBy   string                 `protobuf:"bytes,7,opt,name=published_by,json=publishedBy,proto3" json:"published_by,omitempty"`
-	PublishedAt   *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=published_at,json=publishedAt,proto3" json:"published_at,omitempty"`
+	DocumentJson string                 `protobuf:"bytes,4,opt,name=document_json,json=documentJson,proto3" json:"document_json,omitempty"`
+	Sha256       string                 `protobuf:"bytes,5,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	Comment      string                 `protobuf:"bytes,6,opt,name=comment,proto3" json:"comment,omitempty"`
+	PublishedBy  string                 `protobuf:"bytes,7,opt,name=published_by,json=publishedBy,proto3" json:"published_by,omitempty"`
+	PublishedAt  *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=published_at,json=publishedAt,proto3" json:"published_at,omitempty"`
+	// This mast cannot read the document, which is left out.
+	Unreadable    bool `protobuf:"varint,9,opt,name=unreadable,proto3" json:"unreadable,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -270,6 +272,13 @@ func (x *Release) GetPublishedAt() *timestamppb.Timestamp {
 		return x.PublishedAt
 	}
 	return nil
+}
+
+func (x *Release) GetUnreadable() bool {
+	if x != nil {
+		return x.Unreadable
+	}
+	return false
 }
 
 type FlagChange struct {
@@ -885,8 +894,11 @@ type RollbackReleaseRequest struct {
 	Env           string                 `protobuf:"bytes,2,opt,name=env,proto3" json:"env,omitempty"`
 	TargetVersion int64                  `protobuf:"varint,3,opt,name=target_version,json=targetVersion,proto3" json:"target_version,omitempty"`
 	Comment       string                 `protobuf:"bytes,4,opt,name=comment,proto3" json:"comment,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// Needed when the latest release cannot be read: its version, for the caller
+	// to say that what it changed may be lost.
+	OverUnreadableVersion int64 `protobuf:"varint,5,opt,name=over_unreadable_version,json=overUnreadableVersion,proto3" json:"over_unreadable_version,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *RollbackReleaseRequest) Reset() {
@@ -945,6 +957,13 @@ func (x *RollbackReleaseRequest) GetComment() string {
 		return x.Comment
 	}
 	return ""
+}
+
+func (x *RollbackReleaseRequest) GetOverUnreadableVersion() int64 {
+	if x != nil {
+		return x.OverUnreadableVersion
+	}
+	return 0
 }
 
 type KillFlagRequest struct {
@@ -1027,7 +1046,8 @@ type GetReleaseRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	AppId string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
 	Env   string                 `protobuf:"bytes,2,opt,name=env,proto3" json:"env,omitempty"`
-	// 0 returns the latest active release.
+	// 0 returns the release in use: the latest, with the flags killed that were
+	// killed since, or while that cannot be read the last one that can.
 	Version       int64 `protobuf:"varint,3,opt,name=version,proto3" json:"version,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1556,7 +1576,7 @@ type PollReleaseRequest struct {
 	// Seconds to wait before returning changed=false (capped at 55s).
 	WaitSeconds int32 `protobuf:"varint,4,opt,name=wait_seconds,json=waitSeconds,proto3" json:"wait_seconds,omitempty"`
 	// The flags that the backend has as killed, by its release or because a poll
-	// told it so while the app was turned off.
+	// told it so.
 	KilledFlags   []string `protobuf:"bytes,5,rep,name=killed_flags,json=killedFlags,proto3" json:"killed_flags,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1634,9 +1654,10 @@ type PollReleaseResponse struct {
 	Release *Release `protobuf:"bytes,2,opt,name=release,proto3" json:"release,omitempty"`
 	// The app is turned off: the backend goes on with the release that it has.
 	AppDisabled bool `protobuf:"varint,3,opt,name=app_disabled,json=appDisabled,proto3" json:"app_disabled,omitempty"`
-	// Set only with app_disabled: all flags that are killed, when the request
-	// lacks one of them. The backend kills them in the release that it has, whose
-	// version stays, so that it gets the latest once the app is on again.
+	// Without a release: all flags that are killed, when the request lacks one of
+	// them. That is so while the app is turned off, and for flags that were killed
+	// while the latest release could not be read. The backend kills them in the
+	// release that it has, whose version stays, so that it gets the next one.
 	KilledFlags   []string `protobuf:"bytes,4,rep,name=killed_flags,json=killedFlags,proto3" json:"killed_flags,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2038,7 +2059,7 @@ const file_mast_v1_flag_proto_rawDesc = "" +
 	"updated_by\x18\x05 \x01(\tR\tupdatedBy\x129\n" +
 	"\n" +
 	"updated_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12\x1a\n" +
-	"\brevision\x18\a \x01(\x03R\brevision\"\x85\x02\n" +
+	"\brevision\x18\a \x01(\x03R\brevision\"\xa5\x02\n" +
 	"\aRelease\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x10\n" +
 	"\x03env\x18\x02 \x01(\tR\x03env\x12\x18\n" +
@@ -2047,7 +2068,10 @@ const file_mast_v1_flag_proto_rawDesc = "" +
 	"\x06sha256\x18\x05 \x01(\tR\x06sha256\x12\x18\n" +
 	"\acomment\x18\x06 \x01(\tR\acomment\x12!\n" +
 	"\fpublished_by\x18\a \x01(\tR\vpublishedBy\x12=\n" +
-	"\fpublished_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\vpublishedAt\"}\n" +
+	"\fpublished_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\vpublishedAt\x12\x1e\n" +
+	"\n" +
+	"unreadable\x18\t \x01(\bR\n" +
+	"unreadable\"}\n" +
 	"\n" +
 	"FlagChange\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12'\n" +
@@ -2094,12 +2118,13 @@ const file_mast_v1_flag_proto_rawDesc = "" +
 	"\acomment\x18\x03 \x01(\tR\acomment\x12#\n" +
 	"\rdocument_json\x18\x04 \x01(\tR\fdocumentJson\x122\n" +
 	"\x15expected_base_version\x18\x05 \x01(\x03R\x13expectedBaseVersion\x126\n" +
-	"\x17expected_draft_revision\x18\x06 \x01(\x03R\x15expectedDraftRevision\"\x82\x01\n" +
+	"\x17expected_draft_revision\x18\x06 \x01(\x03R\x15expectedDraftRevision\"\xba\x01\n" +
 	"\x16RollbackReleaseRequest\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x10\n" +
 	"\x03env\x18\x02 \x01(\tR\x03env\x12%\n" +
 	"\x0etarget_version\x18\x03 \x01(\x03R\rtargetVersion\x12\x18\n" +
-	"\acomment\x18\x04 \x01(\tR\acomment\"\x87\x01\n" +
+	"\acomment\x18\x04 \x01(\tR\acomment\x126\n" +
+	"\x17over_unreadable_version\x18\x05 \x01(\x03R\x15overUnreadableVersion\"\x87\x01\n" +
 	"\x0fKillFlagRequest\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x10\n" +
 	"\x03env\x18\x02 \x01(\tR\x03env\x12\x19\n" +
