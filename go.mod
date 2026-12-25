@@ -16,9 +16,9 @@ require (
 	github.com/luminyra/errs v0.2.0
 	github.com/luminyra/hail v0.10.0
 	github.com/luminyra/ioc v0.4.1
-	github.com/luminyra/lark/event v0.4.0
+	github.com/luminyra/lark/event v0.4.2-0.20261225133346-462b7054b539
 	github.com/luminyra/mast/api v0.1.0
-	github.com/luminyra/mast/event v0.1.0
+	github.com/luminyra/mast/event v0.1.1-0.20261225133354-ec6f1c312c38
 	github.com/luminyra/obs/otelcask v0.1.5
 	github.com/luminyra/obs/oteldove v0.3.1
 	github.com/luminyra/obs/otelhail v0.1.3
@@ -32,7 +32,7 @@ require (
 	github.com/luminyra/sl v0.7.1
 	github.com/luminyra/srv v0.9.0
 	github.com/luminyra/tick v0.4.0
-	github.com/luminyra/till/event v0.1.0
+	github.com/luminyra/till/event v0.2.1-0.20261225133232-b656bae35310
 	github.com/luminyra/trans v0.8.0
 	github.com/luminyra/trans/rest v0.7.0
 	github.com/luminyra/trans/rpc v0.8.0
@@ -63,7 +63,7 @@ require (
 	github.com/luminyra/cask/caskvet v0.2.2 // indirect
 	github.com/luminyra/coll v0.1.2 // indirect
 	github.com/luminyra/conc v0.6.0 // indirect
-	github.com/luminyra/dove/envelope v0.1.0 // indirect
+	github.com/luminyra/dove/envelope v0.1.1-0.20261225132251-f96718b93dd9 // indirect
 	github.com/luminyra/fp v0.3.0 // indirect
 	github.com/luminyra/memo v0.9.1 // indirect
 	github.com/luminyra/mint v0.2.0 // indirect

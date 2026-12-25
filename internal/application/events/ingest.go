@@ -216,9 +216,14 @@ func (s *Service) ingest(ctx context.Context, appID string, batch []domain.Event
 func ingestedData(events []domain.Event) []event.EventIngestedData {
 	out := make([]event.EventIngestedData, len(events))
 	for i, ev := range events {
+		user := ev.SubjectID
+		if strings.HasPrefix(user, "system:") {
+			user = ""
+		}
 		out[i] = event.EventIngestedData{
 			EventID:     ev.EventID,
 			AppID:       ev.AppID,
+			UserID:      user,
 			Env:         ev.Env,
 			Name:        ev.Name,
 			SubjectID:   ev.SubjectID,

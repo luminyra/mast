@@ -91,7 +91,7 @@ func (p *Publisher) stage(ctx context.Context, appID string, typ event.Type, ite
 				return err
 			}
 		}
-		payload, err := json.Marshal(event.Message[any]{Type: typ, AppID: appID, Timestamp: now, Data: it.data})
+		payload, err := json.Marshal(event.Message[any]{Type: typ, Timestamp: now, Data: it.data})
 		if err != nil {
 			return err
 		}

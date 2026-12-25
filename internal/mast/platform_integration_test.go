@@ -81,7 +81,7 @@ path_style = true
 
 	// till may send an event twice, and later than its stream looks for that.
 	paid := time.Now().UTC().Add(-72 * time.Hour).Truncate(time.Millisecond)
-	body, err := json.Marshal(till.Message[till.PaymentData]{ID: "evt_1", Type: till.PaymentSucceeded, App: "shop", Time: paid, Data: till.PaymentData{
+	body, err := json.Marshal(till.Message[till.PaymentData]{Type: till.PaymentSucceeded, Timestamp: paid, Data: till.PaymentData{AppID: "shop", UserID: "u1",
 		Payment: till.Payment{ID: "pay_1", CustomerID: "u1", Purpose: "order", Amount: 4999, Currency: "usd", Status: "succeeded"},
 	}})
 	if err != nil {

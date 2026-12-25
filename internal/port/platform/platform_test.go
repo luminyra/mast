@@ -52,21 +52,21 @@ func TestDecode(t *testing.T) {
 			Name: "ward.machine.updated", SubjectID: "machine_1", OrgID: "o1",
 			Properties: map[string]any{"kind": "agent", "owner_user_id": "u1", "disabled": true},
 		}},
-		"payment": {"till", till.Message[till.PaymentData]{ID: "m1", Type: till.PaymentSucceeded, App: "shop", Time: at, Data: till.PaymentData{Payment: payment}}, evdomain.Event{
+		"payment": {"till", till.Message[till.PaymentData]{Type: till.PaymentSucceeded, Timestamp: at, Data: till.PaymentData{AppID: "shop", UserID: "u1", Payment: payment}}, evdomain.Event{
 			Name: "till.payment.succeeded", SubjectID: "u1", Value: new(4999.0),
 			Properties: map[string]any{"payment_id": "pay_1", "purpose": "order", "currency": "usd", "status": "succeeded"},
 		}},
-		"refund": {"till", till.Message[till.RefundData]{Type: till.RefundSucceeded, App: "shop", Time: at, Data: till.RefundData{
+		"refund": {"till", till.Message[till.RefundData]{Type: till.RefundSucceeded, Timestamp: at, Data: till.RefundData{AppID: "shop", UserID: "u1",
 			Refund: till.Refund{ID: "re_1", Amount: 100, Currency: "usd", Status: "succeeded"}, Payment: payment,
 		}}, evdomain.Event{
 			Name: "till.refund.succeeded", SubjectID: "u1", Value: new(100.0),
 			Properties: map[string]any{"refund_id": "re_1", "payment_id": "pay_1", "currency": "usd", "status": "succeeded"},
 		}},
-		"subscription": {"till", till.Message[till.SubscriptionData]{Type: till.SubscriptionCreated, App: "shop", Time: at, Data: till.SubscriptionData{Subscription: sub}}, evdomain.Event{
+		"subscription": {"till", till.Message[till.SubscriptionData]{Type: till.SubscriptionCreated, Timestamp: at, Data: till.SubscriptionData{AppID: "shop", UserID: "u1", Subscription: sub}}, evdomain.Event{
 			Name: "till.subscription.created", SubjectID: "u1",
 			Properties: map[string]any{"subscription_id": "sub_1", "plan_id": "pro", "status": "active", "cancel_at_period_end": false},
 		}},
-		"unpaid invoice": {"till", till.Message[till.InvoiceData]{Type: till.InvoicePaymentFailed, App: "shop", Time: at, Data: till.InvoiceData{
+		"unpaid invoice": {"till", till.Message[till.InvoiceData]{Type: till.InvoicePaymentFailed, Timestamp: at, Data: till.InvoiceData{AppID: "shop", UserID: "u1",
 			Invoice: till.Invoice{ID: "in_1", AmountDue: 900, Currency: "usd", Status: "open", AttemptCount: 2}, Subscription: sub,
 		}}, evdomain.Event{
 			Name: "till.invoice.payment_failed", SubjectID: "u1", Value: new(900.0),
@@ -119,7 +119,7 @@ func TestDecodeKnowsEveryType(t *testing.T) {
 	}
 	for source, list := range types {
 		for _, typ := range list {
-			ev, err := Decode(source, message(t, map[string]any{"type": typ, "app": "shop", "data": map[string]any{"appId": "shop"}}))
+			ev, err := Decode(source, message(t, map[string]any{"type": typ, "data": map[string]any{"appId": "shop"}}))
 			if err != nil || ev.Name != source+"."+typ {
 				t.Errorf("%s of %s = %+v, %v", typ, source, ev, err)
 			}
@@ -133,10 +133,10 @@ func TestDecodeRefuses(t *testing.T) {
 		want         error
 	}{
 		"a type of the future": {"ward", `{"type":"user.promoted","data":{"appId":"shop"}}`, errUnknownType},
-		"no type":              {"till", `{"app":"shop"}`, errUnknownType},
+		"no type":              {"till", `{"data":{"appId":"shop"}}`, errUnknownType},
 		"a reaction":           {"lark", `{"type":"message.reaction_added","data":{"appId":"shop"}}`, errNotTaken},
 		"not JSON":             {"till", `oops`, nil},
-		"other data":           {"till", `{"type":"payment.succeeded","app":"shop","data":{"payment":{"amount":"49.99"}}}`, nil},
+		"other data":           {"till", `{"type":"payment.succeeded","data":{"appId":"shop","payment":{"amount":"49.99"}}}`, nil},
 		"no app":               {"lark", `{"type":"message.created","data":{}}`, nil},
 	} {
 		_, err := Decode(tt.source, dove.Message{ID: "m1", Payload: []byte(tt.body)})
