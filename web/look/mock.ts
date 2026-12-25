@@ -192,6 +192,8 @@ function answer(method: string, url: URL, body: Asked, fresh: boolean): unknown 
 // empty takes everything out of an answer's lists.
 const empty = (v: unknown) => (v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, Array.isArray(x) && k !== "envs" && k !== "apps" ? [] : x])) : v);
 
+const b64 = (v: object) => Buffer.from(JSON.stringify(v)).toString("base64url");
+
 export function mock(): Plugin {
   const handle: Connect.NextHandleFunction = async (req, res, next) => {
     const url = new URL(req.url ?? "/", `http://${req.headers.host}`);
@@ -203,6 +205,21 @@ export function mock(): Plugin {
     // The API's requests carry no cookies: the state goes in their address.
     const picked = /(?:^|; )look=(\w+)/.exec(req.headers.cookie ?? "")?.[1];
     if (url.pathname === "/config.json") return json({ server: picked ? `/look-${picked}/` : "/" });
+    // A ward that lets everyone in at once: the nonce comes back in the code.
+    const there = (p: string) => `${url.origin}/oauth2/${p}`;
+    if (url.pathname === "/.well-known/openid-configuration") return json({ issuer: url.origin, authorization_endpoint: there("authorize"), token_endpoint: there("token"), end_session_endpoint: there("logout") });
+    if (url.pathname === "/oauth2/token") {
+      let form = "";
+      for await (const chunk of req) form += chunk;
+      const nonce = Buffer.from(new URLSearchParams(form).get("code") ?? "", "base64url").toString();
+      return json({ access_token: "look", token_type: "Bearer", expires_in: 86_400, id_token: `${b64({ alg: "none" })}.${b64({ iss: url.origin, aud: "look", nonce, sub: "look", exp: Math.floor(Date.now() / 1000) + 86_400 })}.` });
+    }
+    if (url.pathname === "/oauth2/authorize" || url.pathname === "/oauth2/logout") {
+      const to = new URL(url.searchParams.get("redirect_uri") ?? url.searchParams.get("post_logout_redirect_uri") ?? "/", url.origin);
+      if (url.searchParams.has("nonce")) to.searchParams.set("code", Buffer.from(url.searchParams.get("nonce")!).toString("base64url"));
+      if (url.searchParams.has("state")) to.searchParams.set("state", url.searchParams.get("state")!);
+      return void res.writeHead(302, { Location: to.href }).end();
+    }
     const [, state, rest] = /^(?:\/look-(\w+))?(\/v1\/.*)$/.exec(url.pathname) ?? [];
     if (!rest) return next();
     url.pathname = rest;
