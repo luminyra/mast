@@ -135,7 +135,7 @@ func TestNoWayInTakesForgedPlatformEvents(t *testing.T) {
 			t.Errorf("IngestEvents = %v, %v", r, err)
 		}
 	}
-	body := `{"events":[{"event_id":"till:evt_1","name":"till.payment.succeeded","subject_id":"u"},{"name":"viewed","subject_id":"u","source":"platform:till"},{"name":"viewed","subject_id":"u"}]}`
+	body := `{"events":[{"event_id":"till:evt_1","name":"till.payment.succeeded","anonymous_id":"a"},{"name":"viewed","anonymous_id":"a","source":"platform:till"},{"name":"viewed","anonymous_id":"a"}]}`
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, h.EdgeURL+"/v1/edge/apps/demo/events", strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
@@ -152,7 +152,12 @@ func do(t *testing.T, req *http.Request) string {
 		t.Fatal(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	b, err := io.ReadAll(resp.Body)
+	return read(t, resp.Body)
+}
+
+func read(t *testing.T, r io.Reader) string {
+	t.Helper()
+	b, err := io.ReadAll(r)
 	if err != nil {
 		t.Fatal(err)
 	}

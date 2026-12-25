@@ -5,43 +5,55 @@ package testkit
 import (
 	"context"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"time"
 
 	mastv1 "github.com/luminyra/mast/api/gen/go/mast/v1"
 	"github.com/luminyra/mast/internal/adapter/audit"
 	appevents "github.com/luminyra/mast/internal/application/events"
 	appexp "github.com/luminyra/mast/internal/application/experiments"
 	appflags "github.com/luminyra/mast/internal/application/flags"
+	"github.com/luminyra/mast/internal/port/console"
 	"github.com/luminyra/mast/internal/port/edge"
 	"github.com/luminyra/mast/internal/port/rpc"
 	"github.com/luminyra/mast/internal/testkit/memory"
-	transrpc "github.com/luminyra/trans/rpc"
-	"github.com/luminyra/trans/rpc/mw"
+	"github.com/luminyra/seal"
+	"github.com/luminyra/trans/rest"
 	"github.com/luminyra/wake"
+	ward "github.com/luminyra/ward/sdk"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 )
 
-// Harness runs mast's real RPC and Edge servers in-process on memory stores.
+// ConsoleApp is the harness's ward app of the web console. Users of it, and of
+// the apps demo and other, get their tokens from Harness.Token.
+const ConsoleApp = "console"
+
+// Harness runs mast's gRPC, HTTP/JSON, console and edge endpoints in-process
+// on memory stores, with a ward that only signs tokens. It serves the apps
+// demo and other.
 type Harness struct {
 	GRPCAddr string
-	EdgeURL  string
-	OpKey    string
-	AppKey   string
-	ReadKey  string // of staging
-	Flags    *appflags.Service
-	Events   *appevents.Service
-	Exps     *appexp.Service
+	// HTTPURL and EdgeURL are the same listener.
+	HTTPURL string
+	EdgeURL string
+	OpKey   string
+	AppKey  string
+	ReadKey string // of staging
+	Flags   *appflags.Service
+	Events  *appevents.Service
+	Exps    *appexp.Service
 
-	grpcSrv *grpc.Server
-	edgeSrv *httptest.Server
+	server *rest.Server
+	ward   *httptest.Server
+	signer *seal.Signer
 }
 
 // Start launches an isolated in-memory mast harness for tests.
-func Start() (*Harness, error) {
+func Start() (_ *Harness, err error) {
 	const (
 		appID  = "demo"
 		opKey  = "mo_test_operator_key"
@@ -59,52 +71,104 @@ func Start() (*Harness, error) {
 	eStore := memory.NewEvents()
 	xStore := memory.NewExperiments()
 
-	fSvc := appflags.New(fStore, aud, nil, appflags.NewHub())
-	eSvc := appevents.New(eStore, nil, nil, nil, memory.IDs("ev"), aud)
-	xSvc := appexp.New(xStore, eStore, aud, nil, memory.IDs("exp"))
+	h := &Harness{
+		OpKey: opKey, AppKey: appKey, ReadKey: readKey,
+		Flags:  appflags.New(fStore, aud, nil, appflags.NewHub()),
+		Events: appevents.New(eStore, nil, nil, nil, memory.IDs("ev"), aud),
+	}
+	h.Exps = appexp.New(xStore, eStore, aud, nil, memory.IDs("exp"))
+	defer func() {
+		if err != nil {
+			h.Close()
+		}
+	}()
 
-	auth := rpc.NewAuth([]string{appID}, map[string][]string{appID: {appKey}}, map[string]map[string][]string{appID: {"staging": {readKey}}}, map[string]string{"ops": opKey}, nil)
-
-	var lc net.ListenConfig
-	lis, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	key, err := seal.GenerateKey("ES256")
 	if err != nil {
 		return nil, err
 	}
-	unary, _ := mw.ServerChain(rpc.Middleware(auth, slog.New(slog.DiscardHandler))...)
-	public := func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
-		resp, err := handler(ctx, req)
-		return resp, transrpc.Public(err)
+	ring, err := seal.NewKeyRing(key)
+	if err != nil {
+		return nil, err
 	}
-	gs := grpc.NewServer(grpc.ChainUnaryInterceptor(append([]grpc.UnaryServerInterceptor{public}, unary...)...))
-	mastv1.RegisterFlagServiceServer(gs, &rpc.Flags{Service: fSvc, Auth: auth})
-	mastv1.RegisterEventServiceServer(gs, &rpc.Events{Service: eSvc, Auth: auth})
-	mastv1.RegisterExperimentServiceServer(gs, &rpc.Experiments{Service: xSvc, Auth: auth})
-	go func() { _ = gs.Serve(lis) }()
+	keys := http.NewServeMux()
+	keys.Handle("GET /.well-known/jwks.json", ring.Handler(time.Minute))
+	h.ward = httptest.NewServer(keys)
+	if h.signer, err = seal.NewSigner(seal.SignerConfig{Issuer: h.ward.URL, Keys: ring, Type: seal.AccessTokenType}); err != nil {
+		return nil, err
+	}
+	apps := []string{appID, "other"}
+	verifier, err := ward.NewVerifier(ward.VerifierConfig{Issuer: h.ward.URL, Apps: append([]string{ConsoleApp}, apps...)})
+	if err != nil {
+		return nil, err
+	}
 
-	edgeHandler := &edge.Handler{Flags: fSvc, AllowedApps: []string{appID}, AllowedOrigins: []string{"*"}}
-	edgeIngester := &edge.Ingester{Events: eSvc, Base: edgeHandler}
-	mux := http.NewServeMux()
-	edgeHandler.Register(mux, edgeIngester)
-	es := httptest.NewServer(mux)
+	auth := rpc.NewAuth(apps, map[string][]string{appID: {appKey}}, map[string]map[string][]string{appID: {"staging": {readKey}}}, map[string]string{"ops": opKey}, verifier)
+	auth.ConsoleApp = ConsoleApp
 
-	return &Harness{
-		GRPCAddr: lis.Addr().String(),
-		EdgeURL:  es.URL,
-		OpKey:    opKey,
-		AppKey:   appKey,
-		ReadKey:  readKey,
-		Flags:    fSvc,
-		Events:   eSvc,
-		Exps:     xSvc,
-		grpcSrv:  gs,
-		edgeSrv:  es,
-	}, nil
+	edgeHandler := &edge.Handler{Flags: h.Flags, Verifier: verifier, AllowedApps: apps, AllowedOrigins: []string{"*"}}
+	edges := http.NewServeMux()
+	edgeHandler.Register(edges, &edge.Ingester{Events: h.Events, Base: edgeHandler})
+	consoles := &console.Handler{
+		Auth:     auth,
+		Login:    &console.Login{Issuer: h.ward.URL, ClientID: ConsoleApp},
+		Settings: func(string) console.Settings { return console.Settings{} },
+		Envs:     func(context.Context, string) ([]string, error) { return nil, nil },
+		Logger:   slog.New(slog.DiscardHandler),
+	}
+	h.server = rest.NewServer(rest.ServerOptions{
+		GRPCAddr: "127.0.0.1:0", HTTPAddr: "127.0.0.1:0",
+		Logger:     slog.New(slog.DiscardHandler),
+		Middleware: rpc.Middleware(auth, slog.New(slog.DiscardHandler)),
+		HTTPMiddleware: []func(http.Handler) http.Handler{
+			func(next http.Handler) http.Handler {
+				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if strings.HasPrefix(r.URL.Path, "/v1/edge/") {
+						edges.ServeHTTP(w, r)
+						return
+					}
+					next.ServeHTTP(w, r)
+				})
+			},
+			consoles.Wrap,
+		},
+	})
+	for _, register := range []func() error{
+		func() error {
+			return mastv1.RegisterFlagServiceTrans(h.server.Gateway(), &rpc.Flags{Service: h.Flags, Auth: auth})
+		},
+		func() error {
+			return mastv1.RegisterEventServiceTrans(h.server.Gateway(), &rpc.Events{Service: h.Events, Auth: auth})
+		},
+		func() error {
+			return mastv1.RegisterExperimentServiceTrans(h.server.Gateway(), &rpc.Experiments{Service: h.Exps, Auth: auth})
+		},
+		func() error { return h.server.Start(context.Background()) },
+	} {
+		if err := register(); err != nil {
+			return nil, err
+		}
+	}
+	h.GRPCAddr = h.server.GRPCAddr().String()
+	h.HTTPURL = "http://" + h.server.HTTPAddr().String()
+	h.EdgeURL = h.HTTPURL
+	return h, nil
+}
+
+// Token returns an access token as ward gives it to user of app, with their
+// roles there.
+func (h *Harness) Token(app, user string, roles ...string) (string, error) {
+	return h.signer.Sign(context.Background(), seal.Token{Subject: user, Audience: []string{app}, Extra: map[string]any{"roles": roles}})
 }
 
 // Close shuts down the test servers.
 func (h *Harness) Close() {
-	h.grpcSrv.Stop()
-	h.edgeSrv.Close()
+	if h.server != nil {
+		_ = h.server.Close()
+	}
+	if h.ward != nil {
+		h.ward.Close()
+	}
 }
 
 // DialGRPC opens an insecure gRPC connection authenticated with key.

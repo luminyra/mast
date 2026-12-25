@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strings"
 
-	mastv1 "github.com/luminyra/mast/api/gen/go/mast/v1"
 	appflags "github.com/luminyra/mast/internal/application/flags"
 	"github.com/luminyra/trans"
 	"github.com/luminyra/trans/rpc/mw"
@@ -28,7 +27,8 @@ var (
 	errForbidden       = ErrorDomain.Error(trans.PermissionDenied, "MAST_FORBIDDEN", "You do not have permission for this app or action.")
 	errReadOnly        = ErrorDomain.Error(trans.PermissionDenied, "MAST_READ_ONLY_KEY", "This key is read-only: it syncs and evaluates published flags and reports events and instances, and does nothing else.")
 	errOtherEnv        = ErrorDomain.Error(trans.PermissionDenied, "MAST_KEY_ENVIRONMENT", "This read-only key belongs to another environment.")
-	errNoRole          = ErrorDomain.Error(trans.PermissionDenied, "MAST_NO_ROLE", "Your ward account has none of the roles viewer, editor and publisher in this app.")
+	errNoRole          = ErrorDomain.Error(trans.PermissionDenied, "MAST_NO_ROLE", "Your ward account has none of the roles viewer, editor and publisher in mast's console app.")
+	errOtherUser       = ErrorDomain.Error(trans.PermissionDenied, "MAST_OTHER_USER", "An access token is for its own user alone: leave out whom the request is about. Of the caller, only platform and client_version may be set.")
 )
 
 // ToPublic maps mast domain errors onto trans status codes and public messages.
@@ -40,17 +40,6 @@ var ToPublic = ErrorDomain.MapCodes(map[string]trans.Code{
 	"MAST_UNAVAILABLE":      trans.Unavailable,
 })
 
-// readKeyMethods are the RPCs open to a read-only key. Each checks the app and
-// the environment with RequireSync.
-var readKeyMethods = []string{
-	mastv1.FlagService_PollRelease_FullMethodName,
-	mastv1.FlagService_Snapshot_FullMethodName,
-	mastv1.FlagService_Evaluate_FullMethodName,
-	mastv1.FlagService_ReportInstance_FullMethodName,
-	mastv1.EventService_IngestEvents_FullMethodName,
-	mastv1.EventService_AliasIdentity_FullMethodName,
-}
-
 type principalKey struct{}
 
 // Principal represents an authenticated caller: operator key, per-app key, or ward user.
@@ -60,18 +49,26 @@ type Principal struct {
 	Name     string // what to call a ward user: their username or email
 	AppID    string
 	Env      string // the only one of a read_key
-	Roles    []string
+	Role     string // of a user in mast: "viewer", "editor", "publisher" or none
 	Operator bool
+	User     ward.Identity // of a user
 }
 
-func userPrincipal(id ward.Identity) Principal {
-	return Principal{
+// userPrincipal is the principal of a ward user. Roles belong to the app that
+// ward gave them in, whatever their names: only those of the console's app
+// are roles in mast.
+func (a *Auth) userPrincipal(id ward.Identity) Principal {
+	p := Principal{
 		Kind:  "user",
 		ID:    id.UserID,
 		Name:  cmp.Or(id.Username, id.Email, id.UserID),
 		AppID: id.AppID,
-		Roles: id.Roles,
+		User:  id,
 	}
+	if a.ConsoleApp != "" && id.AppID == a.ConsoleApp {
+		p.Role = roleOf(id.Roles)
+	}
+	return p
 }
 
 // Caller is who a console session belongs to: their name, their strongest
@@ -90,8 +87,8 @@ type Caller struct {
 type Auth struct {
 	Apps     []string
 	Verifier *ward.Verifier
-	// ConsoleApp is the ward app of the web console. The console roles its
-	// users hold in it count in every app mast serves.
+	// ConsoleApp is the ward app of the web console. The roles its users
+	// hold in it count in every app mast serves, and no other app's do in any.
 	ConsoleApp string
 
 	appHashes  map[[sha256.Size]byte]string
@@ -172,84 +169,93 @@ func (a *Auth) Authenticate(ctx context.Context, authorization string) (context.
 		return ctx, err
 	}
 	if id, ok := ward.FromContext(ctx); ok {
-		return context.WithValue(ctx, principalKey{}, userPrincipal(id)), nil
+		return context.WithValue(ctx, principalKey{}, a.userPrincipal(id)), nil
 	}
 	return ctx, errUnauthenticated
 }
 
-// Authorize fits trans mw.Authorize. It refuses a read-only key every RPC but
-// readKeyMethods, new ones included; app and role checks happen per RPC.
+// Authorize fits trans mw.Authorize. It refuses, before the handler, an RPC
+// that Methods does not list, a read-only key those not open to it, and a
+// user those that neither their role nor being the app's user opens. Require
+// checks the rest, which is in the request.
 func (a *Auth) Authorize(ctx context.Context, _ ...string) error {
-	if p, _ := ctx.Value(principalKey{}).(Principal); p.Kind == "read_key" {
-		if method, _ := grpc.Method(ctx); !slices.Contains(readKeyMethods, method) {
-			return errReadOnly
-		}
-	}
-	return nil
-}
-
-// RequireApp verifies the caller is allowed to operate on appID and returns the audit Actor.
-// writeRole optionally names a console role ("editor", "publisher") required for ward users.
-// It refuses read-only keys, whatever the role: RequireSync is for what they may do.
-func (a *Auth) RequireApp(ctx context.Context, appID string, writeRole string) (appflags.Actor, error) {
-	if len(a.Apps) > 0 && !slices.Contains(a.Apps, appID) {
-		return appflags.Actor{}, errForbidden
-	}
 	p, ok := ctx.Value(principalKey{}).(Principal)
 	if !ok {
-		return appflags.Actor{}, errUnauthenticated
+		return errUnauthenticated
 	}
-	if p.Operator {
-		return appflags.Actor{Kind: "user", ID: p.ID}, nil
-	}
-	if p.Kind == "app_key" {
-		if p.AppID != appID {
-			return appflags.Actor{}, errForbidden
-		}
-		return appflags.Actor{Kind: "service", ID: p.ID}, nil
-	}
-	if p.Kind == "read_key" {
-		if p.AppID != appID {
-			return appflags.Actor{}, errForbidden
-		}
-		return appflags.Actor{}, errReadOnly
-	}
-	// Ward user.
-	console := a.ConsoleApp != "" && p.AppID == a.ConsoleApp
-	if p.AppID != "" && p.AppID != appID && !console && !slices.Contains(p.Roles, "operator") {
-		return appflags.Actor{}, errForbidden
-	}
-	if writeRole == "" && console && p.AppID != appID {
-		// The console signs its users in for its own app, so signing in
-		// alone says nothing about another app.
-		writeRole = "viewer"
-	}
-	if writeRole != "" && !hasConsoleRole(p.Roles, writeRole) {
-		return appflags.Actor{}, errForbidden
-	}
-	return appflags.Actor{Kind: "user", ID: p.ID}, nil
-}
-
-// RequireSync is RequireApp for the calls with which a backend syncs and
-// evaluates flags and reports. A read-only key may make them too, in its own
-// app and in envs, all of which must be its environment.
-func (a *Auth) RequireSync(ctx context.Context, appID, role string, envs ...string) error {
-	p, _ := ctx.Value(principalKey{}).(Principal)
-	if p.Kind != "read_key" || p.AppID != appID {
-		_, err := a.RequireApp(ctx, appID, role)
-		return err
-	}
-	for _, env := range envs {
-		if env != p.Env {
-			return errOtherEnv
-		}
+	method, _ := grpc.Method(ctx)
+	need, listed := Methods[method]
+	switch {
+	case !listed:
+		return errForbidden
+	case p.Kind == "read_key" && !need.ReadKey:
+		return errReadOnly
+	case p.Kind == "user" && !need.Own && !covers(p.Role, need.Role):
+		return errForbidden
 	}
 	return nil
 }
 
-// Caller returns who sent the request of ctx and what they may do. A ward
-// user without a console role is refused, and so is a read-only key.
-func (a *Auth) Caller(ctx context.Context) (Caller, error) {
+// Grant is a call that Require let through.
+type Grant struct {
+	// Actor is the caller, for the audit log.
+	Actor appflags.Actor
+	// Own is set for a user of the app who has no role for the call. The
+	// request must then be about them, and see no more than is theirs.
+	Own *ward.Identity
+	// ReadKey is set for a read-only key.
+	ReadKey bool
+}
+
+// Require checks that the caller may make the RPC of ctx, as Methods says,
+// about appID and envs.
+func (a *Auth) Require(ctx context.Context, appID string, envs ...string) (Grant, error) {
+	method, _ := grpc.Method(ctx)
+	return a.Check(ctx, Methods[method], appID, envs...)
+}
+
+// Check is Require for a call that is no RPC, open to those in need. A
+// read-only key is held to envs, all of which must be its own.
+func (a *Auth) Check(ctx context.Context, need Access, appID string, envs ...string) (Grant, error) {
+	p, ok := ctx.Value(principalKey{}).(Principal)
+	if !ok {
+		return Grant{}, errUnauthenticated
+	}
+	if need.Role == "" || len(a.Apps) > 0 && !slices.Contains(a.Apps, appID) {
+		return Grant{}, errForbidden
+	}
+	switch {
+	case p.Operator:
+		return Grant{Actor: appflags.Actor{Kind: "user", ID: p.ID}}, nil
+	case p.Kind == "user":
+		g := Grant{Actor: appflags.Actor{Kind: "user", ID: p.ID}}
+		if covers(p.Role, need.Role) {
+			return g, nil
+		}
+		if need.Own && p.ID != "" && p.AppID == appID {
+			g.Own = &p.User
+			return g, nil
+		}
+	case p.AppID != appID:
+	case p.Kind == "app_key":
+		return Grant{Actor: appflags.Actor{Kind: "service", ID: p.ID}}, nil
+	case p.Kind == "read_key":
+		if !need.ReadKey {
+			return Grant{}, errReadOnly
+		}
+		for _, env := range envs {
+			if env != p.Env {
+				return Grant{}, errOtherEnv
+			}
+		}
+		return Grant{Actor: appflags.Actor{Kind: "service", ID: p.ID}, ReadKey: true}, nil
+	}
+	return Grant{}, errForbidden
+}
+
+// Caller returns who sent the request of ctx, who must have role at least, and
+// what they may do. A read-only key is refused.
+func (a *Auth) Caller(ctx context.Context, role string) (Caller, error) {
 	p, ok := ctx.Value(principalKey{}).(Principal)
 	if !ok {
 		return Caller{}, errUnauthenticated
@@ -262,35 +268,13 @@ func (a *Auth) Caller(ctx context.Context) (Caller, error) {
 	case "read_key":
 		return Caller{}, errReadOnly
 	}
-	c := Caller{ID: p.ID, Name: p.Name, Via: "ward", Apps: []string{p.AppID}}
-	if p.AppID == a.ConsoleApp || slices.Contains(p.Roles, "operator") {
-		c.Apps = slices.Clone(a.Apps)
+	if p.Role == "" {
+		return Caller{}, errNoRole
 	}
-	for _, role := range []string{"publisher", "editor", "viewer"} {
-		if hasConsoleRole(p.Roles, role) {
-			c.Role = role
-			return c, nil
-		}
+	if !covers(p.Role, role) {
+		return Caller{}, errForbidden
 	}
-	return Caller{}, errNoRole
-}
-
-func hasConsoleRole(roles []string, needed string) bool {
-	if len(roles) == 0 {
-		return false
-	}
-	for _, r := range roles {
-		if r == "operator" || r == "admin" || r == "publisher" {
-			return true
-		}
-		if needed == "editor" && r == "editor" {
-			return true
-		}
-		if needed == "viewer" && (r == "viewer" || r == "editor") {
-			return true
-		}
-	}
-	return false
+	return Caller{ID: p.ID, Name: p.Name, Role: p.Role, Via: "ward", Apps: slices.Clone(a.Apps)}, nil
 }
 
 func matchHash[V any](table map[[sha256.Size]byte]V, secret string) (V, bool) {
@@ -311,8 +295,10 @@ func Middleware(auth *Auth, logger *slog.Logger) []mw.Server {
 		mw.Log(logger, mw.LogConfig{}),
 		// mw.Authorize hides the error of its check behind a general one.
 		mw.MapErrors(func(err error) error {
-			if errors.Is(err, errReadOnly) {
-				return errReadOnly
+			for _, known := range []error{errReadOnly, errForbidden} {
+				if errors.Is(err, known) {
+					return known
+				}
 			}
 			return err
 		}),

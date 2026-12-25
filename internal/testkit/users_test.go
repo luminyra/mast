@@ -1,0 +1,340 @@
+package testkit_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"maps"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+
+	mastv1 "github.com/luminyra/mast/api/gen/go/mast/v1"
+	"github.com/luminyra/mast/internal/port/console"
+	"github.com/luminyra/mast/internal/port/edge"
+	"github.com/luminyra/mast/internal/port/rpc"
+	"github.com/luminyra/mast/internal/testkit"
+	"google.golang.org/genproto/googleapis/api/annotations"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/types/dynamicpb"
+)
+
+// whoMay says who may call what, next to operators and the app's mk_ keys,
+// which may call all: the console's users from the role on, "key" the
+// read-only keys, and "own" every user of the app, about themselves. It is
+// written out again here, so that changing who may do what takes two edits,
+// and one that is missing here fails.
+var whoMay = map[string]string{
+	"FlagService/GetDraft":        "viewer",
+	"FlagService/DiffDraft":       "viewer",
+	"FlagService/PutDraft":        "editor",
+	"FlagService/DiscardDraft":    "editor",
+	"FlagService/GetRelease":      "viewer",
+	"FlagService/ListReleases":    "viewer",
+	"FlagService/PublishRelease":  "publisher",
+	"FlagService/RollbackRelease": "publisher",
+	"FlagService/KillFlag":        "publisher",
+	"FlagService/PollRelease":     "viewer key",
+	"FlagService/Evaluate":        "viewer key",
+	"FlagService/Snapshot":        "viewer key own",
+	"FlagService/ReportInstance":  "editor key",
+	"FlagService/ListInstances":   "viewer",
+	"FlagService/ListAudit":       "viewer",
+
+	"EventService/IngestEvents":      "editor key own",
+	"EventService/AliasIdentity":     "editor key own",
+	"EventService/ListRecentEvents":  "viewer",
+	"EventService/ListIngestErrors":  "viewer",
+	"EventService/QueryMetricSeries": "viewer",
+	"EventService/ListSchemas":       "viewer",
+	"EventService/RegisterSchema":    "editor",
+	"EventService/DeleteSchema":      "editor",
+
+	"ExperimentService/GetExperiment":        "viewer",
+	"ExperimentService/ListExperiments":      "viewer",
+	"ExperimentService/GetExperimentResults": "viewer",
+	"ExperimentService/CreateExperiment":     "editor",
+	"ExperimentService/StartExperiment":      "publisher",
+	"ExperimentService/PauseExperiment":      "publisher",
+	"ExperimentService/ConcludeExperiment":   "publisher",
+
+	"GET /v1/login":                  "everybody",
+	"GET /v1/me":                     "viewer",
+	"GET /v1/apps/{app_id}/settings": "viewer",
+
+	// These treat whoever comes without a token of the app's as nobody known.
+	"GET /v1/edge/apps/{app_id}/envs/{env}/snapshot":     "everybody",
+	"OPTIONS /v1/edge/apps/{app_id}/envs/{env}/snapshot": "everybody",
+	"POST /v1/edge/apps/{app_id}/events":                 "everybody",
+	"OPTIONS /v1/edge/apps/{app_id}/events":              "everybody",
+}
+
+const rules = `{"flags":{"pay":{"description":"for the server alone","default":"off","rules":[{"id":"vip","subjects":["u-bob"],"serve":"on"}]},"internal":{"server_only":true,"default":"on"}}}`
+
+func ask(t *testing.T, h *testkit.Harness, method, path, credential, body string) (int, string) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), method, h.HTTPURL+path, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if credential != "" {
+		req.Header.Set("Authorization", "Bearer "+credential)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	return resp.StatusCode, read(t, resp.Body)
+}
+
+func token(t *testing.T, h *testkit.Harness, app, user string, roles ...string) string {
+	t.Helper()
+	s, err := h.Token(app, user, roles...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func publish(t *testing.T, h *testkit.Harness, env string) {
+	t.Helper()
+	doc, err := json.Marshal(rules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, body := ask(t, h, "POST", "/v1/apps/demo/envs/"+env+"/releases", h.OpKey, `{"documentJson":`+string(doc)+`}`); code != http.StatusOK {
+		t.Fatal(code, body)
+	}
+}
+
+// caller is one who calls everything about the app demo in staging.
+type caller struct {
+	name, credential string
+	role             string // the strongest in mast; "all" may do everything
+	key, own         bool
+}
+
+func (c caller) may(rule string) bool {
+	order := []string{"viewer", "editor", "publisher", "all"}
+	words := strings.Fields(rule)
+	if len(words) == 0 {
+		return false
+	}
+	return rule == "everybody" || slices.Index(order, c.role) >= slices.Index(order, words[0]) ||
+		c.key && slices.Contains(words, "key") || c.own && slices.Contains(words, "own")
+}
+
+func callers(t *testing.T, h *testkit.Harness) []caller {
+	return []caller{
+		{name: "an operator", credential: h.OpKey, role: "all"},
+		{name: "the app's key", credential: h.AppKey, role: "all"},
+		{name: "a read-only key", credential: h.ReadKey, key: true},
+		{name: "a publisher", credential: token(t, h, testkit.ConsoleApp, "u-1", "publisher"), role: "publisher"},
+		{name: "an admin", credential: token(t, h, testkit.ConsoleApp, "u-1", "admin"), role: "publisher"},
+		{name: "an editor", credential: token(t, h, testkit.ConsoleApp, "u-1", "viewer", "editor"), role: "editor"},
+		{name: "a viewer", credential: token(t, h, testkit.ConsoleApp, "u-1", "viewer"), role: "viewer"},
+		{name: "a console user without a role", credential: token(t, h, testkit.ConsoleApp, "u-1", "ward.admin")},
+		{name: "a user", credential: token(t, h, "demo", "u-ann"), own: true},
+		{name: "a user whose app has such roles too", credential: token(t, h, "demo", "u-ann", "viewer", "editor", "publisher", "admin", "operator"), own: true},
+		{name: "another app's publisher", credential: token(t, h, "other", "u-ann", "publisher", "admin", "operator")},
+		{name: "nobody"},
+	}
+}
+
+// Every call there is, over gRPC and HTTP, by everybody there is. One that is
+// not in whoMay fails, and so does an RPC that rpc.Methods does not have.
+func TestWhoMayCallWhat(t *testing.T) {
+	h, _, _ := start(t)
+	publish(t, h, "staging") // for PollRelease not to wait
+	conn, err := grpc.NewClient(h.GRPCAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	everybody := callers(t, h)
+	seen := map[string]bool{}
+	rule := func(name string) string {
+		seen[name] = true
+		if whoMay[name] == "" {
+			t.Errorf("%s is not in whoMay: say who may call it", name)
+		}
+		return whoMay[name]
+	}
+	overHTTP := func(c caller, pattern, rule, body string) {
+		method, path, _ := strings.Cut(pattern, " ")
+		path = strings.NewReplacer("{app_id}", "demo", "{env}", "staging", "{version}", "1").Replace(path)
+		code, answer := ask(t, h, method, strings.NewReplacer("{", "", "}", "").Replace(path), c.credential, body)
+		if refused := code == http.StatusUnauthorized || code == http.StatusForbidden; refused == c.may(rule) {
+			t.Errorf("%s by %s = %d %s, want allowed %v", pattern, c.name, code, answer, c.may(rule))
+		}
+	}
+
+	rpcs := 0
+	for _, file := range []protoreflect.FileDescriptor{mastv1.File_mast_v1_flag_proto, mastv1.File_mast_v1_event_proto, mastv1.File_mast_v1_experiment_proto} {
+		for i := range file.Services().Len() {
+			service := file.Services().Get(i)
+			for j := range service.Methods().Len() {
+				method := service.Methods().Get(j)
+				full := "/" + string(service.FullName()) + "/" + string(method.Name())
+				if rpc.Methods[full].Role == "" {
+					t.Errorf("%s is not in rpc.Methods", full)
+				}
+				rpcs++
+				rule := rule(string(service.Name()) + "/" + string(method.Name()))
+				in := dynamicpb.NewMessage(method.Input())
+				for name, value := range map[protoreflect.Name]string{"app_id": "demo", "env": "staging"} {
+					if f := method.Input().Fields().ByName(name); f != nil {
+						in.Set(f, protoreflect.ValueOf(value))
+					}
+				}
+				for _, c := range everybody {
+					ctx := metadata.AppendToOutgoingContext(t.Context(), "authorization", "Bearer "+c.credential)
+					err := conn.Invoke(ctx, full, in, dynamicpb.NewMessage(method.Output()))
+					code := status.Code(err)
+					if refused := code == codes.PermissionDenied || code == codes.Unauthenticated; refused == c.may(rule) {
+						t.Errorf("%s by %s = %v, want allowed %v", full, c.name, err, c.may(rule))
+					}
+					pattern, body := route(t, method)
+					overHTTP(c, pattern, rule, body)
+				}
+			}
+		}
+	}
+	if rpcs != len(rpc.Methods) {
+		t.Errorf("%d RPCs called and %d in rpc.Methods", rpcs, len(rpc.Methods))
+	}
+	for pattern := range console.Routes {
+		for _, c := range everybody {
+			overHTTP(c, pattern, rule(pattern), "")
+		}
+	}
+	for pattern := range (&edge.Handler{}).Routes(&edge.Ingester{}) {
+		for _, c := range everybody {
+			if c.key || c.role == "all" {
+				continue // The edge knows no keys.
+			}
+			overHTTP(c, pattern, rule(pattern), "{}")
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(whoMay)) {
+		if !seen[name] {
+			t.Errorf("%s is in whoMay, but does not exist", name)
+		}
+	}
+}
+
+// route is the HTTP method and path of an RPC, and a body when it takes one.
+func route(t *testing.T, method protoreflect.MethodDescriptor) (pattern, body string) {
+	t.Helper()
+	rule, _ := proto.GetExtension(method.Options(), annotations.E_Http).(*annotations.HttpRule)
+	if rule.GetBody() != "" {
+		body = "{}"
+	}
+	switch p := rule.GetPattern().(type) {
+	case *annotations.HttpRule_Get:
+		return "GET " + p.Get, body
+	case *annotations.HttpRule_Put:
+		return "PUT " + p.Put, body
+	case *annotations.HttpRule_Post:
+		return "POST " + p.Post, body
+	case *annotations.HttpRule_Delete:
+		return "DELETE " + p.Delete, body
+	default:
+		t.Fatalf("%s has no HTTP path", method.FullName())
+		return "", ""
+	}
+}
+
+// A user without a role in mast gets what is theirs, and cannot name another.
+func TestUsersActForThemselves(t *testing.T) {
+	h, _, _ := start(t)
+	publish(t, h, "prod")
+	ann, bob := token(t, h, "demo", "u-ann", "beta"), token(t, h, "demo", "u-bob")
+	const snapshot, ingest, alias, edges = "/v1/apps/demo/envs/prod:snapshot", "/v1/apps/demo/events:ingest", "/v1/apps/demo/identities:alias", "/v1/edge/apps/demo/events"
+	for _, tt := range []struct {
+		name, path, credential, body string
+		code                         int
+		want                         string
+	}{
+		{"her flags", snapshot, ann, `{}`, 200, `"valueJson":"false"`},
+		{"his flags", snapshot, bob, `{}`, 200, `"valueJson":"true"`},
+		{"her flags, by name", snapshot, ann, `{"caller":{"subject":"u-ann","app":"demo","platform":"web","clientVersion":"1.2.3"}}`, 200, `"valueJson":"false"`},
+		{"his flags to her", snapshot, ann, `{"caller":{"subject":"u-bob"}}`, 403, "MAST_OTHER_USER"},
+		{"another organization's flags", snapshot, ann, `{"caller":{"org":"acme"}}`, 403, "MAST_OTHER_USER"},
+		{"another app's flags", snapshot, ann, `{"caller":{"app":"other"}}`, 403, "MAST_OTHER_USER"},
+		{"flags of a role", snapshot, ann, `{"caller":{"roles":["staff"]}}`, 403, "MAST_OTHER_USER"},
+		{"flags of a role in an organization", snapshot, ann, `{"caller":{"orgRoles":["owner"]}}`, 403, "MAST_OTHER_USER"},
+		{"flags of a scope", snapshot, ann, `{"caller":{"scopes":["x"]}}`, 403, "MAST_OTHER_USER"},
+		{"flags of an authentication method", snapshot, ann, `{"caller":{"authMethod":"api_key"}}`, 403, "MAST_OTHER_USER"},
+		{"flags of an attribute", snapshot, ann, `{"caller":{"attrs":{"plan":"pro"}}}`, 403, "MAST_OTHER_USER"},
+		{"events", ingest, ann, `{"events":[{"eventId":"1","name":"viewed"},{"eventId":"2","name":"viewed","subjectId":"u-ann","anonymousId":"a-1"}]}`, 200, `"accepted":2`},
+		{"events of another", ingest, ann, `{"events":[{"eventId":"3","name":"viewed"},{"eventId":"4","name":"viewed","subjectId":"u-bob"},{"eventId":"5","name":"viewed","orgId":"acme"}]}`, 200, `"rejected":2`},
+		{"events at the edge", edges, ann, `{"events":[{"event_id":"6","name":"viewed"},{"event_id":"7","name":"viewed","subject_id":"u-ann"}]}`, 202, `"accepted":2`},
+		{"events of another at the edge", edges, ann, `{"events":[{"event_id":"8","name":"viewed","subject_id":"u-bob"},{"event_id":"9","name":"viewed","org_id":"acme"}]}`, 202, `"rejected":2`},
+		{"nobody's events", edges, "", `{"events":[{"event_id":"10","name":"viewed","anonymous_id":"a-2"}]}`, 202, `"accepted":1`},
+		{"a user's events from nobody", edges, "", `{"events":[{"event_id":"11","name":"viewed","subject_id":"u-bob","anonymous_id":"a-2"}]}`, 202, `"rejected":1`},
+		{"a user's events from another app's", edges, token(t, h, "other", "u-bob"), `{"events":[{"event_id":"12","name":"viewed","subject_id":"u-bob"}]}`, 202, `"rejected":1`},
+		{"events with a token that does not hold", edges, "expired", `{"events":[{"event_id":"13","name":"viewed","anonymous_id":"a-2"}]}`, 401, "access token"},
+		{"her anonymous ID", alias, ann, `{"anonymousId":"a-3"}`, 200, `"linked":true`},
+		{"her anonymous ID again, by name", alias, ann, `{"anonymousId":"a-3","subjectId":"u-ann"}`, 200, `"linked":true`},
+		{"an anonymous ID for him", alias, ann, `{"anonymousId":"a-4","subjectId":"u-bob"}`, 403, "MAST_OTHER_USER"},
+		{"her anonymous ID for himself", alias, bob, `{"anonymousId":"a-3"}`, 409, "MAST_CONFLICT"},
+		{"her anonymous ID for him, by the backend", alias, h.AppKey, `{"anonymousId":"a-3","subjectId":"u-bob"}`, 200, `"linked":true`},
+	} {
+		code, body := ask(t, h, http.MethodPost, tt.path, tt.credential, tt.body)
+		if code != tt.code || !strings.Contains(strings.ReplaceAll(body, " ", ""), strings.ReplaceAll(tt.want, " ", "")) {
+			t.Errorf("%s = %d %s, want %d %s", tt.name, code, body, tt.code, tt.want)
+		}
+		if strings.Contains(body, "vip") || strings.Contains(body, "server alone") || strings.Contains(body, "internal") {
+			t.Errorf("%s shows the rules: %s", tt.name, body)
+		}
+	}
+
+	_, list := ask(t, h, http.MethodGet, "/v1/apps/demo/events?env=prod&limit=100", h.OpKey, "")
+	var stored struct {
+		Events []struct{ EventID, SubjectID, AnonymousID string }
+	}
+	if err := json.Unmarshal([]byte(list), &stored); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, ev := range stored.Events {
+		got[ev.EventID] = ev.SubjectID
+	}
+	want := map[string]string{"1": "u-ann", "2": "u-ann", "3": "u-ann", "6": "u-ann", "7": "u-ann", "10": ""}
+	if !maps.Equal(got, want) {
+		t.Errorf("stored %v, want %v", got, want)
+	}
+}
+
+// The same user, version and platform have the same flags at both ways in.
+func TestSnapshotsAgree(t *testing.T) {
+	h, _, _ := start(t)
+	publish(t, h, "prod")
+	for user, want := range map[string]string{"u-ann": "false", "u-bob": "true"} {
+		credential := token(t, h, "demo", user)
+		_, body := ask(t, h, http.MethodPost, "/v1/apps/demo/envs/prod:snapshot", credential, `{}`)
+		// The ID in the address is of nobody signed in, and counts for nothing.
+		_, edge := ask(t, h, http.MethodGet, "/v1/edge/apps/demo/envs/prod/snapshot?anonymous_id=u-bob", credential, "")
+		var a struct {
+			Etag  string
+			Flags map[string]struct{ ValueJSON string }
+		}
+		var b struct {
+			Etag  string
+			Flags map[string]struct{ Value any }
+		}
+		if json.Unmarshal([]byte(body), &a) != nil || json.Unmarshal([]byte(edge), &b) != nil || a.Etag == "" || a.Etag != b.Etag ||
+			a.Flags["pay"].ValueJSON != want || fmt.Sprint(b.Flags["pay"].Value) != want {
+			t.Errorf("%s: %s and at the edge %s", user, body, edge)
+		}
+	}
+}

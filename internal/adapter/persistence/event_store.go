@@ -212,6 +212,20 @@ func (s *EventStore) UpsertAlias(ctx context.Context, a domain.Alias) error {
 	return err
 }
 
+func (s *EventStore) ClaimAlias(ctx context.Context, a domain.Alias) (bool, error) {
+	res, err := s.db.Exec(ctx, `
+		INSERT INTO identity_aliases (app_id, anonymous_id, subject_id, created_at)
+		VALUES (@app, @anon, @subj, @at)
+		ON CONFLICT (app_id, anonymous_id) DO UPDATE SET subject_id = EXCLUDED.subject_id
+		WHERE identity_aliases.subject_id = EXCLUDED.subject_id`,
+		cask.Args{"app": a.AppID, "anon": a.AnonymousID, "subj": a.SubjectID, "at": a.CreatedAt})
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
 func (s *EventStore) ResolveAliases(ctx context.Context, appID string, anonymousIDs []string) (map[string]string, error) {
 	type row struct {
 		AnonymousID string `db:"anonymous_id"`

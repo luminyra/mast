@@ -17,6 +17,16 @@ All notable changes to mast are documented in this file.
 
 ### Changed
 
+- **Breaking:** a ward user without a role in mast gets and reports only what is their own ([who may do what](README.md#who-may-do-what)). With a token of the app they could read an environment's rules through `…/sync`, with the user IDs and descriptions in them, report events and link anonymous IDs in the name of others, and list made-up backends. Now:
+  - `PollRelease` (`…/sync`) and `ReportInstance` fail with `MAST_FORBIDDEN`. Call them with an `mr_` key, as the Go SDK does.
+  - `Snapshot` is of the token's user. A `caller` that names another subject, organization or app, or any roles, scopes, authentication method or attributes, fails with `MAST_OTHER_USER`. Leave out all but `platform` and `client_version`; for flags that depend on attributes, ask from the backend with a key.
+  - `IngestEvents` puts the token's user and organization on events, and rejects those that name another. Report events about other users from the backend with a key.
+  - `AliasIdentity` links to the token's user, fails with `MAST_OTHER_USER` for another, and with `MAST_CONFLICT` when the anonymous ID is another user's already.
+- **Breaking:** the edge endpoint for events takes a `subject_id` or an `org_id` only with the access token of that user, and rejects other events that have one. It took any without a token, and put the token's user on events that named another. Without a token send `anonymous_id` alone, or report from the backend. Events queued for a user should go before they sign out.
+- **Breaking:** the edge endpoint for events answers 401 to a token that does not hold, and 503 when ward's keys cannot be had, in place of taking the events as nobody's. Get a new token and send them again.
+- **Breaking:** the roles `viewer`, `editor`, `publisher`, `admin` and `operator` count in mast only when they were given in the ward app of `auth.console_app`, for every app as before. mast went by the name alone, so that a `publisher` of any app it served could publish that app's flags and open the console, and an `operator` could do so in all. Give those who manage flags a role in the console's app. Without `auth.console_app`, only keys manage.
+- **Breaking:** a `viewer` can no longer report events and instances or link anonymous IDs, which takes an `editor`.
+- An RPC or an endpoint of the console whose callers are not declared is refused to everybody.
 - Events that apps report, over gRPC, HTTP or the edge endpoints, are rejected when their `event_id` starts with `ward:`, `till:` or `lark:`, or their `source` with `platform:`, whatever the case, and with space before it or invisible characters in it too. An app could pass its own events off as the platform's, or take the ID of a payment, whose event mast then dropped as sent twice. Names such as `till.payment.succeeded` stay free to use.
 - The console says what went wrong in its own language, with mast's original message under it, and names what to do.
 - The edges of fields and buttons in the web console are lighter and alike, and darken when pointed at or when the system asks for more contrast; a field, its label and the button beside it line up. When a flag's rollout starts and ends is picked from a calendar in the console's language, with a time beside it, not in the browser's own field.
@@ -26,6 +36,7 @@ All notable changes to mast are documented in this file.
 
 ### Fixed
 
+- The edge endpoints know the user behind a gateway that signs the identity and keeps the token to itself, as the API does.
 - A backend's poll for a release that brings nothing new is answered instead of failing with `DeadlineExceeded`. mast ended each after 10 seconds, though the SDK waits 25 by default: the SDK logged "mast flag sync failed" about every 12 seconds, did not poll for 2 seconds after each, and never reported the instance again, so that mast stopped listing it after two minutes. mast now answers before the call's deadline, also to older SDKs, and the SDK's polls carry a deadline of their own, which also ends one over a connection that died unnoticed.
 - mast stops at once while backends poll it for releases. It waited for their polls, up to 22 seconds with the default `lifecycle`, and then exited with an error. A poll that comes while it stops fails with `MAST_UNAVAILABLE`, and backends try again after 2 seconds.
 - The SDK polls once a second at most when mast answers at once that nothing is new, as it does for a context that ends within half a second. It polled again without a pause.

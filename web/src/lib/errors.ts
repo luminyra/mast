@@ -27,6 +27,8 @@ const sentences: [RegExp, string, ...string[]][] = [
   [/^either subject_id or anonymous_id is required$/, "noSubject"],
   [/^event_id must not start with "(.+)", which is reserved /, "platformID", "name"],
   [/^source must not start with "(.+)", which is reserved /, "platformSource", "name"],
+  [/^(\S+) needs the access token of the user it is about$/, "unproven", "name"],
+  [/^(\S+) must be that of the access token, or left out$/, "anothers", "name"],
   [/^app_id is required$/, "noApp"],
   [/^env must be /, "badEnv"],
   [/^value must be a finite number$/, "badNumber"],
