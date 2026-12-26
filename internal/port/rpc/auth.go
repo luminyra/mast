@@ -130,9 +130,9 @@ type Verifier interface {
 
 // Users checks who the users of the apps that mast serves are, of those turned
 // off too, whom Check refuses, and those of consoleApp, the ward app of the web
-// console, if any. config is all but the apps.
-func Users(served Apps, consoleApp string, config ward.VerifierConfig) *apps.Verifier {
-	return &apps.Verifier{Config: config, Apps: func() []string {
+// console, if any. config is all but the apps. logger is told whose app is gone.
+func Users(served Apps, consoleApp string, config ward.VerifierConfig, logger *slog.Logger) *apps.Verifier {
+	return &apps.Verifier{Config: config, Logger: logger, Apps: func() []string {
 		ids := served.IDs()
 		if consoleApp != "" && !slices.Contains(ids, consoleApp) {
 			ids = append(slices.Clone(ids), consoleApp)

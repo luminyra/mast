@@ -73,7 +73,7 @@ func registerSettings(c *ioc.Container) {
 		if _, err := wardsdk.NewVerifier(try); err != nil {
 			return nil, srv.UsageError(fmt.Errorf("auth: %w", err))
 		}
-		return rpc.Users(c.Need[*live.Settings](), cfg.Auth.ConsoleApp, config), nil
+		return rpc.Users(c.Need[*live.Settings](), cfg.Auth.ConsoleApp, config, c.Need[*slog.Logger]()), nil
 	})
 }
 
