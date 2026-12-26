@@ -237,6 +237,20 @@ All notable changes to mast are documented in this file.
 - **Breaking:** `telemetry.otlp_endpoint` must be `host:port` or a gRPC target such as `dns:///collector:4317`; one with `http://`, `https://` or a password is refused at the start, without quoting it. A `nats.url` needs a scheme or a port, as in `nats://nats` or `nats:4222`: a password in its place was looked up as the name of a server, and the log told it.
 - `mast check` finds a malformed `nats.url`, such as a host name alone, and so does the start, before it connects to anything. Until now only the attempt to connect did.
 
+## [event 0.2.0, api 0.2.0] - 2026-12-27
+
+Released as `event/v0.2.0`, `api/v0.2.0`.
+
+### Added
+
+- event: `userId` in `EventIngestedData`, for an event of a user.
+- api: `mast.admin.v1.AdminService`, which sets up apps, their keys and webhooks.
+
+### Changed
+
+- **Breaking:** event: `Message` is that of dove/envelope, the body that the events of all services share. The app is in the data, as `appId`.
+- event: requires dove/envelope v0.2.0.
+
 ## [0.3.0] - 2026-12-23
 
 Released as `v0.3.0`. The schema is unchanged. Only the console changes; deploy it again.
