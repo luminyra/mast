@@ -243,7 +243,7 @@ const json = (res: ServerResponse, v: unknown, status = 200) => {
 };
 
 // api is mast's API alone. A state other than the usual is in the address, as
-// /look-error/v1/me. bridge's preview has it too.
+// /look-error/v1/me. deck's preview has it too.
 export const api: Connect.NextHandleFunction = async (req, res, next) => {
   const url = new URL(req.url ?? "/", "http://look");
   const [, state, rest] = /^(?:\/look-(\w+))?(\/v1\/.*)$/.exec(url.pathname) ?? [];

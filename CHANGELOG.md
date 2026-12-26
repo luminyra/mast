@@ -139,7 +139,7 @@ All notable changes to mast are documented in this file.
 
 ### Added
 
-- The console can be embedded in [bridge](https://github.com/luminyra/bridge), one console for all services: `web/` is a package that exports its pages and a card for bridge's first page. By itself it works as before.
+- The console can be embedded in [deck](https://github.com/luminyra/deck), one console for all services: `web/` is a package that exports its pages and a card for deck's first page. By itself it works as before.
 - **Apps, their keys and webhooks are set up in the console**, and hold within about a second, without a restart. They are in the database, and `mast.admin.v1.AdminService` under `/v1/admin/apps` changes them. Keys are made by mast, shown once and kept as digests. An app can be turned off, which is `MAST_APP_DISABLED` to its keys and users, or be limited to the platform's events, for apps that people operate services with. See [Apps](README.md#apps).
 - The role `mast.settings` (`auth.settings_roles`, `MAST_AUTH_SETTINGS_ROLES`), which it takes to set up apps. A publisher may not without it. `/v1/me` says `settings`.
 - `mast import` moves the apps out of a configuration file from before, once, and `mast keygen` makes the key of `[secrets]`, which seals what mast keeps of others' secrets.
