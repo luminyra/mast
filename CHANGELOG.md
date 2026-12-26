@@ -4,6 +4,10 @@ All notable changes to mast are documented in this file.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-27
+
+Released as `v0.4.0`.
+
 ### Before you deploy
 
 - `0001_init.sql` changes in place. A database made by an earlier version needs this, with mast stopped and the database backed up. It is for the schema of v0.1.0 to v0.3.0, whose checksum is `27da951d…`:
