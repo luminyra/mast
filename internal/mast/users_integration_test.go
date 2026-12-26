@@ -84,4 +84,7 @@ func TestUsersWithoutWard(t *testing.T) {
 	done(t, r, "DELETE", "/v1/admin/apps/gone", "", "")
 	expect("gone", "shop", http.StatusForbidden, "MAST_FORBIDDEN", http.StatusOK)
 	expect("gone", "gone", http.StatusForbidden, "MAST_FORBIDDEN", http.StatusNotFound)
+	if !strings.Contains(r.log.String(), `"level":"INFO","msg":"refused a user of an app that is not served","app":"gone"`) {
+		t.Error("the log does not tell of it")
+	}
 }
