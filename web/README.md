@@ -28,9 +28,9 @@ The console is assembled from the same parts as [ward's](https://github.com/lumi
 
 `src/features` holds a folder per page, `src/components` the parts pages share, and `src/lib` the API client, ward sign-in and the logic that `pnpm test` covers. Text is in `src/locales/en.json` and `zh.json`, and a test keeps their keys equal.
 
-## In bridge
+## In deck
 
-[bridge](https://github.com/luminyra/bridge), the console of all services, shows these pages too. It installs this directory from git as `mast-console` and imports `mast-console/embed` (`src/embed.tsx`): the whole console without its frame, and a card for its first page (`src/features/embed`). bridge signs the operator in and picks the app, which has to be an ID of ward's; the environment is picked here, over the list of pages. [Embedding a console](https://github.com/luminyra/theme/blob/main/console/README.md#embedding-a-console) says how the two fit together. `src/app.tsx` and `src/main.tsx` are of the console that stands alone.
+[deck](https://github.com/luminyra/deck), the console of all services, shows these pages too. It installs this directory from git as `mast-console` and imports `mast-console/embed` (`src/embed.tsx`): the whole console without its frame, and a card for its first page (`src/features/embed`). deck signs the operator in and picks the app, which has to be an ID of ward's; the environment is picked here, over the list of pages. [Embedding a console](https://github.com/luminyra/theme/blob/main/console/README.md#embedding-a-console) says how the two fit together. `src/app.tsx` and `src/main.tsx` are of the console that stands alone.
 
 ## Sign in
 
