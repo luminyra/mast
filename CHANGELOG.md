@@ -237,6 +237,20 @@ All notable changes to mast are documented in this file.
 - **Breaking:** `telemetry.otlp_endpoint` must be `host:port` or a gRPC target such as `dns:///collector:4317`; one with `http://`, `https://` or a password is refused at the start, without quoting it. A `nats.url` needs a scheme or a port, as in `nats://nats` or `nats:4222`: a password in its place was looked up as the name of a server, and the log told it.
 - `mast check` finds a malformed `nats.url`, such as a host name alone, and so does the start, before it connects to anything. Until now only the attempt to connect did.
 
+## [sdk 0.2.0] - 2026-12-27
+
+Released as `sdk/v0.2.0`.
+
+### Added
+
+- sdk: `NewConsumer`, `Subjects` and `Events.Dove` receive mast's events over NATS.
+- sdk: a client takes a read-only key, `mr_`, too.
+- sdk: `Events.AppID`: a receiver that serves one app names it, and events of any other are logged and dropped.
+
+### Changed
+
+- sdk: requires api v0.2.0, event v0.2.0 and dove/envelope v0.2.0.
+
 ## [event 0.2.0, api 0.2.0] - 2026-12-27
 
 Released as `event/v0.2.0`, `api/v0.2.0`.
