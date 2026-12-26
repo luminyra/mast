@@ -1,7 +1,8 @@
 import { NotFound } from "@luminyra/console/not-found";
 import { type RouterPlace, useHost } from "@luminyra/console/embed";
+import { record, scrolls, withRecords } from "@luminyra/console/records";
 import type { QueryClient } from "@tanstack/react-query";
-import { createRootRouteWithContext, createRoute, createRouter, lazyRouteComponent, redirect } from "@tanstack/react-router";
+import { type AnyRouter, createRootRouteWithContext, createRoute, createRouter, lazyRouteComponent, redirect } from "@tanstack/react-router";
 import { z } from "zod";
 
 import { AuthenticatedLayout } from "@/components/layout/authenticated-layout";
@@ -72,42 +73,47 @@ const experimentsRoute = createRoute({
   getParentRoute: () => scopeRoute,
   path: "/experiments",
   validateSearch: z.object({ flag: z.string().optional().catch(undefined) }),
-  component: lazyRouteComponent(() => import("@/features/experiments"), "Experiments"),
+  component: withRecords(lazyRouteComponent(() => import("@/features/experiments"), "Experiments")),
 });
+
+const flagsRoute = page("/flags", withRecords(lazyRouteComponent(() => import("@/features/flags"), "Flags")));
+
+const releasesRoute = page("/releases", withRecords(lazyRouteComponent(() => import("@/features/releases"), "Releases")));
+
+const appsRoute = page("/apps", withRecords(lazyRouteComponent(() => import("@/features/apps"), "Apps")));
 
 const routeTree = rootRoute.addChildren([
   homeRoute,
   scopeRoute.addChildren([
     page("/", lazyRouteComponent(() => import("@/features/overview"), "Overview")),
-    page("/flags", lazyRouteComponent(() => import("@/features/flags"), "Flags")),
-    page("/flags/$key", lazyRouteComponent(() => import("@/features/flags/flag-page"), "FlagPage")),
+    flagsRoute.addChildren([createRoute({ getParentRoute: () => flagsRoute, path: "$key", ...record(lazyRouteComponent(() => import("@/features/flags/flag-page"), "FlagPage")) })]),
     page("/draft", lazyRouteComponent(() => import("@/features/draft"), "DraftPage")),
-    page("/releases", lazyRouteComponent(() => import("@/features/releases"), "Releases")),
-    page("/releases/$version", lazyRouteComponent(() => import("@/features/releases/release-detail"), "ReleaseDetail")),
+    releasesRoute.addChildren([createRoute({ getParentRoute: () => releasesRoute, path: "$version", ...record(lazyRouteComponent(() => import("@/features/releases/release-detail"), "ReleaseDetail")) })]),
     evaluateRoute,
-    experimentsRoute,
-    page("/experiments/$id", lazyRouteComponent(() => import("@/features/experiments/experiment-page"), "ExperimentPage")),
+    experimentsRoute.addChildren([createRoute({ getParentRoute: () => experimentsRoute, path: "$id", ...record(lazyRouteComponent(() => import("@/features/experiments/experiment-page"), "ExperimentPage")) })]),
     eventsRoute,
     page("/schemas", lazyRouteComponent(() => import("@/features/schemas"), "Schemas")),
     page("/rejected", lazyRouteComponent(() => import("@/features/rejected"), "Rejected")),
     page("/instances", lazyRouteComponent(() => import("@/features/instances"), "Instances")),
     page("/audit", lazyRouteComponent(() => import("@/features/audit"), "Audit")),
-    page("/apps", lazyRouteComponent(() => import("@/features/apps"), "Apps")),
-    page("/apps/$id", lazyRouteComponent(() => import("@/features/audit"), "DeletedAudit")),
+    appsRoute.addChildren([createRoute({ getParentRoute: () => appsRoute, path: "$id", ...record(lazyRouteComponent(() => import("@/features/audit"), "DeletedAudit")) })]),
     page("/settings", lazyRouteComponent(() => import("@/features/settings"), "SettingsPage")),
   ]),
 ]);
 
 // makeRouter makes the router of these pages, for a history and the part of the
 // address before them.
-export const makeRouter = (at: RouterPlace) => createRouter({
-  routeTree,
-  ...at,
-  // Whoever renders the router passes the session and query client.
-  context: { session: undefined!, queryClient: undefined! },
-  defaultPreload: "intent",
-  scrollRestoration: true,
-});
+export const makeRouter = (at: RouterPlace) => {
+  const router = createRouter({
+    routeTree,
+    ...at,
+    // Whoever renders the router passes the session and query client.
+    context: { session: undefined!, queryClient: undefined! },
+    defaultPreload: "intent",
+    scrollRestoration: scrolls((): AnyRouter => router),
+  });
+  return router;
+};
 
 export type Router = ReturnType<typeof makeRouter>;
 

@@ -8,13 +8,14 @@ import { Spinner } from "@luminyra/console/ui/spinner";
 import { Textarea } from "@luminyra/console/ui/textarea";
 import { useMutation } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { type Control, useFieldArray, useForm, type UseFormReturn, useWatch } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
 import { ChoiceField, MomentField, SelectField, SwitchField, TextField } from "@/components/fields";
 import { TagInput } from "@luminyra/console/tag-input";
+import { Unsaved } from "@luminyra/console/unsaved";
 import { useSession } from "@/context/session";
 import { flagSchema, type FormValues } from "@/features/flags/schema";
 import { type Doc, type Flag, type FlagType, flagTypes, listConditions, variantsOf } from "@/lib/doc";
@@ -32,8 +33,18 @@ export function FlagForm({ doc, name, flag, create, onSave, onDirty }: { doc: Do
   const schema = useMemo(() => flagSchema(t, create ? Object.keys(doc.flags) : null), [t, create, doc, i18n.resolvedLanguage]);
   const defaults = useMemo<FormValues>(() => ({ key: name ?? "", ...toForm(flag ?? { default: "off" }) }), [name, flag]);
   const form = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: defaults, disabled: !can("editor") });
+  const saved = useRef(false);
   const save = useMutation({
-    mutationFn: ({ key, ...f }: FormValues) => onSave(key.trim(), toFlag(f, flag)),
+    mutationFn: async ({ key, ...f }: FormValues) => {
+      // A new flag goes on to its own address by itself.
+      saved.current = !!create;
+      try {
+        await onSave(key.trim(), toFlag(f, flag));
+      } catch (e) {
+        saved.current = false;
+        throw e;
+      }
+    },
     meta: { inline: true },
     onSuccess: () => toast.success(t("draft.savedTo")),
   });
@@ -49,6 +60,7 @@ export function FlagForm({ doc, name, flag, create, onSave, onDirty }: { doc: Do
   };
   return (
     <form noValidate onSubmit={form.handleSubmit((v) => save.mutate(v))}>
+      <Unsaved dirty={can("editor") && dirty} saved={saved} />
       <Settings>
         <Row title={t("flags.about")} description={create ? t("flags.keyNote") : undefined}>
           <FieldGroup className="gap-5">

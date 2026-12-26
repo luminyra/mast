@@ -4,6 +4,10 @@ All notable changes to mast are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Web console: a flag, a release and an experiment open in a dialog over the list, each with an address of its own. The list keeps its filters and its place. What was typed there and not saved is asked about before it is lost.
+
 ## [0.4.0] - 2026-12-27
 
 Released as `v0.4.0`.

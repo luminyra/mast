@@ -46,14 +46,15 @@ export function AuthenticatedLayout() {
   useEffect(() => {
     if (envs?.includes(env)) rememberScope({ app, env });
   }, [app, env, envs]);
+  const shown = (agreed || everyApp) && !unknown;
+  const notices = shown && mast && !["apps", "settings", "audit"].includes(top) && <SessionContext value={here}><AppNotices app={mast} /></SessionContext>;
   return (
-    <Shell sidebar={<AppSidebar />} menu={CommandMenu} user={<NavUser />}>
+    <Shell sidebar={<AppSidebar />} menu={CommandMenu} user={<NavUser />} notices={notices}>
       {!agreed && !everyApp ? null : unknown ? (
         <NotFound />
       ) : (
         <>
           <PageCrumbs />
-          {mast && !["apps", "settings", "audit"].includes(page.split("/")[0]) && <SessionContext value={here}><AppNotices app={mast} /></SessionContext>}
           <SessionContext value={here}>
             <Outlet />
           </SessionContext>

@@ -79,11 +79,16 @@ async function audit(page: Page): Promise<string[]> {
       // The addresses of pages are in the hash, which axe takes for skip links.
       rules: { "target-size": { enabled: false }, "skip-link": { enabled: false }, region: { enabled: !document.querySelector("[role=menu],[role=listbox],[data-sonner-toast]") } },
     });
-    return violations.flatMap((v: { id: string; nodes: { target: string[]; failureSummary: string }[] }) => v.nodes.map((n) => `${v.id} ${n.target}: ${n.failureSummary.split("\n")[1]}`));
+    // Scrolled out of sight in a dialog, a link to a page, whose address begins
+    // with a hash, is taken for a skip link.
+    const route = (v: { id: string }, n: { html: string }) => v.id === "skip-link" && /href="[^"]*#\//.test(n.html);
+    return violations.flatMap((v: { id: string; nodes: { target: string[]; html: string; failureSummary: string }[] }) => v.nodes.filter((n) => !route(v, n)).map((n) => `${v.id} ${n.target}: ${n.failureSummary.split("\n")[1]}`));
   });
 }
 
 async function sound({ page, problems }: { page: Page; problems: string[] }) {
+  // An address of a record opens it over its list.
+  if (/#\/[^/]+\/[^/]+\/(flags|releases|experiments|apps)\/[^/?]/.test(page.url())) await page.locator("[data-slot=record]").waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "nothing runs off the side");
   assert.equal(await page.locator("h1").count(), 1, "one h1");
   assert.deepEqual(await audit(page), []);
@@ -175,8 +180,10 @@ describe("the app and the environment", { concurrency: 3 }, () => {
     await close();
   });
 
-  test("the switcher opens the same page of another app, and the list where an item was open", async () => {
+  test("the switcher opens the same page of another app, and is within reach once an item is closed", async () => {
     const { page, problems, close } = await open(`${shop}/flags/search.semantic`);
+    await page.keyboard.press("Escape");
+    await page.locator("[data-slot=record]").waitFor({ state: "detached" });
     await page.getByRole("button", { name: /switch app or environment/ }).click();
     await page.getByRole("menuitem", { name: "Fieldnotes" }).click();
     await page.waitForURL((u) => u.hash === `#/${notes}/flags`);
@@ -199,7 +206,7 @@ describe("the app and the environment", { concurrency: 3 }, () => {
 
 test("somebody who may only read is offered no change", async () => {
   const { page, close } = await open(`${shop}/flags/search.semantic`, {}, "viewer");
-  await page.getByRole("heading", { name: "search.semantic", level: 1 }).waitFor();
+  await page.getByRole("heading", { name: "search.semantic", level: 2 }).waitFor();
   for (const name of ["Kill", "Save to draft", "Delete flag"]) assert.equal(await page.getByRole("button", { name }).count(), 0, name);
   await page.goto(`${base}/#/${shop}/draft`);
   await page.getByText("mast.publisher").waitFor();
@@ -361,7 +368,7 @@ describe("setting up an app", { concurrency: 3 }, () => {
     const { page, close } = await open(`${notes}/flags/checkout.one-page`);
     await page.getByRole("alert").getByText("Backends keep the flags they have").waitFor();
     await page.getByRole("button", { name: "Kill", exact: true }).click();
-    const dialog = page.getByRole("dialog");
+    const dialog = page.locator("[role=dialog][data-nested]");
     await dialog.getByText("browsers and apps go on as before until the app is on again").waitFor();
     assert.equal(await dialog.getByText("Every app falls back").count(), 0);
     assert.deepEqual(await audit(page), []);
@@ -375,7 +382,7 @@ describe("setting up an app", { concurrency: 3 }, () => {
     const { page, close } = await open(`${broken}/flags/checkout.one-page`);
     await page.getByRole("alert").getByText("Release v41 cannot be read by this mast").waitFor();
     await page.getByRole("button", { name: "Kill", exact: true }).click();
-    const dialog = page.getByRole("dialog");
+    const dialog = page.locator("[role=dialog][data-nested]");
     await dialog.getByText("so this makes no release").waitFor();
     assert.deepEqual(await audit(page), []);
     await dialog.getByRole("button", { name: "Kill it now" }).click();
@@ -468,8 +475,9 @@ describe("setting up an app", { concurrency: 3 }, () => {
 
   test("an app whose events alone are taken is looked at, not changed", async () => {
     const { page, close } = await open(`${desk}/flags/checkout.one-page`);
-    await page.getByText("can be looked at, not changed").waitFor();
-    assert.equal(await page.getByRole("main").getByRole("button", { name: /^(kill|restore|save|edit|delete|new)/i }).count(), 0);
+    const record = page.locator("[data-slot=record]");
+    await record.getByText("can be looked at, not changed").waitFor();
+    assert.equal(await record.getByRole("button", { name: /^(kill|restore|save|edit|delete|new)/i }).count(), 0);
     await page.goto(`${base}/#/${desk}/settings`);
     await page.getByRole("button", { name: "Lift the limit" }).waitFor();
     assert.equal(await page.getByRole("button", { name: /new key|webhook/i }).count(), 0);
