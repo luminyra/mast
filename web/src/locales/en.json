@@ -49,7 +49,7 @@
       "rejected": "Rejected events",
       "instances": "Instances",
       "audit": "Audit log",
-      "settings": "Settings",
+      "settings": "App settings",
       "apps": "Apps"
     }
   },
@@ -98,7 +98,7 @@
   },
   "noApps": {
     "title": "No apps yet",
-    "description": "mast serves no app so far. Add one of ward's apps to begin.",
+    "description": "mast serves no app so far. Set up one of ward's apps to begin.",
     "ask": "mast serves no app so far. Ask somebody with a role that mast is configured with for it, such as mast.settings, to add one."
   },
   "overview": {
@@ -612,7 +612,7 @@
       "experiment_concluded": "Experiment concluded",
       "schema_registered": "Schema saved",
       "schema_deleted": "Schema deleted",
-      "app_created": "App added",
+      "app_created": "Set up an app",
       "app_enabled": "App turned on",
       "app_disabled": "App turned off",
       "app_key_created": "Key made",
@@ -876,7 +876,7 @@
     "openEvents": "Open events"
   },
   "keys": {
-    "title": "App keys",
+    "title": "Keys for backends",
     "description": "What backends sign in with. A new or revoked key holds within a second or two.",
     "none": "This app has no key yet.",
     "everyEnv": "Every environment",
@@ -905,8 +905,8 @@
     "console": "Console's app",
     "attention": "Needs attention",
     "off": "Off",
-    "add": "Add app",
-    "added": "App added",
+    "add": "Set up app",
+    "added": "The app was set up",
     "addHint": "mast then serves its flags and takes its events. Make a key for its backend next.",
     "id": "App ID",
     "idHint": "The app's ID at ward. mast asks ward whether it exists.",

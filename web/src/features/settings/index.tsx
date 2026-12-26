@@ -1,11 +1,7 @@
-import { AccentPicker } from "@luminyra/console/accent-picker";
 import { CopyButton } from "@luminyra/console/copy-button";
 import { ErrorAlert } from "@luminyra/console/error-alert";
 import { type Fact, Facts } from "@luminyra/console/facts";
-import { type Language, languages } from "@luminyra/console/lib/i18n";
 import { Row, Settings } from "@luminyra/console/section";
-import { Segmented } from "@luminyra/console/segmented";
-import { useTheme } from "@luminyra/console/theme-provider";
 import { Badge } from "@luminyra/console/ui/badge";
 import { Skeleton } from "@luminyra/console/ui/skeleton";
 import { useQuery } from "@tanstack/react-query";
@@ -59,9 +55,6 @@ export function SettingsPage() {
         {s.isPending && <Skeleton className="my-8 h-60 w-full rounded-xl" />}
         {d && (
           <>
-            {a && !a.eventsOnly && <Keys key={scope.app} envs={d.envs} />}
-            {a && !a.eventsOnly && <Webhook key={`webhook ${scope.app}`} app={a} />}
-            {a && <WardKey key={`ward ${scope.app}`} app={a} />}
             <Row title={t("settings.stream")} description={t("settings.streamHint")}>
               <Facts
                 align="end"
@@ -105,9 +98,11 @@ export function SettingsPage() {
                 ]}
               />
             </Row>
+            {a && !a.eventsOnly && <Webhook key={`webhook ${scope.app}`} app={a} />}
+            {a && !a.eventsOnly && <Keys key={scope.app} envs={d.envs} />}
+            {a && <WardKey key={`ward ${scope.app}`} app={a} />}
           </>
         )}
-        <Appearance />
         {a && me.settings && <Delete app={a} />}
       </Settings>
     </>
@@ -149,35 +144,5 @@ function Code({ title, text }: { title: string; text: string }) {
       </div>
       <pre tabIndex={0} className="overflow-x-auto rounded-xl bg-muted outline-ring focus-visible:outline-2 px-4 py-3 font-mono text-[12.5px] leading-5 [tab-size:4]">{text}</pre>
     </div>
-  );
-}
-
-// Appearance is how the console looks in this browser: the scheme, the
-// theme color and the language.
-function Appearance() {
-  const { t, i18n } = useTranslation();
-  const { theme, setTheme } = useTheme();
-  const schemes = [
-    { value: "system" as const, label: t("nav.system") },
-    { value: "light" as const, label: t("nav.light") },
-    { value: "dark" as const, label: t("nav.dark") },
-  ];
-  return (
-    <Row title={t("nav.appearance")} description={t("accent.description")}>
-      <div className="flex flex-col gap-5">
-        <div className="flex flex-col gap-2">
-          <span className="text-sm font-medium">{t("accent.scheme")}</span>
-          <Segmented items={schemes} value={theme} label={t("accent.scheme")} onChange={(v) => setTheme(v)} />
-        </div>
-        <div className="flex flex-col gap-2">
-          <span className="text-sm font-medium">{t("accent.label")}</span>
-          <AccentPicker />
-        </div>
-        <div className="flex flex-col gap-2">
-          <span className="text-sm font-medium">{t("nav.language")}</span>
-          <Segmented items={(Object.keys(languages) as Language[]).map((l) => ({ value: l, label: languages[l] }))} value={i18n.resolvedLanguage as Language} label={t("nav.language")} onChange={(l) => void i18n.changeLanguage(l)} />
-        </div>
-      </div>
-    </Row>
   );
 }

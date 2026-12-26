@@ -49,7 +49,7 @@
       "rejected": "被拒事件",
       "instances": "实例",
       "audit": "审计日志",
-      "settings": "设置",
+      "settings": "应用设置",
       "apps": "应用"
     }
   },
@@ -98,8 +98,8 @@
   },
   "noApps": {
     "title": "还没有应用",
-    "description": "mast 还没有接入任何应用。添加一个 ward 中的应用即可开始。",
-    "ask": "mast 还没有接入任何应用。请拥有 mast 为此配置的角色（例如 mast.settings）的人添加。"
+    "description": "mast 还没有接入任何应用。为 ward 中的一个应用开通即可开始。",
+    "ask": "mast 还没有接入任何应用。请拥有 mast 为此配置的角色（例如 mast.settings）的人开通。"
   },
   "overview": {
     "active": "线上版本",
@@ -166,7 +166,7 @@
     "more_other": "还有 {{count}} 个，可在页面列表上方选择。"
   },
   "embed": {
-    "unservedHint": "请在页面列表上方换一个应用。可以在 mast 中设置应用的人，能在这里添加它。"
+    "unservedHint": "请在页面列表上方换一个应用。可以在 mast 中设置应用的人，能在这里开通它。"
   },
   "flags": {
     "description": "查看每个开关当前的取值，以及草稿将带来的改动。",
@@ -612,7 +612,7 @@
       "experiment_concluded": "结束实验",
       "schema_registered": "保存事件格式",
       "schema_deleted": "删除事件格式",
-      "app_created": "添加应用",
+      "app_created": "开通应用",
       "app_enabled": "启用应用",
       "app_disabled": "停用应用",
       "app_key_created": "创建密钥",
@@ -876,7 +876,7 @@
     "openEvents": "查看事件"
   },
   "keys": {
-    "title": "应用密钥",
+    "title": "后端密钥",
     "description": "后端用它连接 mast。新建或吊销后，一两秒内生效。",
     "none": "这个应用还没有密钥。",
     "everyEnv": "所有环境",
@@ -885,7 +885,7 @@
       "APP_KEY_KIND_PUBLISH": "可发布"
     },
     "imported": "来自配置文件",
-    "new": "新建密钥",
+    "new": "创建密钥",
     "name": "名称",
     "nameHint": "写明谁在使用。",
     "kind": "权限",
@@ -905,9 +905,9 @@
     "console": "控制台应用",
     "attention": "需要处理",
     "off": "已停用",
-    "add": "添加应用",
-    "added": "应用已添加",
-    "addHint": "添加后，mast 会为它提供开关并接收事件。接着为它的后端创建密钥。",
+    "add": "开通应用",
+    "added": "应用已开通",
+    "addHint": "开通后，mast 会为它提供开关并接收事件。接着为它的后端创建密钥。",
     "id": "应用 ID",
     "idHint": "应用在 ward 中的 ID。mast 会向 ward 核对它是否存在。",
     "statusHint": "停用后，应用的密钥和用户都不能访问。已保存的数据不变。",

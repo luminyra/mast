@@ -289,16 +289,16 @@ describe("setting up an app", { concurrency: 3 }, () => {
 
   test("an app is added, and its settings open", async () => {
     const { page, close } = await open("", {}, "none");
-    await page.getByRole("button", { name: "Add app" }).click();
+    await page.getByRole("button", { name: "Set up app" }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("App ID").fill(" 01a2a202-8d43-7a49-bd6d-8588e016ad4d ");
     assert.deepEqual(await audit(page), []);
     // From here on mast serves it.
     await page.route("**/v1/me", async (r) => r.fulfill({ json: { ...(await (await r.fetch()).json()), apps: ["01a2a202-8d43-7a49-bd6d-8588e016ad4d"] } }));
-    const made = await sent(page, "POST", () => dialog.getByRole("button", { name: "Add app" }).click());
+    const made = await sent(page, "POST", () => dialog.getByRole("button", { name: "Set up app" }).click());
     assert.deepEqual(made.postDataJSON(), { appId: "01a2a202-8d43-7a49-bd6d-8588e016ad4d" });
     await page.waitForURL(`**/#/${shop}/settings`);
-    await page.getByRole("heading", { name: "Settings" }).waitFor();
+    await page.getByRole("heading", { name: "App settings" }).waitFor();
     await close();
   });
 
