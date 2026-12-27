@@ -6,10 +6,13 @@ package console
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net/http"
 	"slices"
 
+	"github.com/luminyra/mast/internal/application/events"
+	"github.com/luminyra/mast/internal/domain/fault"
 	flagdomain "github.com/luminyra/mast/internal/domain/flags"
 	"github.com/luminyra/mast/internal/port/rpc"
 	"github.com/luminyra/trans"
@@ -90,7 +93,8 @@ type Limits struct {
 
 // Handler serves the console's endpoints.
 type Handler struct {
-	Auth *rpc.Auth
+	Auth    *rpc.Auth
+	Funnels events.FunnelReader
 	// Login is nil when no ward signs people in.
 	Login *Login
 	// Settings is how the service is set up; its Envs are filled in by the
@@ -112,9 +116,10 @@ type Route struct {
 
 // Routes are the endpoints, by method and path.
 var Routes = map[string]Route{
-	"GET /v1/login":                  {Public: true, serve: (*Handler).login},
-	"GET /v1/me":                     {Access: rpc.Access{Role: rpc.Viewer}, serve: (*Handler).me},
-	"GET /v1/apps/{app_id}/settings": {Access: rpc.Access{Role: rpc.Viewer}, serve: (*Handler).settings},
+	"POST /v1/apps/{app_id}/metrics:funnel": {Access: rpc.Access{Role: rpc.Viewer}, serve: (*Handler).funnel},
+	"GET /v1/login":                         {Public: true, serve: (*Handler).login},
+	"GET /v1/me":                            {Access: rpc.Access{Role: rpc.Viewer}, serve: (*Handler).me},
+	"GET /v1/apps/{app_id}/settings":        {Access: rpc.Access{Role: rpc.Viewer}, serve: (*Handler).settings},
 }
 
 // Wrap answers the console's endpoints and passes every other request on.
@@ -124,7 +129,7 @@ func (h *Handler) Wrap(next http.Handler) http.Handler {
 		mux.HandleFunc(pattern, h.guarded(route))
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, pattern := mux.Handler(r); pattern != "" && r.Method == http.MethodGet {
+		if _, pattern := mux.Handler(r); pattern != "" && (r.Method == http.MethodGet || r.Method == http.MethodPost) {
 			mux.ServeHTTP(w, r)
 			return
 		}
@@ -143,6 +148,30 @@ func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.write(w, Me{Subject: caller.ID, Name: caller.Name, Role: caller.Role, Via: caller.Via, Apps: caller.Apps, Settings: caller.Settings})
+}
+
+func (h *Handler) funnel(w http.ResponseWriter, r *http.Request) {
+	var q events.Funnel
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10))
+	d.DisallowUnknownFields()
+	if d.Decode(&q) != nil || d.Decode(new(any)) != io.EOF {
+		h.fail(w, r, fault.Invalid("invalid funnel request", nil))
+		return
+	}
+	if err := q.Validate(); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	if h.Funnels == nil {
+		h.fail(w, r, fault.Unavailable("funnel data unavailable"))
+		return
+	}
+	steps, err := h.Funnels.QueryFunnel(r.Context(), r.PathValue("app_id"), q)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	h.write(w, map[string][]events.FunnelStep{"steps": steps})
 }
 
 func (h *Handler) settings(w http.ResponseWriter, r *http.Request) {

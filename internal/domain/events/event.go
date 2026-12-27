@@ -99,6 +99,9 @@ func (e Event) Validate() error {
 // ID of a platform event would have mast drop that as sent twice, and one that
 // only looks like it would mislead whoever reads the events.
 func (e Event) ValidateReported() error {
+	if e.Source == "beacon" && (!strings.HasPrefix(e.EventID, "beacon:") || e.AnonymousID != "" && !ManagedVisitor(e.AnonymousID)) {
+		return fault.Invalid("beacon events require a beacon: event_id and, if present, a beacon_ anonymous_id", nil)
+	}
 	id, source := visible(e.EventID), visible(e.Source)
 	for _, service := range Platforms {
 		if strings.HasPrefix(id, service+":") {
@@ -114,10 +117,26 @@ func (e Event) ValidateReported() error {
 	return e.Validate()
 }
 
+// ManagedVisitor marks an anonymous ID whose owner is vouched for by the
+// app's backend. A visitor must never be able to claim it directly.
+func ManagedVisitor(id string) bool {
+	return strings.HasPrefix(id, "beacon_")
+}
+
+// Managed reports whether the event uses the reserved backend namespace,
+// including the ID which would otherwise block a future delivery.
+func (e Event) Managed() bool {
+	return e.Source == "beacon" || strings.HasPrefix(e.EventID, "beacon:") ||
+		ManagedVisitor(e.AnonymousID) || strings.HasPrefix(e.SubjectID, AnonymousPrefix+"beacon_")
+}
+
 // ValidateClient is ValidateReported for an event that a browser or an app
 // reports itself. Anybody can send one, so it cannot have the name of a
 // platform event either, which counts by its name in series and experiments.
 func (e Event) ValidateClient() error {
+	if e.Managed() {
+		return fault.Invalid("a managed event can only be sent by the backend", nil)
+	}
 	if err := e.ValidateReported(); err != nil {
 		return err
 	}

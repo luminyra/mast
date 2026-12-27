@@ -83,9 +83,10 @@ var whoMay = map[string]string{
 	"AdminService/RotateWebhookSecret": "settings",
 	"AdminService/DeleteWebhook":       "settings",
 
-	"GET /v1/login":                  "everybody",
-	"GET /v1/me":                     "viewer",
-	"GET /v1/apps/{app_id}/settings": "viewer",
+	"POST /v1/apps/{app_id}/metrics:funnel": "viewer",
+	"GET /v1/login":                         "everybody",
+	"GET /v1/me":                            "viewer",
+	"GET /v1/apps/{app_id}/settings":        "viewer",
 
 	// These treat whoever comes without a token of the app's as nobody known.
 	"GET /v1/edge/apps/{app_id}/envs/{env}/snapshot":     "everybody",
@@ -331,6 +332,10 @@ func TestUsersActForThemselves(t *testing.T) {
 		{"a user's events from nobody", edges, "", `{"events":[{"event_id":"11","name":"viewed","subject_id":"u-bob","anonymous_id":"a-2"}]}`, 202, `"rejected":1`},
 		{"a user's events from another app's", edges, token(t, h, "other", "u-bob"), `{"events":[{"event_id":"12","name":"viewed","subject_id":"u-bob"}]}`, 202, `"rejected":1`},
 		{"events with a token that does not hold", edges, "expired", `{"events":[{"event_id":"13","name":"viewed","anonymous_id":"a-2"}]}`, 401, "access token"},
+		{"a managed anonymous ID", alias, ann, `{"anonymousId":"beacon_v"}`, 403, "MAST_FORBIDDEN"},
+		{"a managed ID with a console role", alias, token(t, h, testkit.ConsoleApp, "u-ann", "editor"), `{"anonymousId":"beacon_v","subjectId":"u-ann"}`, 403, "MAST_FORBIDDEN"},
+		{"a managed event from a user", ingest, ann, `{"events":[{"name":"redirect","source":"beacon"}]}`, 403, "MAST_FORBIDDEN"},
+		{"a managed event at the edge", edges, "", `{"events":[{"name":"redirect","anonymous_id":"beacon_v"}]}`, 202, `"rejected":1`},
 		{"her anonymous ID", alias, ann, `{"anonymousId":"a-3"}`, 200, `"linked":true`},
 		{"her anonymous ID again, by name", alias, ann, `{"anonymousId":"a-3","subjectId":"u-ann"}`, 200, `"linked":true`},
 		{"an anonymous ID for him", alias, ann, `{"anonymousId":"a-4","subjectId":"u-bob"}`, 403, "MAST_OTHER_USER"},

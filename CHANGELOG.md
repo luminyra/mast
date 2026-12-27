@@ -4,6 +4,13 @@ All notable changes to mast are documented in this file.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-28
+
+Released as `v0.7.0`.
+
+- Query ordered conversion funnels by campaign, channel, placement, link and referral source. Attribute Ward registrations to an eligible first or last visit in the preceding 30 days.
+- Reserve Beacon event and visitor identifiers for trusted application publishers. Identity binding is idempotent and rejects conflicting claims.
+
 ## [0.6.0] - 2026-12-28
 
 Released as `v0.6.0`.

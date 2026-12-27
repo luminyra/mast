@@ -177,7 +177,7 @@ Besides the holders of [keys](#keys), people call mast with an access token of w
 | `AliasIdentity` | an anonymous ID to themselves | yes | `editor` |
 | `PollRelease` (`…/sync`), `Evaluate` | no | yes, of what is published | `viewer` |
 | `ReportInstance` | no | yes | `editor` |
-| `GetDraft`, `DiffDraft`, `GetRelease`, `ListReleases`, `ListInstances`, `ListAudit`, `ListSchemas`, `ListRecentEvents`, `ListIngestErrors`, `QueryMetricSeries`, `GetExperiment`, `ListExperiments`, `GetExperimentResults`; the console's `/v1/me` and `…/settings` | no | no | `viewer` |
+| `GetDraft`, `DiffDraft`, `GetRelease`, `ListReleases`, `ListInstances`, `ListAudit`, `ListSchemas`, `ListRecentEvents`, `ListIngestErrors`, `QueryMetricSeries`, `GetExperiment`, `ListExperiments`, `GetExperimentResults`; the console's `/v1/me`, `…/settings` and `…/metrics:funnel` | no | no | `viewer` |
 | `PutDraft`, `DiscardDraft`, `RegisterSchema`, `DeleteSchema`, `CreateExperiment` | no | no | `editor` |
 | `PublishRelease`, `RollbackRelease`, `KillFlag`, `StartExperiment`, `PauseExperiment`, `ConcludeExperiment` | no | no | `publisher` |
 | `AdminService`: `ListApps`, `GetApp`, `ListAppKeys` | no | no | `viewer` |
@@ -268,6 +268,32 @@ A browser that takes the ID of an order first therefore does not keep the backen
 An event of ward, till, lark or murmur has the ID `<service>:<its ID there>` and the source `platform:<service>`. Apps cannot report either, nor a backend an ID that starts with `client:`: over gRPC, HTTP and the edge endpoints alike, an event whose `event_id` starts with `ward:`, `till:`, `lark:` or `murmur:`, or whose `source` starts with `platform:`, is rejected with the reason, and the rest of its batch is taken. Case, space around the value and invisible characters make no difference. So no app can stand in the way of a payment by taking its ID first.
 
 Names are free to a backend: an app without till's stream may report `till.payment.succeeded` itself, with a key. Metric series and experiments count events by name, whoever sent them, so do not report under such a name what the platform reports too. The console marks platform events, and those that an app reported under a platform's name.
+
+## Funnels and referral attribution
+
+A funnel counts events in one app, environment and source. The same query works for any sequence of one to twelve event names. Send it over HTTP as a viewer or with the app's publishing key.
+
+```sh
+curl -X POST "$MAST/v1/apps/demo/metrics:funnel" \
+  -H "Authorization: Bearer $APP_KEY" -H 'Content-Type: application/json' \
+  -d '{"env":"prod","source":"beacon","campaign":"summer","channel":"posters",
+       "steps":["redirect","landing","ward.user.created"],"attribution":"last",
+       "startTime":"2026-06-01T00:00:00Z","endTime":"2026-07-01T00:00:00Z"}'
+```
+
+The response has one entry per step, in order, including zeros. For example, `{"name":"landing","count":94,"unique":70,"reached":61}` means 94 landings by 70 distinct identities. Of those identities, 61 had a matching redirect earlier in the range. Each step must occur strictly later than the preceding one. Repeating a name requires another occurrence. Redirects can include crawlers. Until identities are linked, the same visitor on two devices may count twice.
+
+- Times are RFC 3339, including the start and excluding the end. The range may span up to 93 days. Optional `campaign`, `channel`, `placement` and `link` match exact string properties. Set `referral` to `"true"` for referrals or `"false"` for ordinary visits, including events with no referral label. Omit a filter to include all its values.
+- Only the platform stream of ward contributes `ward.user.created`. Connect it for the same app and environment. A registration goes to the last matching identity's `redirect` in the preceding 720 hours, or the first with `"attribution":"first"`. Mast selects that redirect across the whole source before applying filters, even if it preceded the report. Changing the report start cannot give another link credit. Other events carry their own dimensions.
+- Counts use the current links between visitors and users. They can change when a link arrives late or a user is deleted. A missing link gives no registration credit. The query reads hot events in a single snapshot. If archive processing has crossed the start, including the extra 720 hours for a registration step, the query fails with `MAST_FAILED_PRECONDITION`. Keep enough hot history for the desired range.
+
+### Sending events from Beacon
+
+Make a separate per-app `APP_KEY_KIND_PUBLISH` key for the service. Keep this key on the server, since it can also publish flags. Only a publishing key may submit the source `beacon`, IDs beginning with `beacon:` or visitor IDs beginning with `beacon_`. The edge, signed-in users and read-only keys cannot claim that namespace.
+
+1. Send events through `POST /v1/apps/{app_id}/events:ingest` with source `beacon`, a stable `beacon:` event ID, a server-generated `beacon_` anonymous ID unique across environments, and the dimensions in `propertiesJson`. Send only opaque IDs for the dimensions. Keep credentials, URLs, invitation tokens and inviter identities out of them.
+2. After verification, link the visitor with `POST /v1/apps/{app_id}/identities:alias` and `{"anonymousId":"beacon_…","subjectId":"…"}`. Repeating the same link succeeds. Moving it to a different account fails with `MAST_CONFLICT`.
+3. Use the verified subject for business events. Check the counts of accepted, deduplicated and rejected events even when ingestion answers 200. Retries use the same event IDs.
 
 ## When a user is deleted
 

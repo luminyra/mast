@@ -281,6 +281,12 @@ type Grant struct {
 	AppOff bool
 }
 
+// Only the app's publishing key may report events and bind visitors in a
+// managed namespace. A Ward session, even that of an editor, is not such a key.
+func (g Grant) canReportManaged() bool {
+	return g.Actor.Kind == "service" && !g.ReadKey
+}
+
 // Require checks that the caller may make the RPC of ctx, as Methods says,
 // about appID and envs.
 func (a *Auth) Require(ctx context.Context, appID string, envs ...string) (Grant, error) {

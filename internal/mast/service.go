@@ -290,6 +290,7 @@ func trustedOrigins(origins []string) *http.CrossOriginProtection {
 func newConsole(c *ioc.Container, auth *rpc.Auth) *console.Handler {
 	cfg, use, flags := c.Need[Config](), c.Need[*live.Settings](), c.Need[*persistence.FlagStore]()
 	h := &console.Handler{
+		Funnels:  c.Need[*persistence.EventStore](),
 		Auth:     auth,
 		Settings: cfg.consoleSettings(),
 		Envs: func(ctx context.Context, app string) ([]string, error) {

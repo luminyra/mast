@@ -387,7 +387,7 @@ func (s *Events) IngestEvents(ctx context.Context, r *mastv1.IngestEventsRequest
 		if in.GetOccurredAt() != nil {
 			occ = in.GetOccurredAt().AsTime()
 		}
-		batch = append(batch, evdomain.Event{
+		ev := evdomain.Event{
 			EventID:     in.GetEventId(),
 			Env:         in.GetEnv(),
 			Name:        in.GetName(),
@@ -398,7 +398,11 @@ func (s *Events) IngestEvents(ctx context.Context, r *mastv1.IngestEventsRequest
 			Value:       val,
 			Properties:  props,
 			OccurredAt:  occ,
-		})
+		}
+		if ev.Managed() && !who.canReportManaged() {
+			return nil, errForbidden
+		}
+		batch = append(batch, ev)
 	}
 	var sentAt time.Time
 	if r.GetSentAt() != nil {
@@ -426,6 +430,15 @@ func (s *Events) AliasIdentity(ctx context.Context, r *mastv1.AliasIdentityReque
 	who, err := s.Auth.Require(ctx, r.GetAppId())
 	if err != nil {
 		return nil, err
+	}
+	if evdomain.ManagedVisitor(r.GetAnonymousId()) {
+		if !who.canReportManaged() {
+			return nil, errForbidden
+		}
+		if err := s.Service.ClaimIdentity(ctx, r.GetAppId(), r.GetAnonymousId(), r.GetSubjectId()); err != nil {
+			return nil, err
+		}
+		return &mastv1.AliasIdentityResponse{Linked: true}, nil
 	}
 	if own := who.Own; own != nil {
 		if id := r.GetSubjectId(); id != "" && id != own.UserID {
