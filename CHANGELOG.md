@@ -4,6 +4,10 @@ All notable changes to mast are documented in this file.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-27
+
+Released as `v0.5.0`.
+
 ### Changed
 
 - Web console: the settings of an app are called App settings, and stand in the order that every console has: its status, what the service does for it, its webhook, the keys for its backends, its key at ward, and deleting it. An app is set up rather than added, as it is made at ward. The language, the scheme and the theme color are in the top bar alone.
