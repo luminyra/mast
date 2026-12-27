@@ -4,9 +4,17 @@ All notable changes to mast are documented in this file.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-28
+
+Released as `v0.6.0`.
+
 ### Added
 
 - **When ward deletes an app, mast deletes everything of it**: the app with its keys and webhook at once, then its flags, experiments, schemas, events and series, and its archive with the next run of the archive. It hears of it from ward on the platform stream, asks ward whether the app is gone, and needs a ward that sends `app.deleted`. There is nothing to configure and no database change; apps deleted before are not found by it.
+
+### Changed
+
+- The standalone `web/` directory has been removed. Use the [mast management pages in Deck](https://github.com/luminyra/deck/tree/main/modules/mast).
 
 ## [0.5.0] - 2026-12-27
 
@@ -152,7 +160,7 @@ Released as `v0.4.0`.
 - The upgrade deletes nobody whom ward deleted before it. Once mast runs, [have `mast user delete` find them](README.md#deletions-that-mast-missed), which takes a secret key of each app from ward, entered in the console.
 - With the archive in S3, let its key list the bucket and get objects besides putting them. In a bucket that keeps old versions, have those expire.
 - Alert on `messaging_client_connected`, since `/readyz` no longer tells that NATS is away, and with the archive on `mast_archive_objects_unreadable_total`.
-- No setting has to change. `archive.erase_every` and `[ward]` are new; take them out before going back to an older mast, which refuses them.
+- The new `archive.erase_every` and `[ward]` settings are optional. Remove them before going back to v0.3.0, which refuses them.
 
 ### Added
 
@@ -179,8 +187,8 @@ Released as `v0.4.0`.
 - `messaging_client_connected{messaging_system="nats"}`: whether mast is connected to NATS.
 - The console names an app, and shows its icon, as [ward](https://github.com/luminyra/ward) does, in place of its ID. It reads them from the browser, at ward's public `/oauth2/apps`, and keeps them for a minute; while ward is out of reach, or is one without icons, and for an app that ward does not know, the ID stands there as before. The console's `Content-Security-Policy` needs ward's origin in `img-src`, beside `connect-src`; the nginx image does that by itself.
 - `data.userId` in `event.ingested`: the user the event is about, under the name that all services' events share.
-- Read-only keys, `mr_`: one syncs and evaluates the flags of one app and environment and reports events and instances, may link an anonymous ID to a user, which holds in every environment of the app, and cannot publish, kill, roll back or change anything else. An event ID counts once in an app, and `limits.ingest_per_window` is the app's, so what one environment's key reports can still get in the way of another's. List them as `read_keys.<env>` under `[[apps]]`; `mast key -read-only` makes one. The SDK works with them as it is. `mk_` keys do what they did. Take `read_keys` out of the configuration before going back to an older mast, which refuses it.
-- The console's settings page lists an app's keys, each marked as read-only or able to publish, and makes new ones, read-only unless picked otherwise. A key is made in the browser and works once it is in mast's configuration.
+- Read-only keys, `mr_`: one syncs and evaluates the flags of one app and environment and reports events and instances, may link an anonymous ID to a user, which holds in every environment of the app, and cannot publish, kill, roll back or change anything else. An event ID counts once in an app, and `limits.ingest_per_window` is the app's, so what one environment's key reports can still get in the way of another's. The SDK works with them as it is. `mk_` keys do what they did.
+- Create and revoke app keys on the console's settings page. mast shows a new key once and stores its digest in the database. `mast import` accepts `read_keys.<env>` under `[[apps]]` in the old file.
 - The console marks events of the platform, and those that an app reported under a platform service's name.
 - The web console draws how flags answer, from a flag through its rules and audiences to the value returned, with the share each rollout lets in. Pressing a rule changes its share, into the draft. A draft and a release are drawn as before and after, above their text. On a phone, and for who prefers it, the same is a table.
 - The console draws which release each service and instance runs, and says of one that refused a release why, with the way to the flag.
