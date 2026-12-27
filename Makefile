@@ -30,7 +30,7 @@ vet: ## Run Go static analysis across all modules, the integration tests include
 
 fix: ## Fail if go fix would change a file in any module
 	@status=0; for dir in . api event sdk; do \
-		out=$$(cd "$$dir" && $(GO) fix -diff ./... && $(GO) fix -tags=integration -diff ./...); \
+		out=$$(cd "$$dir" && $(GO) fix -diff ./... && $(GO) fix -tags=integration -diff ./...) || status=1; \
 		if [ -n "$$out" ]; then printf '%s\n' "$$out"; status=1; fi; \
 	done; exit $$status
 
