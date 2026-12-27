@@ -4,5 +4,3 @@ deploy/*.local.env
 coverage.out
 *.test
 /mast
-web/node_modules/
-web/dist/

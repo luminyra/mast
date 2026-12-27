@@ -53,7 +53,7 @@ Events that are already stored or archived stay as they are, until [their user i
 | `github.com/luminyra/mast/api` | Protobuf definitions and generated Go/gRPC/trans bindings |
 | [`github.com/luminyra/mast/event`](event) | The events mast sends, for services that decode them without the SDK or gRPC |
 | `github.com/luminyra/mast/sdk` | Go SDK: `Client`, `Syncer` (for `*vane.Flags`), `Reporter` (`Observe` + `Track`), `Webhook` and `NewConsumer` for mast's own events |
-| [`web/`](web/README.md) | Static web console: flags, drafts, releases, experiments and events, signed in through ward |
+| [Deck](https://github.com/luminyra/deck) | Manage flags, drafts, releases, experiments and events after signing in through ward |
 
 ## Quick start
 
@@ -195,7 +195,7 @@ What is a user's own:
 
 ### The console's app
 
-`auth.console_app` may be an app for mast alone, or one that the consoles of several services share, so that operators sign in once. These settings say which of its roles count:
+Set `MAST_SERVER` in [Deck](https://github.com/luminyra/deck#deploy) to mast's HTTP service root and `auth.console_app` in mast to Deck's ward app. For a dedicated ward app, set `MAST_APP` in Deck to the same app ID. These settings say which of its roles count.
 
 | Setting | Default | Makes somebody a |
 | --- | --- | --- |
@@ -210,8 +210,8 @@ Of several, the strongest counts. `/v1/me` answers `viewer`, `editor` or `publis
 
 ```toml
 [http]
-# Every origin that calls mast: its own console's, and that of the console for all services.
-cors_origins = ["https://mast.example.com", "https://console.example.com"]
+# Include Deck's origin if the browser calls mast directly.
+cors_origins = ["https://console.example.com"]
 
 [auth]
 issuer = "https://auth.example.com"
@@ -410,6 +410,4 @@ make generate   # regenerate api/gen/go from api/proto/mast
 make check      # fmt-check, tidy, vet, fix, caskvet, race tests across root/event/sdk, integration
 make integration  # every test, against a disposable PostgreSQL, NATS and SeaweedFS in Docker
 make build      # build bin/mast
-make web        # build web/dist
-make web-check  # lint, type check, test and build the console
 ```

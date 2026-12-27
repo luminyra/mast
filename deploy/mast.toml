@@ -40,9 +40,9 @@ ops = "mo_change_me"
 # Optional ward OIDC / JWT verification for console and edge clients.
 # issuer = "https://auth.example.com"
 # jwks_url = "https://auth.example.com/.well-known/jwks.json"
-# The ward app that the web console signs in to, best none that mast serves. Its
-# users' roles count in every app of mast's, and no other app's do. See
-# web/README.md.
+# The ward app that Deck signs in to, best none that mast serves. Its
+# users' roles count in every app of mast's, and no other app's do.
+# See https://github.com/luminyra/deck#the-app-at-ward.
 # console_app = ""
 # The roles in it that make a viewer, an editor or a publisher. The defaults
 # also take viewer, editor, publisher, admin and operator. Where other services
