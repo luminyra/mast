@@ -703,3 +703,26 @@ func (s *EventStore) ListOutcomes(ctx context.Context, appID, env string, eventN
 	}
 	return out, nil
 }
+
+// ofApps are the tables that have something of an app besides the settings, which
+// go with the row of the app. Those that lead to others come last.
+var ofApps = []string{
+	"events", "metric_rollups", "ingest_errors", "identity_aliases", "flag_kills", "flag_instances", "flag_drafts", "flag_releases", "event_schemas",
+	"experiment_results", "experiments", "erasure_visitors", "erasure_scans", "erasures", "erased_identities",
+}
+
+// EmptyApp implements appevents.Store.
+func (s *EventStore) EmptyApp(ctx context.Context, appID string, limit int) (int, error) {
+	for _, table := range ofApps {
+		//nolint:gosec // table is one of the constants above
+		res, err := s.db.Exec(ctx, `DELETE FROM `+table+` WHERE ctid = ANY (ARRAY(SELECT ctid FROM `+table+` WHERE app_id = @app
+			AND NOT EXISTS (SELECT 1 FROM apps WHERE app_id = @app) LIMIT @limit))`, cask.Args{"app": appID, "limit": limit})
+		if err != nil {
+			return 0, err
+		}
+		if n, err := res.RowsAffected(); err != nil || n > 0 {
+			return int(n), err
+		}
+	}
+	return 0, nil
+}

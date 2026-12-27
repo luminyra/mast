@@ -152,14 +152,14 @@ func registerService(c *ioc.Container) {
 			srv.Hook("node", node.Claim, node.Release),
 			srv.Worker("node-renewal", node.Run),
 			srv.Serve("webhooks", dispatcher),
-			srv.Serve("jobs", newScheduler(box, logger, jobs(cfg, db, c.Need[*appflags.Service](), eventsSvc, counters, logger))),
+			srv.Serve("jobs", newScheduler(box, logger, jobs(cfg, db, c.Need[*appflags.Service](), eventsSvc, c.Need[*settings.Service](), counters, logger))),
 		)
 
 		if cfg.Events.Enabled {
 			lifecycle.Add(srv.Serve("events-relay", newEventRelay(c)))
 		}
 		for _, src := range cfg.Platform {
-			consumer, err := platform.NewConsumer(c.Need[jetstream.JetStream](), src, deletions{eventsSvc, c.Need[*appflags.Service](), logger}, use,
+			consumer, err := platform.NewConsumer(c.Need[jetstream.JetStream](), src, deletions{eventsSvc, c.Need[*appflags.Service](), logger, newAppGone(c)}, use,
 				[]dove.Middleware{oteldove.Middleware(c.Need[*telemetry.Instruments]())}, logger)
 			if err != nil {
 				return nil, err

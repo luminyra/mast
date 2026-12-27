@@ -67,6 +67,13 @@ func (a *memArchive) ListObjects(_ context.Context, prefix, after string) iter.S
 	}
 }
 
+func (a *memArchive) DeleteObject(_ context.Context, key string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.objects, key)
+	return nil
+}
+
 func (a *memArchive) GetObject(_ context.Context, key string) (io.ReadCloser, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -457,5 +464,24 @@ func TestArchiveAgainAfterFailure(t *testing.T) {
 	}
 	if len(arch.objects) != 2 {
 		t.Errorf("%d objects, want one for each batch", len(arch.objects))
+	}
+}
+
+// The archive of the apps that are named goes, and nothing beside it.
+func TestEmptyArchive(t *testing.T) {
+	arch := &memArchive{objects: map[string][]byte{}}
+	svc := appevents.New(memory.NewEvents(), arch, nil, nil, memory.IDs("ev"), nil)
+	kept := []string{"events/shop/notes.txt", "events/shop2/dt=2026-12-01/a.jsonl.gz", "events/sho/dt=2026-12-01/a.jsonl.gz"}
+	for _, key := range append([]string{"events/shop/dt=2026-12-01/a.jsonl.gz", "events/shop/dt=2026-12-02/b.jsonl.gz"}, kept...) {
+		arch.objects[key] = nil
+	}
+	if n, err := svc.EmptyArchive(t.Context(), []string{"", "a/b", "shop", "never"}); err != nil || n != 2 {
+		t.Errorf("deleted %d, %v; want 2", n, err)
+	}
+	if got := slices.Sorted(maps.Keys(arch.objects)); !slices.Equal(got, slices.Sorted(slices.Values(kept))) {
+		t.Errorf("left %q", got)
+	}
+	if n, err := appevents.New(memory.NewEvents(), nil, nil, nil, memory.IDs("ev"), nil).EmptyArchive(t.Context(), []string{"shop"}); err != nil || n != 0 {
+		t.Errorf("without an archive: %d, %v", n, err)
 	}
 }

@@ -52,6 +52,10 @@ func (s Silo) GetObject(ctx context.Context, key string) (io.ReadCloser, error) 
 	return obj.Body, nil
 }
 
+func (s Silo) DeleteObject(ctx context.Context, key string) error {
+	return s.Client.Delete(ctx, s.Prefix+key)
+}
+
 // Dir keeps event archive objects in a local directory, for development and
 // tests.
 type Dir string
@@ -121,4 +125,11 @@ func (d Dir) ListObjects(_ context.Context, prefix, after string) iter.Seq2[stri
 
 func (d Dir) GetObject(_ context.Context, key string) (io.ReadCloser, error) {
 	return os.Open(d.path(key))
+}
+
+func (d Dir) DeleteObject(_ context.Context, key string) error {
+	if err := os.Remove(d.path(key)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }

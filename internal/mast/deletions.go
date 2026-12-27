@@ -17,11 +17,14 @@ import (
 	"github.com/luminyra/mast/internal/adapter/persistence"
 	appevents "github.com/luminyra/mast/internal/application/events"
 	appflags "github.com/luminyra/mast/internal/application/flags"
+	"github.com/luminyra/mast/internal/application/settings"
 	domain "github.com/luminyra/mast/internal/domain/events"
 	"github.com/luminyra/mast/internal/port/platform"
 	"github.com/luminyra/seal/safe"
 	"github.com/luminyra/seal/workload"
 	"github.com/luminyra/srv"
+	wardevent "github.com/luminyra/ward/event"
+	"github.com/luminyra/ward/sdk/apps"
 	"github.com/luminyra/ward/sdk/leavers"
 )
 
@@ -31,6 +34,35 @@ type deletions struct {
 	*appevents.Service
 	flags  *appflags.Service
 	logger *slog.Logger
+	gone   func(ctx context.Context, m wardevent.Message[wardevent.AppData]) error
+}
+
+func (d deletions) AppDeleted(ctx context.Context, m wardevent.Message[wardevent.AppData]) error {
+	return d.gone(ctx, m)
+}
+
+// newAppGone deletes an app and what is stored of it, once ward says itself that it
+// is gone. What another replica still took of it goes with the next clean-up.
+func newAppGone(c *ioc.Container) func(context.Context, wardevent.Message[wardevent.AppData]) error {
+	set, events := c.Need[*settings.Service](), c.Need[*appevents.Service]()
+	directory, _ := set.Ward.(*apps.Directory)
+	return directory.WhenDeleted(func(ctx context.Context, app string) error {
+		if err := set.AppGone(ctx, app); err != nil {
+			return err
+		}
+		return events.EmptyApp(ctx, app)
+	}, c.Need[*slog.Logger]())
+}
+
+// deletedApps returns the IDs of the apps that were deleted, and are not served
+// again.
+func deletedApps(ctx context.Context, set *settings.Service) ([]string, error) {
+	list, err := set.DeletedApps(ctx)
+	ids := make([]string, len(list))
+	for i, d := range list {
+		ids[i] = d.App
+	}
+	return ids, err
 }
 
 var _ platform.Events = deletions{}

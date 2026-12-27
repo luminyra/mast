@@ -80,6 +80,11 @@ type Store interface {
 	// now, and holds them until the transaction ends.
 	LockEvents(ctx context.Context, appID string, eventIDs []string) (map[string]domain.Event, error)
 	DeleteArchivedEvents(ctx context.Context, appID string, eventIDs []string) error
+
+	// EmptyApp deletes up to limit rows of what is stored of an app that mast does
+	// not serve, its flags, experiments and events among it, and returns how many
+	// it did: none for an app that is served.
+	EmptyApp(ctx context.Context, appID string, limit int) (int, error)
 }
 
 // Archive keeps cold event batches in S3-compatible object storage (silo).
@@ -88,6 +93,8 @@ type Archive interface {
 	// ListObjects returns the keys with prefix that come after one, in order.
 	ListObjects(ctx context.Context, prefix, after string) iter.Seq2[string, error]
 	GetObject(ctx context.Context, key string) (io.ReadCloser, error)
+	// DeleteObject deletes an object, and does nothing when there is none.
+	DeleteObject(ctx context.Context, key string) error
 }
 
 // RateLimiter caps how many events are taken.

@@ -11,6 +11,7 @@ import (
 	"github.com/luminyra/mast/internal/adapter/persistence"
 	appevents "github.com/luminyra/mast/internal/application/events"
 	appflags "github.com/luminyra/mast/internal/application/flags"
+	"github.com/luminyra/mast/internal/application/settings"
 	domain "github.com/luminyra/mast/internal/domain/events"
 	"github.com/luminyra/resil"
 	"github.com/luminyra/tick"
@@ -30,7 +31,7 @@ func newScheduler(box *outbox.Outbox, logger *slog.Logger, jobs []tick.Job) *tic
 
 // jobs are what mast does on a schedule. Every job has a timeout: it is how
 // long the job stays with a replica that crashed.
-func jobs(cfg Config, db *cask.DB, flags *appflags.Service, events *appevents.Service, counters *resil.SQLCounterStore, logger *slog.Logger) []tick.Job {
+func jobs(cfg Config, db *cask.DB, flags *appflags.Service, events *appevents.Service, set *settings.Service, counters *resil.SQLCounterStore, logger *slog.Logger) []tick.Job {
 	list := []tick.Job{
 		{
 			Name: "rollup.hour", Schedule: tick.Every(cfg.Rollup.Every), Timeout: 5 * time.Minute,
@@ -47,7 +48,7 @@ func jobs(cfg Config, db *cask.DB, flags *appflags.Service, events *appevents.Se
 				// The event relay removes old claims too, but runs only with
 				// events.enabled.
 				_, claims := db.Exec(ctx, `DELETE FROM `+persistence.OutboxTable+`_dedup WHERE expires <= @now`, cask.Args{"now": time.Now().UnixNano()})
-				return errors.Join(err, claims, flags.ExpireInstances(ctx), events.ForgetIngestErrors(ctx, cfg.Retention.RejectedEvents), events.ForgetErased(ctx))
+				return errors.Join(err, claims, flags.ExpireInstances(ctx), events.ForgetIngestErrors(ctx, cfg.Retention.RejectedEvents), events.ForgetErased(ctx), emptyApps(ctx, events, set))
 			},
 		},
 	}
@@ -82,9 +83,24 @@ func jobs(cfg Config, db *cask.DB, flags *appflags.Service, events *appevents.Se
 					logger.WarnContext(ctx, "nothing archived until the rollups catch up", slog.Any("error", err))
 					err = nil
 				}
-				return errors.Join(err, erase(ctx))
+				gone, listed := deletedApps(ctx, set)
+				objects, emptied := events.EmptyArchive(ctx, gone)
+				if objects > 0 {
+					logger.InfoContext(ctx, "deleted the archive of deleted apps", slog.Int("objects", objects))
+				}
+				return errors.Join(err, listed, emptied, erase(ctx))
 			},
 		})
 	}
 	return list
+}
+
+// emptyApps deletes what is stored of deleted apps: what a replica took of one
+// before it heard that the app is gone, or what a failure left.
+func emptyApps(ctx context.Context, events *appevents.Service, set *settings.Service) error {
+	gone, err := deletedApps(ctx, set)
+	for _, app := range gone {
+		err = errors.Join(err, events.EmptyApp(ctx, app))
+	}
+	return err
 }

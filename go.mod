@@ -42,8 +42,8 @@ require (
 	github.com/luminyra/veil v0.1.0
 	github.com/luminyra/veto v0.4.0
 	github.com/luminyra/wake v0.3.0
-	github.com/luminyra/ward/event v0.5.0
-	github.com/luminyra/ward/sdk v0.11.0
+	github.com/luminyra/ward/event v0.5.1-0.20261227060217-ff65448634e4
+	github.com/luminyra/ward/sdk v0.11.1-0.20261227060332-4ef11d00e872
 	github.com/nats-io/nats.go v1.56.0
 	go.opentelemetry.io/otel/metric v1.48.0
 	google.golang.org/genproto/googleapis/api v0.0.0-20261214173527-5f09e1c32006

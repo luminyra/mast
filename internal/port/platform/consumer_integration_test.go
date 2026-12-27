@@ -19,6 +19,7 @@ import (
 	evdomain "github.com/luminyra/mast/internal/domain/events"
 	"github.com/luminyra/mast/internal/testkit/static"
 	till "github.com/luminyra/till/event"
+	ward "github.com/luminyra/ward/event"
 	natsgo "github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 )
@@ -28,6 +29,8 @@ type ingestFunc func(app string, ev evdomain.Event) error
 func (f ingestFunc) IngestPlatform(_ context.Context, app string, batch []evdomain.Event, _ time.Time) (appevents.IngestResult, error) {
 	return appevents.IngestResult{}, f(app, batch[0])
 }
+
+func (f ingestFunc) AppDeleted(context.Context, ward.Message[ward.AppData]) error { return nil }
 
 func (f ingestFunc) DeleteUser(context.Context, string, string, evdomain.Event) (bool, error) {
 	return false, errors.New("not in this test")

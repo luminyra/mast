@@ -167,6 +167,24 @@ func (s *Service) DeleteApp(ctx context.Context, by appflags.Actor, id string) e
 	})
 }
 
+// AppGone deletes an app that ward deleted, with its keys and its webhook, whether
+// or not something is stored of it. From then on mast does not serve it. An app
+// that mast does not serve changes nothing.
+func (s *Service) AppGone(ctx context.Context, id string) error {
+	if _, there, err := s.Store.App(ctx, id); err != nil || !there {
+		return err
+	}
+	return s.change(ctx, func(ctx context.Context, _ int64) error {
+		if _, there, err := s.Store.App(ctx, id); err != nil || !there {
+			return err
+		}
+		if err := s.Store.DeleteApp(ctx, id); err != nil {
+			return err
+		}
+		return s.record(ctx, appflags.Actor{Kind: "system", ID: "ward"}, id, ActionDeleteApp, resourceApp, id, nil)
+	})
+}
+
 // WardKeyPrefix starts the secret keys of ward's that only read. mast needs no
 // more, and any other could give a user of the app any role.
 const WardKeyPrefix = "rk_"

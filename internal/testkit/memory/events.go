@@ -43,6 +43,21 @@ func NewEvents() *Events {
 	}
 }
 
+// EmptyApp deletes the events of an app, up to limit, whether or not it is served.
+func (m *Events) EmptyApp(_ context.Context, app string, limit int) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	m.events = slices.DeleteFunc(m.events, func(ev evdomain.Event) bool {
+		gone := ev.AppID == app && n < limit
+		if gone {
+			n++
+		}
+		return gone
+	})
+	return n, nil
+}
+
 // Delete marks a user of app, or anon:<ID>, as deleted.
 func (m *Events) Delete(app, subject string, at time.Time) {
 	m.mu.Lock()

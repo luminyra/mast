@@ -223,6 +223,27 @@ func (d *deletion) DeleteUser(_ context.Context, app, user string, told evdomain
 	return true, d.err
 }
 
+func (d *deletion) AppDeleted(_ context.Context, m ward.Message[ward.AppData]) error {
+	d.app = m.Data.AppID
+	return d.err
+}
+
+// A deleted app is told of whether or not mast serves it: what an earlier try left
+// of it goes too. Of another service it is a type like any other.
+func TestDeletedApp(t *testing.T) {
+	gone := message(t, ward.Message[ward.AppData]{Type: ward.AppDeleted, Timestamp: at, Data: ward.AppData{AppID: "blog"}})
+	for _, fail := range []error{nil, errors.New("the database is away")} {
+		d := &deletion{err: fail}
+		if err := handler(SourceConfig{Name: "ward"}, d, static.New("shop"), slog.New(slog.DiscardHandler))(t.Context(), gone); !errors.Is(err, fail) || d.app != "blog" {
+			t.Errorf("%v, told of %q", err, d.app)
+		}
+	}
+	d := &deletion{}
+	if err := handler(SourceConfig{Name: "till"}, d, static.New("shop"), slog.New(slog.DiscardHandler))(t.Context(), gone); err != nil || d.app != "" {
+		t.Errorf("of till: %v, told of %q", err, d.app)
+	}
+}
+
 // A deleted user is deleted, in the apps that mast serves alone. What fails
 // is tried again, unless no retry would help.
 func TestDeletedUser(t *testing.T) {

@@ -4,6 +4,10 @@ All notable changes to mast are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **When ward deletes an app, mast deletes everything of it**: the app with its keys and webhook at once, then its flags, experiments, schemas, events and series, and its archive with the next run of the archive. It hears of it from ward on the platform stream, asks ward whether the app is gone, and needs a ward that sends `app.deleted`. There is nothing to configure and no database change; apps deleted before are not found by it.
+
 ## [0.5.0] - 2026-12-27
 
 Released as `v0.5.0`.
