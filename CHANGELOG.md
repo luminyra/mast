@@ -4,6 +4,12 @@ All notable changes to mast are documented in this file.
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-29
+
+Released as `v0.7.1`.
+
+- Route settings, flags, experiments and event commands through writ.
+
 ## [0.7.0] - 2026-12-28
 
 Released as `v0.7.0`.
