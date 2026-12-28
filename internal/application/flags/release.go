@@ -15,40 +15,21 @@ import (
 // v, and returns the action to audit.
 type compose func(ctx context.Context, v view, rel *domain.Release) (AuditEvent, error)
 
-// release makes the next release of an environment, audits it and tells of it.
-// It does not while the latest cannot be read, unless that is version over.
-func (s *Service) release(ctx context.Context, appID, env string, over int64, actor Actor, fill compose) (domain.Release, error) {
-	var rel domain.Release
-	err := s.change(ctx, appID, env, func(ctx context.Context, v view) (err error) {
-		switch {
-		case v.unreadable > 0 && over == 0:
-			return v.errUnreadable("nothing can be published after it")
-		case v.unreadable != over:
-			return errReleased(v.Version)
-		}
-		rel, err = s.releaseAfter(ctx, v, actor, fill)
-		return err
-	})
-	return rel, err
-}
-
-// change runs fn in a transaction, while nobody else changes the environment,
-// and tells backends of it.
-func (s *Service) change(ctx context.Context, appID, env string, fn func(ctx context.Context, v view) error) error {
-	if err := domain.ValidateEnv(env); err != nil {
-		return err
+// releaseInTx makes the next release of an environment inside the active
+// transaction of ctx, audits it, and stages its integration event. It refuses
+// while the latest release cannot be read, unless that is version over.
+func (s *Service) releaseInTx(ctx context.Context, appID, env string, over int64, actor Actor, fill compose) (domain.Release, error) {
+	v, err := s.read(ctx, appID, env)
+	if err != nil {
+		return domain.Release{}, err
 	}
-	if err := s.store.Tx(ctx, appID, env, func(ctx context.Context) error {
-		v, err := s.read(ctx, appID, env)
-		if err != nil {
-			return err
-		}
-		return fn(ctx, v)
-	}); err != nil {
-		return err
+	switch {
+	case v.unreadable > 0 && over == 0:
+		return domain.Release{}, v.errUnreadable("nothing can be published after it")
+	case v.unreadable != over:
+		return domain.Release{}, errReleased(v.Version)
 	}
-	s.hub.Notify(appID, env)
-	return nil
+	return s.releaseAfter(ctx, v, actor, fill)
 }
 
 func (s *Service) releaseAfter(ctx context.Context, v view, actor Actor, fill compose) (domain.Release, error) {

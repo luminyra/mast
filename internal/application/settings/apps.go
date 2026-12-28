@@ -3,7 +3,6 @@ package settings
 import (
 	"context"
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/luminyra/conf/stored"
@@ -29,25 +28,42 @@ func ValidateApp(id string) error {
 	return nil
 }
 
-// Apps lists the apps by ID, with how each is set up.
-func (s *Service) Apps(ctx context.Context) (Everything, error) { return s.Store.Everything(ctx) }
+// CreateApp is the command input for registering an app for mast to serve.
+type CreateApp struct {
+	By         appflags.Actor
+	ID         string
+	EventsOnly bool
+}
+
+// Validate checks the app ID syntax before calling Ward or opening a transaction.
+func (c CreateApp) Validate() error { return ValidateApp(c.ID) }
+
+type createAppHandler struct{ s *Service }
+
+func (h createAppHandler) prepare(ctx context.Context, c CreateApp) (CreateApp, error) {
+	if h.s.Ward != nil {
+		switch has, err := h.s.Ward.Has(ctx, c.ID); {
+		case err != nil:
+			return c, errNoWard
+		case !has:
+			return c, errAppUnknown
+		}
+	}
+	return c, nil
+}
+
+func (h createAppHandler) Handle(ctx context.Context, c CreateApp) (struct{}, error) {
+	revision, err := h.s.Store.Touch(ctx)
+	if err != nil {
+		return struct{}{}, err
+	}
+	return struct{}{}, h.s.AddApp(ctx, c.By, App{ID: c.ID, Enabled: true, EventsOnly: c.EventsOnly}, revision)
+}
 
 // CreateApp adds an app, once ward says that it has it.
 func (s *Service) CreateApp(ctx context.Context, by appflags.Actor, id string, eventsOnly bool) error {
-	if err := ValidateApp(id); err != nil {
-		return err
-	}
-	if s.Ward != nil {
-		switch has, err := s.Ward.Has(ctx, id); {
-		case err != nil:
-			return errNoWard
-		case !has:
-			return errAppUnknown
-		}
-	}
-	return s.change(ctx, func(ctx context.Context, revision int64) error {
-		return s.AddApp(ctx, by, App{ID: id, Enabled: true, EventsOnly: eventsOnly}, revision)
-	})
+	_, err := s.commands().createApp.Handle(ctx, CreateApp{By: by, ID: id, EventsOnly: eventsOnly})
+	return err
 }
 
 // AddApp stores a new app at a revision, in the transaction of ctx.
@@ -83,87 +99,134 @@ func (s *Service) saveApp(ctx context.Context, by appflags.Actor, a App, revisio
 	return s.record(ctx, by, a.ID, action, resourceApp, a.ID, nil)
 }
 
+// SwitchApp is the command input for turning an app on or off.
+type SwitchApp struct {
+	By appflags.Actor
+	ID string
+	On bool
+}
+
+type switchAppHandler struct{ s *Service }
+
+func (h switchAppHandler) Handle(ctx context.Context, c SwitchApp) (struct{}, error) {
+	revision, err := h.s.Store.Touch(ctx)
+	if err != nil {
+		return struct{}{}, err
+	}
+	a, err := h.s.app(ctx, c.ID)
+	if err != nil || a.Enabled == c.On {
+		return struct{}{}, err
+	}
+	a.Enabled = c.On
+	action := ActionDisableApp
+	if c.On {
+		action = ActionEnableApp
+	}
+	return struct{}{}, h.s.saveApp(ctx, c.By, a, revision, action)
+}
+
 // SwitchApp turns an app on or off.
 func (s *Service) SwitchApp(ctx context.Context, by appflags.Actor, id string, on bool) error {
-	return s.change(ctx, func(ctx context.Context, revision int64) error {
-		a, err := s.app(ctx, id)
-		if err != nil || a.Enabled == on {
-			return err
+	_, err := s.commands().switchApp.Handle(ctx, SwitchApp{By: by, ID: id, On: on})
+	return err
+}
+
+// SetEventsOnly is the command input for toggling an app's events-only mode.
+type SetEventsOnly struct {
+	By   appflags.Actor
+	ID   string
+	Only bool
+}
+
+type setEventsOnlyHandler struct{ s *Service }
+
+func (h setEventsOnlyHandler) Handle(ctx context.Context, c SetEventsOnly) (struct{}, error) {
+	revision, err := h.s.Store.Touch(ctx)
+	if err != nil {
+		return struct{}{}, err
+	}
+	a, err := h.s.app(ctx, c.ID)
+	if err != nil || a.EventsOnly == c.Only {
+		return struct{}{}, err
+	}
+	action := ActionNotEventsOnly
+	if c.Only {
+		action = ActionEventsOnly
+		keys, err := h.s.Store.Keys(ctx, c.ID)
+		if err != nil {
+			return struct{}{}, err
 		}
-		a.Enabled = on
-		action := ActionDisableApp
-		if on {
-			action = ActionEnableApp
+		_, webhook, err := h.s.Store.Webhook(ctx, c.ID)
+		if err != nil {
+			return struct{}{}, err
 		}
-		return s.saveApp(ctx, by, a, revision, action)
-	})
+		if len(keys) > 0 || webhook {
+			return struct{}{}, fault.Precondition("the app has keys or a webhook: revoke and remove them first")
+		}
+	}
+	a.EventsOnly = c.Only
+	return struct{}{}, h.s.saveApp(ctx, c.By, a, revision, action)
 }
 
 // SetEventsOnly limits an app to the platform's events, or takes that back.
 func (s *Service) SetEventsOnly(ctx context.Context, by appflags.Actor, id string, only bool) error {
-	return s.change(ctx, func(ctx context.Context, revision int64) error {
-		a, err := s.app(ctx, id)
-		if err != nil || a.EventsOnly == only {
-			return err
-		}
-		action := ActionNotEventsOnly
-		if only {
-			action = ActionEventsOnly
-			keys, err := s.Store.Keys(ctx, id)
-			if err != nil {
-				return err
-			}
-			_, webhook, err := s.Store.Webhook(ctx, id)
-			if err != nil {
-				return err
-			}
-			if len(keys) > 0 || webhook {
-				return fault.Precondition("the app has keys or a webhook: revoke and remove them first")
-			}
-		}
-		a.EventsOnly = only
-		return s.saveApp(ctx, by, a, revision, action)
-	})
+	_, err := s.commands().setEventsOnly.Handle(ctx, SetEventsOnly{By: by, ID: id, Only: only})
+	return err
 }
 
-// DeletedApps returns the apps that were deleted and are not served again.
-func (s *Service) DeletedApps(ctx context.Context) ([]Done, error) {
-	list, err := s.Audit.Last(ctx, ActionDeleteApp, 100)
-	if err != nil {
-		return nil, err
+// DeleteApp is the command input for deleting an unused app.
+type DeleteApp struct {
+	By appflags.Actor
+	ID string
+}
+
+type deleteAppHandler struct{ s *Service }
+
+func (h deleteAppHandler) Handle(ctx context.Context, c DeleteApp) (struct{}, error) {
+	if _, err := h.s.Store.Touch(ctx); err != nil {
+		return struct{}{}, err
 	}
-	apps, err := s.Store.Apps(ctx)
-	if err != nil {
-		return nil, err
+	if _, err := h.s.app(ctx, c.ID); err != nil {
+		return struct{}{}, err
 	}
-	seen := map[string]bool{}
-	for _, a := range apps {
-		seen[a.ID] = true
+	switch used, err := h.s.Store.AppUsed(ctx, c.ID); {
+	case err != nil:
+		return struct{}{}, err
+	case used:
+		return struct{}{}, errAppUsed
 	}
-	return slices.DeleteFunc(list, func(d Done) bool {
-		again := seen[d.App]
-		seen[d.App] = true
-		return again
-	}), nil
+	if err := h.s.Store.DeleteApp(ctx, c.ID); err != nil {
+		return struct{}{}, err
+	}
+	return struct{}{}, h.s.record(ctx, c.By, c.ID, ActionDeleteApp, resourceApp, c.ID, nil)
 }
 
 // DeleteApp deletes an app that nothing is stored of. Any other stays, turned
 // off: when ward deletes its users, they must go from what is stored.
 func (s *Service) DeleteApp(ctx context.Context, by appflags.Actor, id string) error {
-	return s.change(ctx, func(ctx context.Context, _ int64) error {
-		if _, err := s.app(ctx, id); err != nil {
+	_, err := s.commands().deleteApp.Handle(ctx, DeleteApp{By: by, ID: id})
+	return err
+}
+
+// AppGone is the command input for removing an app deleted in ward.
+type AppGone struct {
+	ID string
+}
+
+type appGoneHandler struct{ s *Service }
+
+func (h appGoneHandler) Handle(ctx context.Context, c AppGone) (struct{}, error) {
+	if _, there, err := h.s.Store.App(ctx, c.ID); err != nil || !there {
+		return struct{}{}, err
+	}
+	return struct{}{}, h.s.change(ctx, func(ctx context.Context, _ int64) error {
+		if _, there, err := h.s.Store.App(ctx, c.ID); err != nil || !there {
 			return err
 		}
-		switch used, err := s.Store.AppUsed(ctx, id); {
-		case err != nil:
-			return err
-		case used:
-			return errAppUsed
-		}
-		if err := s.Store.DeleteApp(ctx, id); err != nil {
+		if err := h.s.Store.DeleteApp(ctx, c.ID); err != nil {
 			return err
 		}
-		return s.record(ctx, by, id, ActionDeleteApp, resourceApp, id, nil)
+		return h.s.record(ctx, appflags.Actor{Kind: "system", ID: "ward"}, c.ID, ActionDeleteApp, resourceApp, c.ID, nil)
 	})
 }
 
@@ -171,18 +234,8 @@ func (s *Service) DeleteApp(ctx context.Context, by appflags.Actor, id string) e
 // or not something is stored of it. From then on mast does not serve it. An app
 // that mast does not serve changes nothing.
 func (s *Service) AppGone(ctx context.Context, id string) error {
-	if _, there, err := s.Store.App(ctx, id); err != nil || !there {
-		return err
-	}
-	return s.change(ctx, func(ctx context.Context, _ int64) error {
-		if _, there, err := s.Store.App(ctx, id); err != nil || !there {
-			return err
-		}
-		if err := s.Store.DeleteApp(ctx, id); err != nil {
-			return err
-		}
-		return s.record(ctx, appflags.Actor{Kind: "system", ID: "ward"}, id, ActionDeleteApp, resourceApp, id, nil)
-	})
+	_, err := s.commands().appGone.Handle(ctx, AppGone{ID: id})
+	return err
 }
 
 // WardKeyPrefix starts the secret keys of ward's that only read. mast needs no
@@ -198,40 +251,65 @@ func ValidateWardKey(key string) error {
 	return nil
 }
 
+// SetWardKey is the command input for setting or removing an app's read-only ward key.
+type SetWardKey struct {
+	By  appflags.Actor
+	ID  string
+	Key string
+}
+
+// Validate checks the ward key format when non-empty.
+func (c SetWardKey) Validate() error {
+	if key := strings.TrimSpace(c.Key); key != "" {
+		return ValidateWardKey(key)
+	}
+	return nil
+}
+
+type setWardKeyHandler struct{ s *Service }
+
+func (h setWardKeyHandler) prepare(ctx context.Context, c SetWardKey) (SetWardKey, error) {
+	if c.Key = strings.TrimSpace(c.Key); c.Key != "" {
+		if _, err := h.s.app(ctx, c.ID); err != nil {
+			return c, err
+		}
+		if h.s.Ward == nil {
+			return c, fault.Precondition("mast has no address of ward to use the key with: set auth.issuer or ward.origin in its configuration first")
+		}
+		switch ok, err := h.s.Ward.CheckKey(ctx, c.ID, c.Key); {
+		case err != nil:
+			return c, errNoWard
+		case !ok:
+			return c, fault.Invalid("ward does not take this as a secret key of the app", nil)
+		}
+	}
+	return c, nil
+}
+
+func (h setWardKeyHandler) Handle(ctx context.Context, c SetWardKey) (struct{}, error) {
+	revision, err := h.s.Store.Touch(ctx)
+	if err != nil {
+		return struct{}{}, err
+	}
+	a, err := h.s.app(ctx, c.ID)
+	if err != nil || c.Key == "" && a.WardKey == "" {
+		return struct{}{}, err
+	}
+	if err := a.SealWardKey(h.s.Secrets, c.Key); err != nil {
+		return struct{}{}, err
+	}
+	action := ActionSetWardKey
+	if c.Key == "" {
+		action = ActionRemoveWardKey
+	}
+	return struct{}{}, h.s.saveApp(ctx, c.By, a, revision, action)
+}
+
 // SetWardKey sets the key of an app at ward, once ward says that it is the
 // app's, or removes it when key is empty.
 func (s *Service) SetWardKey(ctx context.Context, by appflags.Actor, id, key string) error {
-	if key = strings.TrimSpace(key); key != "" {
-		if err := ValidateWardKey(key); err != nil {
-			return err
-		}
-		if _, err := s.app(ctx, id); err != nil {
-			return err
-		}
-		if s.Ward == nil {
-			return fault.Precondition("mast has no address of ward to use the key with: set auth.issuer or ward.origin in its configuration first")
-		}
-		switch ok, err := s.Ward.CheckKey(ctx, id, key); {
-		case err != nil:
-			return errNoWard
-		case !ok:
-			return fault.Invalid("ward does not take this as a secret key of the app", nil)
-		}
-	}
-	return s.change(ctx, func(ctx context.Context, revision int64) error {
-		a, err := s.app(ctx, id)
-		if err != nil || key == "" && a.WardKey == "" {
-			return err
-		}
-		if err := a.SealWardKey(s.Secrets, key); err != nil {
-			return err
-		}
-		action := ActionSetWardKey
-		if key == "" {
-			action = ActionRemoveWardKey
-		}
-		return s.saveApp(ctx, by, a, revision, action)
-	})
+	_, err := s.commands().setWardKey.Handle(ctx, SetWardKey{By: by, ID: id, Key: key})
+	return err
 }
 
 const wardKey = "ward_key"

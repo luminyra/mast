@@ -122,19 +122,26 @@ type SubjectRecord struct {
 	AnonymousIDs int
 }
 
-// UserRecords returns what is stored of the users among subjects, or of all of
-// the app's users when there are none. Visitors and deleted users are none.
-func (s *Service) UserRecords(ctx context.Context, appID string, subjects []string) ([]SubjectRecord, error) {
-	records, err := s.store.SubjectRecords(ctx, appID, subjects)
-	if err != nil {
-		return nil, err
-	}
-	return slices.DeleteFunc(records, func(r SubjectRecord) bool { return !isUser(r.ID) }), nil
-}
-
 // isUser reports whether a subject's ID can be a user's.
 func isUser(id string) bool {
 	return id != "" && !slices.ContainsFunc([]string{domain.AnonymousPrefix, domain.ErasedPrefix, "system:"}, func(p string) bool { return strings.HasPrefix(id, p) })
+}
+
+// DeleteUser is the command input for platform-triggered user deletion.
+type DeleteUser struct {
+	AppID     string
+	SubjectID string
+	Told      domain.Event
+}
+
+// Validate checks app_id and user_id before opening a transaction.
+func (c DeleteUser) Validate() error { return validateErase(c.AppID, c.SubjectID) }
+
+type deleteUserHandler struct{ s *Service }
+
+func (h deleteUserHandler) Handle(ctx context.Context, c DeleteUser) (bool, error) {
+	told := c.Told
+	return h.s.eraseInTx(ctx, c.AppID, c.SubjectID, Actor{Kind: "service", ID: strings.TrimPrefix(told.Source, domain.PlatformSource)}, &told)
 }
 
 // DeleteUser deletes subjectID, of whom told says at the platform that they
@@ -142,60 +149,76 @@ func isUser(id string) bool {
 // what is stored goes with EraseStored and EraseArchived. told itself is kept
 // without them. It reports false when they were deleted before.
 func (s *Service) DeleteUser(ctx context.Context, appID, subjectID string, told domain.Event) (bool, error) {
-	return s.erase(ctx, appID, subjectID, Actor{Kind: "service", ID: strings.TrimPrefix(told.Source, domain.PlatformSource)}, &told)
+	return s.commands().deleteUser.Handle(ctx, DeleteUser{AppID: appID, SubjectID: subjectID, Told: told})
+}
+
+// EraseUser is the command input for operator-initiated user erasure.
+type EraseUser struct {
+	AppID     string
+	SubjectID string
+}
+
+// Validate checks app_id and user_id before opening a transaction.
+func (c EraseUser) Validate() error { return validateErase(c.AppID, c.SubjectID) }
+
+type eraseUserHandler struct{ s *Service }
+
+func (h eraseUserHandler) Handle(ctx context.Context, c EraseUser) (bool, error) {
+	return h.s.eraseInTx(ctx, c.AppID, c.SubjectID, Actor{Kind: "system", ID: "operator"}, nil)
 }
 
 // EraseUser is DeleteUser for an operator, whom nothing told. It also goes
 // through everything again for a user who was deleted before. It reports false
 // when that is still under way.
 func (s *Service) EraseUser(ctx context.Context, appID, subjectID string) (bool, error) {
-	return s.erase(ctx, appID, subjectID, Actor{Kind: "system", ID: "operator"}, nil)
+	return s.commands().eraseUser.Handle(ctx, EraseUser{AppID: appID, SubjectID: subjectID})
 }
 
-func (s *Service) erase(ctx context.Context, appID, subjectID string, by Actor, told *domain.Event) (bool, error) {
+func validateErase(appID, subjectID string) error {
 	if err := veto.All(veto.Field("app_id", appID, veto.Required), veto.Field("user_id", subjectID, veto.Required)); err != nil {
-		return false, fault.Invalid(err.Error(), err)
+		return fault.Invalid(err.Error(), err)
 	}
 	if strings.ContainsRune(appID+subjectID, 0) {
-		return false, fault.Invalid("identifiers must not contain NUL characters", nil)
+		return fault.Invalid("identifiers must not contain NUL characters", nil)
 	}
 	if !isUser(subjectID) {
-		return false, fault.Invalid(fmt.Sprintf("user_id must be a user, and none has an ID such as %q", subjectID), nil)
+		return fault.Invalid(fmt.Sprintf("user_id must be a user, and none has an ID such as %q", subjectID), nil)
 	}
-	started := false
-	err := s.store.Tx(ctx, func(ctx context.Context) error {
-		started = false
-		if err := s.store.LockIdentities(ctx, appID, true); err != nil {
-			return err
+	return nil
+}
+
+func (s *Service) eraseInTx(ctx context.Context, appID, subjectID string, by Actor, told *domain.Event) (bool, error) {
+	if err := s.store.LockIdentities(ctx, appID, true); err != nil {
+		return false, err
+	}
+	if told != nil {
+		gone, _, err := s.store.ErasedIdentities(ctx, appID, []string{subjectID}, nil)
+		if err != nil || len(gone) > 0 {
+			return false, err
 		}
-		if told != nil {
-			gone, _, err := s.store.ErasedIdentities(ctx, appID, []string{subjectID}, nil)
-			if err != nil || len(gone) > 0 {
-				return err
-			}
+	}
+	// Taken with the lock, so everything stored of the user came before.
+	now := s.now()
+	erasure := domain.NewErasure(appID, subjectID, now)
+	ok, err := s.store.StartErasure(ctx, erasure)
+	if err != nil || !ok {
+		return false, err
+	}
+	if told != nil {
+		if err := s.keepTold(ctx, *told, erasure, now); err != nil {
+			return false, err
 		}
-		// Taken with the lock, so everything stored of the user came before.
-		now := s.now()
-		erasure := domain.NewErasure(appID, subjectID, now)
-		ok, err := s.store.StartErasure(ctx, erasure)
-		if err != nil || !ok {
-			return err
-		}
-		started = true
-		if told != nil {
-			if err := s.keepTold(ctx, *told, erasure, now); err != nil {
-				return err
-			}
-		}
-		if s.audit == nil {
-			return nil
-		}
-		// Not whom: the audit log keeps what it has.
-		return s.audit.Record(ctx, AuditEvent{
-			App: appID, ActorKind: by.Kind, ActorID: by.ID, Action: "user.erase", Resource: "erasure", ResourceID: erasure.ID, Outcome: "success",
-		})
-	})
-	return started && err == nil, err
+	}
+	if s.audit == nil {
+		return true, nil
+	}
+	// Not whom: the audit log keeps what it has.
+	if err := s.audit.Record(ctx, AuditEvent{
+		App: appID, ActorKind: by.Kind, ActorID: by.ID, Action: "user.erase", Resource: "erasure", ResourceID: erasure.ID, Outcome: "success",
+	}); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // keepTold stores the event that told of the deletion, without the user,
@@ -228,32 +251,15 @@ func (s *Service) keepTold(ctx context.Context, ev domain.Event, erasure domain.
 	return s.publisher.PublishEventsIngested(ctx, ingestedData(inserted))
 }
 
-// ErasureStatus returns the erasures of an app that are under way, by stage.
-func (s *Service) ErasureStatus(ctx context.Context, appID string) ([]ErasureCount, error) {
-	return s.store.ErasureStatus(ctx, appID)
+// EraseStored is the command input for scrubbing deleted users from stored events.
+type EraseStored struct {
+	Budget time.Duration
 }
 
-// Erased returns those of subjects that stand for deleted users, or for their
-// visitors when they start with anon:.
-func (s *Service) Erased(ctx context.Context, appID string, subjects []string) (map[string]bool, error) {
-	var anonymous []string
-	for _, id := range subjects {
-		if a, ok := strings.CutPrefix(id, domain.AnonymousPrefix); ok {
-			anonymous = append(anonymous, a)
-		}
-	}
-	users, visitors, err := s.store.ErasedIdentities(ctx, appID, subjects, anonymous)
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[string]bool, len(users)+len(visitors))
-	for id := range users {
-		out[id] = true
-	}
-	for id := range visitors {
-		out[domain.AnonymousPrefix+id] = true
-	}
-	return out, nil
+type eraseStoredHandler struct{ s *Service }
+
+func (h eraseStoredHandler) Handle(ctx context.Context, c EraseStored) (int, error) {
+	return h.s.eraseStored(ctx, c.Budget)
 }
 
 // EraseStored takes deleted users out of PostgreSQL, a batch of events in a
@@ -261,6 +267,10 @@ func (s *Service) Erased(ctx context.Context, appID string, subjects []string) (
 // call goes on where this one ended, and does one batch at least. Several may
 // run at once. It returns how many users it finished with.
 func (s *Service) EraseStored(ctx context.Context, budget time.Duration) (int, error) {
+	return s.commands().eraseStored.Handle(ctx, EraseStored{Budget: budget})
+}
+
+func (s *Service) eraseStored(ctx context.Context, budget time.Duration) (int, error) {
 	started, done := time.Now(), 0
 	for {
 		apps, err := s.store.ErasureApps(ctx, StageWaiting, StageEvents)
@@ -333,6 +343,18 @@ func (s *Service) eraseStep(ctx context.Context, app string) (done int, more boo
 	return done, more, err
 }
 
+// EraseArchived is the command input for scrubbing deleted users from archived objects.
+type EraseArchived struct {
+	Every  time.Duration
+	Budget time.Duration
+}
+
+type eraseArchivedHandler struct{ s *Service }
+
+func (h eraseArchivedHandler) Handle(ctx context.Context, c EraseArchived) (int, error) {
+	return h.s.eraseArchived(ctx, c.Every, c.Budget)
+}
+
 // EraseArchived takes the users that EraseStored is through with out of the
 // archive. That reads all of an app's archive, so it starts only when the last
 // time was every ago, for all users deleted since. It ends after budget and
@@ -342,6 +364,10 @@ func (s *Service) eraseStep(ctx context.Context, app string) (done int, more boo
 // It must not run beside itself or ArchiveBefore. It returns how many users it
 // finished with.
 func (s *Service) EraseArchived(ctx context.Context, every, budget time.Duration) (int, error) {
+	return s.commands().eraseArchived.Handle(ctx, EraseArchived{Every: every, Budget: budget})
+}
+
+func (s *Service) eraseArchived(ctx context.Context, every, budget time.Duration) (int, error) {
 	if s.archive == nil {
 		return 0, nil
 	}
@@ -402,21 +428,29 @@ func (s *Service) EraseArchived(ctx context.Context, every, budget time.Duration
 	return done, errors.Join(left...)
 }
 
+// ForgetErased is the command input for mixing and forgetting old erased IDs.
+type ForgetErased struct{}
+
+type forgetErasedHandler struct{ s *Service }
+
+func (h forgetErasedHandler) Handle(ctx context.Context, _ ForgetErased) (struct{}, error) {
+	now := h.s.now()
+	last, err := h.s.store.ErasedMixed(ctx)
+	if err != nil || last.After(now.Add(-time.Hour)) {
+		return struct{}{}, err
+	}
+	// No event is taken to have occurred longer ago.
+	if err := h.s.store.MixErased(ctx, now.Add(-domain.MaxClockPastAge)); err != nil {
+		return struct{}{}, err
+	}
+	return struct{}{}, h.s.store.NoteErasedMixed(ctx, now)
+}
+
 // ForgetErased keeps what is kept of deleted IDs from telling more than that
 // they were deleted. It does so once an hour at most.
 func (s *Service) ForgetErased(ctx context.Context) error {
-	return s.store.Tx(ctx, func(ctx context.Context) error {
-		now := s.now()
-		last, err := s.store.ErasedMixed(ctx)
-		if err != nil || last.After(now.Add(-time.Hour)) {
-			return err
-		}
-		// No event is taken to have occurred longer ago.
-		if err := s.store.MixErased(ctx, now.Add(-domain.MaxClockPastAge)); err != nil {
-			return err
-		}
-		return s.store.NoteErasedMixed(ctx, now)
-	})
+	_, err := s.commands().forgetErased.Handle(ctx, ForgetErased{})
+	return err
 }
 
 // archiveScan returns how far the scan of app's archive is that is under

@@ -44,6 +44,8 @@ require (
 	github.com/luminyra/wake v0.3.0
 	github.com/luminyra/ward/event v0.6.0
 	github.com/luminyra/ward/sdk v0.12.0
+	github.com/luminyra/writ v0.5.0
+	github.com/luminyra/writ/otelwrit v0.3.0
 	github.com/nats-io/nats.go v1.56.0
 	go.opentelemetry.io/otel/metric v1.48.0
 	google.golang.org/genproto/googleapis/api v0.0.0-20261214173527-5f09e1c32006

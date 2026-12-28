@@ -41,3 +41,19 @@ func Invalid(msg string, err error) error {
 func coded(code, msg string) error {
 	return errs.New(msg, errs.Code.Attr(code), errs.Public.Attr(msg))
 }
+
+// Refused reports whether err is a client or domain refusal (4xx-class mast
+// fault), as opposed to an internal error or unavailability (CodeUnavailable).
+// Intended for writ.RefusedWhen and otelwrit.RefusedWhen.
+func Refused(err error) bool {
+	code, ok := errs.Code.Outer(err)
+	if !ok {
+		return false
+	}
+	switch code {
+	case CodeNotFound, CodeInvalidArgument, CodeConflict, CodeRateLimited, CodePrecondition:
+		return true
+	default:
+		return false
+	}
+}

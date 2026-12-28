@@ -69,36 +69,50 @@ func (k NewKey) validate() error {
 	return fault.Invalid("kind must be to read or to publish", nil)
 }
 
-// Keys lists the keys of an app, the oldest first.
-func (s *Service) Keys(ctx context.Context, app string) ([]Key, error) {
-	if _, err := s.app(ctx, app); err != nil {
-		return nil, err
+// CreateKey is the command input for creating a new backend key for an app.
+type CreateKey struct {
+	By  appflags.Actor
+	App string
+	Key NewKey
+}
+
+// Validate checks key name, kind, and environment before opening a transaction.
+func (c CreateKey) Validate() error { return c.Key.validate() }
+
+// CreatedKey is the result of CreateKey: the persisted key and its one-time plaintext secret.
+type CreatedKey struct {
+	Key    Key
+	Secret string
+}
+
+type createKeyHandler struct{ s *Service }
+
+func (h createKeyHandler) Handle(ctx context.Context, c CreateKey) (CreatedKey, error) {
+	if _, err := h.s.Store.Touch(ctx); err != nil {
+		return CreatedKey{}, err
 	}
-	return s.Store.Keys(ctx, app)
+	a, err := h.s.app(ctx, c.App)
+	if err == nil && a.EventsOnly {
+		err = errEventsOnly
+	}
+	if err != nil {
+		return CreatedKey{}, err
+	}
+	plain := GenerateKey(c.Key.Kind.Prefix())
+	out, err := h.s.AddKey(ctx, c.By, c.App, c.Key, plain)
+	if err != nil {
+		return CreatedKey{}, err
+	}
+	return CreatedKey{Key: out, Secret: plain}, nil
 }
 
 // CreateKey makes a key and returns it with its secret, which is nowhere after.
 func (s *Service) CreateKey(ctx context.Context, by appflags.Actor, app string, k NewKey) (Key, string, error) {
-	if err := k.validate(); err != nil {
-		return Key{}, "", err
-	}
-	plain := GenerateKey(k.Kind.Prefix())
-	var out Key
-	err := s.change(ctx, func(ctx context.Context, _ int64) error {
-		a, err := s.app(ctx, app)
-		if err == nil && a.EventsOnly {
-			err = errEventsOnly
-		}
-		if err != nil {
-			return err
-		}
-		out, err = s.AddKey(ctx, by, app, k, plain)
-		return err
-	})
+	res, err := s.commands().createKey.Handle(ctx, CreateKey{By: by, App: app, Key: k})
 	if err != nil {
 		return Key{}, "", err
 	}
-	return out, plain, nil
+	return res.Key, res.Secret, nil
 }
 
 // AddKey stores what is kept of a key, in the transaction of ctx.
@@ -137,16 +151,31 @@ func (s *Service) recordKey(ctx context.Context, by appflags.Actor, action strin
 	return s.record(ctx, by, k.App, action, resourceKey, k.ID, attrs)
 }
 
+// RevokeKey is the command input for deleting an app's backend key.
+type RevokeKey struct {
+	By  appflags.Actor
+	App string
+	ID  string
+}
+
+type revokeKeyHandler struct{ s *Service }
+
+func (h revokeKeyHandler) Handle(ctx context.Context, c RevokeKey) (struct{}, error) {
+	if _, err := h.s.Store.Touch(ctx); err != nil {
+		return struct{}{}, err
+	}
+	k, there, err := h.s.Store.DeleteKey(ctx, c.App, c.ID)
+	if err != nil {
+		return struct{}{}, err
+	}
+	if !there {
+		return struct{}{}, fault.NotFound("the app has no such key")
+	}
+	return struct{}{}, h.s.recordKey(ctx, c.By, ActionRevokeKey, k)
+}
+
 // RevokeKey deletes a key, with which nobody can call mast from then on.
 func (s *Service) RevokeKey(ctx context.Context, by appflags.Actor, app, id string) error {
-	return s.change(ctx, func(ctx context.Context, _ int64) error {
-		k, there, err := s.Store.DeleteKey(ctx, app, id)
-		if err != nil {
-			return err
-		}
-		if !there {
-			return fault.NotFound("the app has no such key")
-		}
-		return s.recordKey(ctx, by, ActionRevokeKey, k)
-	})
+	_, err := s.commands().revokeKey.Handle(ctx, RevokeKey{By: by, App: app, ID: id})
+	return err
 }

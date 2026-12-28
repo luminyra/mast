@@ -6,41 +6,58 @@ import (
 	domain "github.com/luminyra/mast/internal/domain/events"
 )
 
-// RegisterSchema validates and upserts an event schema for an app.
-func (s *Service) RegisterSchema(ctx context.Context, schema domain.Schema, actor Actor) (domain.Schema, error) {
-	if err := schema.Validate(); err != nil {
+// RegisterSchema is the command input for validating and upserting an event schema.
+type RegisterSchema struct {
+	Schema domain.Schema
+	Actor  Actor
+}
+
+// Validate checks schema invariants before opening a transaction.
+func (c RegisterSchema) Validate() error { return c.Schema.Validate() }
+
+type registerSchemaHandler struct{ s *Service }
+
+func (h registerSchemaHandler) Handle(ctx context.Context, c RegisterSchema) (domain.Schema, error) {
+	schema := c.Schema
+	schema.UpdatedAt = h.s.now()
+	if err := h.s.store.UpsertSchema(ctx, schema); err != nil {
 		return domain.Schema{}, err
 	}
-	schema.UpdatedAt = s.now()
-	err := s.store.Tx(ctx, func(ctx context.Context) error {
-		if err := s.store.UpsertSchema(ctx, schema); err != nil {
-			return err
-		}
-		return s.recordSchema(ctx, "schema.registered", schema.AppID, schema.Name, actor,
-			map[string]any{"strict": schema.Strict, "field_count": len(schema.Fields)})
-	})
-	if err != nil {
+	if err := h.s.recordSchema(ctx, "schema.registered", schema.AppID, schema.Name, c.Actor,
+		map[string]any{"strict": schema.Strict, "field_count": len(schema.Fields)}); err != nil {
 		return domain.Schema{}, err
 	}
 	return schema, nil
 }
 
-// ListSchemas returns every registered schema for appID.
-func (s *Service) ListSchemas(ctx context.Context, appID string) ([]domain.Schema, error) {
-	return s.store.ListSchemas(ctx, appID)
+// RegisterSchema validates and upserts an event schema for an app.
+func (s *Service) RegisterSchema(ctx context.Context, schema domain.Schema, actor Actor) (domain.Schema, error) {
+	return s.commands().registerSchema.Handle(ctx, RegisterSchema{Schema: schema, Actor: actor})
+}
+
+// DeleteSchema is the command input for deleting a schema by name.
+type DeleteSchema struct {
+	AppID string
+	Name  string
+	Actor Actor
+}
+
+type deleteSchemaHandler struct{ s *Service }
+
+func (h deleteSchemaHandler) Handle(ctx context.Context, c DeleteSchema) (bool, error) {
+	deleted, err := h.s.store.DeleteSchema(ctx, c.AppID, c.Name)
+	if err != nil || !deleted {
+		return deleted, err
+	}
+	if err := h.s.recordSchema(ctx, "schema.deleted", c.AppID, c.Name, c.Actor, nil); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // DeleteSchema deletes a schema by name.
 func (s *Service) DeleteSchema(ctx context.Context, appID, name string, actor Actor) (bool, error) {
-	var deleted bool
-	err := s.store.Tx(ctx, func(ctx context.Context) error {
-		var err error
-		if deleted, err = s.store.DeleteSchema(ctx, appID, name); err != nil || !deleted {
-			return err
-		}
-		return s.recordSchema(ctx, "schema.deleted", appID, name, actor, nil)
-	})
-	return deleted, err
+	return s.commands().deleteSchema.Handle(ctx, DeleteSchema{AppID: appID, Name: name, Actor: actor})
 }
 
 func (s *Service) recordSchema(ctx context.Context, action, appID, name string, actor Actor, attrs map[string]any) error {

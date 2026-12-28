@@ -10,14 +10,27 @@ import (
 	flagdomain "github.com/luminyra/mast/internal/domain/flags"
 )
 
-// Create registers a new experiment in draft state.
-func (s *Service) Create(ctx context.Context, exp domain.Experiment, actor Actor) (domain.Experiment, error) {
-	if err := flagdomain.ValidateEnv(exp.Env); err != nil {
-		return domain.Experiment{}, err
+// Create is the command input for registering a new experiment in draft state.
+type Create struct {
+	Experiment domain.Experiment
+	Actor      Actor
+}
+
+// Validate checks environment and experiment invariants before opening a transaction.
+func (c Create) Validate() error {
+	if err := flagdomain.ValidateEnv(c.Experiment.Env); err != nil {
+		return err
 	}
-	now := s.now()
+	return c.Experiment.Validate()
+}
+
+type createHandler struct{ s *Service }
+
+func (h createHandler) Handle(ctx context.Context, c Create) (domain.Experiment, error) {
+	exp := c.Experiment
+	now := h.s.now()
 	if exp.ID == "" {
-		id, err := s.ids.Next()
+		id, err := h.s.ids.Next()
 		if err != nil {
 			return domain.Experiment{}, err
 		}
@@ -26,114 +39,133 @@ func (s *Service) Create(ctx context.Context, exp domain.Experiment, actor Actor
 	exp.State = domain.StateDraft
 	exp.CreatedAt = now
 	exp.UpdatedAt = now
-	if err := exp.Validate(); err != nil {
+	if err := h.s.store.CreateExperiment(ctx, exp); err != nil {
 		return domain.Experiment{}, err
 	}
-	err := s.store.Tx(ctx, func(ctx context.Context) error {
-		if err := s.store.CreateExperiment(ctx, exp); err != nil {
-			return err
-		}
-		return s.recordAudit(ctx, AuditEvent{
-			App:        exp.AppID,
-			ActorKind:  actorKind(actor),
-			ActorID:    actorID(actor),
-			Action:     "experiment.created",
-			Resource:   "experiment",
-			ResourceID: exp.ID,
-			Outcome:    "success",
-			Attrs:      map[string]any{"env": exp.Env, "flag_key": exp.FlagKey, "name": exp.Name},
-		})
-	})
-	return exp, err
+	if err := h.s.recordAudit(ctx, AuditEvent{
+		App:        exp.AppID,
+		ActorKind:  actorKind(c.Actor),
+		ActorID:    actorID(c.Actor),
+		Action:     "experiment.created",
+		Resource:   "experiment",
+		ResourceID: exp.ID,
+		Outcome:    "success",
+		Attrs:      map[string]any{"env": exp.Env, "flag_key": exp.FlagKey, "name": exp.Name},
+	}); err != nil {
+		return domain.Experiment{}, err
+	}
+	return exp, nil
 }
 
-// Get returns one experiment by ID.
-func (s *Service) Get(ctx context.Context, appID, env, id string) (domain.Experiment, error) {
-	exp, ok, err := s.store.GetExperiment(ctx, appID, env, id)
+// Create registers a new experiment in draft state.
+func (s *Service) Create(ctx context.Context, exp domain.Experiment, actor Actor) (domain.Experiment, error) {
+	return s.commands().create.Handle(ctx, Create{Experiment: exp, Actor: actor})
+}
+
+// Start is the command input for starting a draft or paused experiment.
+type Start struct {
+	AppID string
+	Env   string
+	ID    string
+	Actor Actor
+}
+
+type startHandler struct{ s *Service }
+
+func (h startHandler) Handle(ctx context.Context, c Start) (domain.Experiment, error) {
+	exp, ok, err := h.s.store.LockExperiment(ctx, c.AppID, c.Env, c.ID)
 	if err != nil {
 		return domain.Experiment{}, err
 	}
 	if !ok {
 		return domain.Experiment{}, fault.NotFound("experiment not found")
 	}
+	if err := exp.Start(h.s.now()); err != nil {
+		return domain.Experiment{}, err
+	}
+	if err := h.s.store.UpdateExperiment(ctx, exp); err != nil {
+		return domain.Experiment{}, err
+	}
+	if err := h.s.recordAudit(ctx, AuditEvent{
+		App:        c.AppID,
+		ActorKind:  actorKind(c.Actor),
+		ActorID:    actorID(c.Actor),
+		Action:     "experiment.started",
+		Resource:   "experiment",
+		ResourceID: c.ID,
+		Outcome:    "success",
+		Attrs:      map[string]any{"env": c.Env, "flag_key": exp.FlagKey},
+	}); err != nil {
+		return domain.Experiment{}, err
+	}
 	return exp, nil
-}
-
-// List returns all experiments for (appID, env).
-func (s *Service) List(ctx context.Context, appID, env string) ([]domain.Experiment, error) {
-	return s.store.ListExperiments(ctx, appID, env)
 }
 
 // Start starts a draft or paused experiment.
 func (s *Service) Start(ctx context.Context, appID, env, id string, actor Actor) (domain.Experiment, error) {
-	var exp domain.Experiment
-	err := s.store.Tx(ctx, func(ctx context.Context) error {
-		var ok bool
-		var err error
-		exp, ok, err = s.store.LockExperiment(ctx, appID, env, id)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return fault.NotFound("experiment not found")
-		}
-		if err := exp.Start(s.now()); err != nil {
-			return err
-		}
-		if err := s.store.UpdateExperiment(ctx, exp); err != nil {
-			return err
-		}
-		return s.recordAudit(ctx, AuditEvent{
-			App:        appID,
-			ActorKind:  actorKind(actor),
-			ActorID:    actorID(actor),
-			Action:     "experiment.started",
-			Resource:   "experiment",
-			ResourceID: id,
-			Outcome:    "success",
-			Attrs:      map[string]any{"env": env, "flag_key": exp.FlagKey},
-		})
-	})
-	return exp, err
+	return s.commands().start.Handle(ctx, Start{AppID: appID, Env: env, ID: id, Actor: actor})
+}
+
+// Pause is the command input for pausing a running experiment.
+type Pause struct {
+	AppID string
+	Env   string
+	ID    string
+	Actor Actor
+}
+
+type pauseHandler struct{ s *Service }
+
+func (h pauseHandler) Handle(ctx context.Context, c Pause) (domain.Experiment, error) {
+	exp, ok, err := h.s.store.LockExperiment(ctx, c.AppID, c.Env, c.ID)
+	if err != nil {
+		return domain.Experiment{}, err
+	}
+	if !ok {
+		return domain.Experiment{}, fault.NotFound("experiment not found")
+	}
+	if err := exp.Pause(h.s.now()); err != nil {
+		return domain.Experiment{}, err
+	}
+	if err := h.s.store.UpdateExperiment(ctx, exp); err != nil {
+		return domain.Experiment{}, err
+	}
+	if err := h.s.recordAudit(ctx, AuditEvent{
+		App:        c.AppID,
+		ActorKind:  actorKind(c.Actor),
+		ActorID:    actorID(c.Actor),
+		Action:     "experiment.paused",
+		Resource:   "experiment",
+		ResourceID: c.ID,
+		Outcome:    "success",
+		Attrs:      map[string]any{"env": c.Env},
+	}); err != nil {
+		return domain.Experiment{}, err
+	}
+	return exp, nil
 }
 
 // Pause pauses a running experiment.
 func (s *Service) Pause(ctx context.Context, appID, env, id string, actor Actor) (domain.Experiment, error) {
-	var exp domain.Experiment
-	err := s.store.Tx(ctx, func(ctx context.Context) error {
-		var ok bool
-		var err error
-		exp, ok, err = s.store.LockExperiment(ctx, appID, env, id)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return fault.NotFound("experiment not found")
-		}
-		if err := exp.Pause(s.now()); err != nil {
-			return err
-		}
-		if err := s.store.UpdateExperiment(ctx, exp); err != nil {
-			return err
-		}
-		return s.recordAudit(ctx, AuditEvent{
-			App:        appID,
-			ActorKind:  actorKind(actor),
-			ActorID:    actorID(actor),
-			Action:     "experiment.paused",
-			Resource:   "experiment",
-			ResourceID: id,
-			Outcome:    "success",
-			Attrs:      map[string]any{"env": env},
-		})
-	})
-	return exp, err
+	return s.commands().pause.Handle(ctx, Pause{AppID: appID, Env: env, ID: id, Actor: actor})
 }
 
-// Conclude marks an experiment concluded, saves its results for good and emits an integration event.
-func (s *Service) Conclude(ctx context.Context, appID, env, id, winningVariant, conclusion string, actor Actor) (domain.Experiment, error) {
+// Conclude is the command input for concluding an experiment and persisting
+// its final statistical results.
+type Conclude struct {
+	AppID          string
+	Env            string
+	ID             string
+	WinningVariant string
+	Conclusion     string
+	Actor          Actor
+}
+
+type concludeHandler struct{ s *Service }
+
+func (h concludeHandler) Handle(ctx context.Context, c Conclude) (domain.Experiment, error) {
 	for try := 1; ; try++ {
-		exp, changed, err := s.conclude(ctx, appID, env, id, winningVariant, conclusion, actor)
+		exp, changed, err := h.s.conclude(ctx, c.AppID, c.Env, c.ID, c.WinningVariant, c.Conclusion, c.Actor)
 		if !changed {
 			return exp, err
 		}
@@ -141,6 +173,18 @@ func (s *Service) Conclude(ctx context.Context, appID, env, id, winningVariant, 
 			return domain.Experiment{}, fault.Conflict("the experiment was changed meanwhile")
 		}
 	}
+}
+
+// Conclude marks an experiment concluded, saves its results for good and emits an integration event.
+func (s *Service) Conclude(ctx context.Context, appID, env, id, winningVariant, conclusion string, actor Actor) (domain.Experiment, error) {
+	return s.commands().conclude.Handle(ctx, Conclude{
+		AppID:          appID,
+		Env:            env,
+		ID:             id,
+		WinningVariant: winningVariant,
+		Conclusion:     conclusion,
+		Actor:          actor,
+	})
 }
 
 // conclude is Conclude unless somebody changes the experiment while its

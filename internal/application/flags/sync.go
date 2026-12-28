@@ -134,34 +134,53 @@ func (s *Service) EndPolls(context.Context) error {
 	return nil
 }
 
-// ReportInstance records a backend replica's applied/rejected release heartbeat.
-func (s *Service) ReportInstance(ctx context.Context, st domain.InstanceStatus) (domain.InstanceStatus, error) {
-	if err := domain.ValidateEnv(st.Env); err != nil {
-		return domain.InstanceStatus{}, err
+// ReportInstance is the command input for recording a backend replica's
+// applied/rejected release heartbeat.
+type ReportInstance struct {
+	Status domain.InstanceStatus
+}
+
+// Validate checks the environment and instance ID before persisting.
+func (c ReportInstance) Validate() error {
+	if err := domain.ValidateEnv(c.Status.Env); err != nil {
+		return err
 	}
-	if st.InstanceID == "" {
-		return domain.InstanceStatus{}, fault.Invalid("instance_id is required", nil)
+	if c.Status.InstanceID == "" {
+		return fault.Invalid("instance_id is required", nil)
 	}
-	if len(st.InstanceID) > 1024 { // it is in an index
-		return domain.InstanceStatus{}, fault.Invalid("instance_id must be at most 1024 bytes", nil)
+	if len(c.Status.InstanceID) > 1024 { // it is in an index
+		return fault.Invalid("instance_id must be at most 1024 bytes", nil)
 	}
-	st.LastSeenAt = s.now()
-	if err := s.store.UpsertInstance(ctx, st); err != nil {
+	return nil
+}
+
+type reportInstanceHandler struct{ s *Service }
+
+func (h reportInstanceHandler) Handle(ctx context.Context, c ReportInstance) (domain.InstanceStatus, error) {
+	st := c.Status
+	st.LastSeenAt = h.s.now()
+	if err := h.s.store.UpsertInstance(ctx, st); err != nil {
 		return domain.InstanceStatus{}, err
 	}
 	return st, nil
 }
 
-// ExpireInstances deletes the instances that stopped reporting.
-func (s *Service) ExpireInstances(ctx context.Context) error {
-	return s.store.DeleteInstances(ctx, s.now().Add(-s.InstanceTTL))
+// ReportInstance records a backend replica's applied/rejected release heartbeat.
+func (s *Service) ReportInstance(ctx context.Context, st domain.InstanceStatus) (domain.InstanceStatus, error) {
+	return s.commands().reportInstance.Handle(ctx, ReportInstance{Status: st})
 }
 
-// ListInstances returns the backend replicas of (appID, env) that still
-// report.
-func (s *Service) ListInstances(ctx context.Context, appID, env string) ([]domain.InstanceStatus, error) {
-	if err := domain.ValidateEnv(env); err != nil {
-		return nil, err
-	}
-	return s.store.ListInstances(ctx, appID, env, s.now().Add(-s.InstanceTTL))
+// ExpireInstances is the command input for removing stale instance heartbeats.
+type ExpireInstances struct{}
+
+type expireInstancesHandler struct{ s *Service }
+
+func (h expireInstancesHandler) Handle(ctx context.Context, _ ExpireInstances) (struct{}, error) {
+	return struct{}{}, h.s.store.DeleteInstances(ctx, h.s.now().Add(-h.s.InstanceTTL))
+}
+
+// ExpireInstances deletes the instances that stopped reporting.
+func (s *Service) ExpireInstances(ctx context.Context) error {
+	_, err := s.commands().expireInstances.Handle(ctx, ExpireInstances{})
+	return err
 }

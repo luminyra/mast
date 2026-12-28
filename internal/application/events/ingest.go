@@ -23,15 +23,31 @@ type IngestResult struct {
 	Errors       []string
 }
 
+// IngestBatch is the command input for backend event batch ingestion.
+type IngestBatch struct {
+	AppID        string
+	Batch        []domain.Event
+	ClientSentAt time.Time
+}
+
+// Validate checks app_id and batch size before checking rate limits or storage.
+func (c IngestBatch) Validate() error { return validateBatch(c.AppID, len(c.Batch)) }
+
+type ingestBatchHandler struct{ s *Service }
+
+func (h ingestBatchHandler) Handle(ctx context.Context, c IngestBatch) (IngestResult, error) {
+	if err := h.s.allow(ctx, LimitBackend, c.AppID, "", len(c.Batch)); err != nil {
+		return IngestResult{}, err
+	}
+	return h.s.ingest(ctx, c.AppID, c.Batch, nil, c.ClientSentAt, origin{validate: domain.Event.ValidateReported})
+}
+
 // IngestBatch validates, redacts, deduplicates, persists, and optionally forwards
 // a batch of events for appID. Invalid items are recorded in ingest_errors rather
 // than failing valid siblings in the same batch, and so are those that claim to
 // be of the platform.
 func (s *Service) IngestBatch(ctx context.Context, appID string, batch []domain.Event, clientSentAt time.Time) (IngestResult, error) {
-	if err := s.allow(ctx, LimitBackend, appID, "", len(batch)); err != nil {
-		return IngestResult{}, err
-	}
-	return s.ingest(ctx, appID, batch, nil, clientSentAt, origin{validate: domain.Event.ValidateReported})
+	return s.commands().ingestBatch.Handle(ctx, IngestBatch{AppID: appID, Batch: batch, ClientSentAt: clientSentAt})
 }
 
 // Reporter is who sends events of their own, from a browser or an app: a user
@@ -52,28 +68,46 @@ func (r Reporter) key() string {
 	return "address:" + r.Address
 }
 
+// IngestFrom is the command input for self-reported client/browser event ingestion.
+type IngestFrom struct {
+	AppID        string
+	By           Reporter
+	Batch        []domain.Event
+	ClientSentAt time.Time
+}
+
+// Validate checks app_id and batch size before checking rate limits or storage.
+func (c IngestFrom) Validate() error { return validateBatch(c.AppID, len(c.Batch)) }
+
+type ingestFromHandler struct{ s *Service }
+
+func (h ingestFromHandler) Handle(ctx context.Context, c IngestFrom) (IngestResult, error) {
+	total := LimitVisitors
+	if c.By.SubjectID != "" {
+		total = LimitUsers
+	}
+	if err := h.s.allow(ctx, LimitClient, c.AppID, ":"+c.By.key(), len(c.Batch)); err != nil {
+		return IngestResult{}, err
+	}
+	if err := h.s.allow(ctx, total, c.AppID, "", len(c.Batch)); err != nil {
+		return IngestResult{}, err
+	}
+	batch := slices.Clone(c.Batch)
+	refused := map[int]error{}
+	for i := range batch {
+		if err := c.By.sign(&batch[i]); err != nil {
+			refused[i] = err
+		}
+	}
+	by := c.By
+	return h.s.ingest(ctx, c.AppID, batch, refused, c.ClientSentAt, origin{validate: domain.Event.ValidateClient, client: &by})
+}
+
 // IngestFrom is IngestBatch for what by reports of themselves. Events get by's
 // subject and organization, and those that name another are rejected. They
 // count towards limits of their own, so that they leave the backend's alone.
 func (s *Service) IngestFrom(ctx context.Context, appID string, by Reporter, batch []domain.Event, clientSentAt time.Time) (IngestResult, error) {
-	total := LimitVisitors
-	if by.SubjectID != "" {
-		total = LimitUsers
-	}
-	if err := s.allow(ctx, LimitClient, appID, ":"+by.key(), len(batch)); err != nil {
-		return IngestResult{}, err
-	}
-	if err := s.allow(ctx, total, appID, "", len(batch)); err != nil {
-		return IngestResult{}, err
-	}
-	batch = slices.Clone(batch)
-	refused := map[int]error{}
-	for i := range batch {
-		if err := by.sign(&batch[i]); err != nil {
-			refused[i] = err
-		}
-	}
-	return s.ingest(ctx, appID, batch, refused, clientSentAt, origin{validate: domain.Event.ValidateClient, client: &by})
+	return s.commands().ingestFrom.Handle(ctx, IngestFrom{AppID: appID, By: by, Batch: batch, ClientSentAt: clientSentAt})
 }
 
 // sign puts r on ev, unless it names another.
@@ -108,11 +142,55 @@ func (s *Service) allow(ctx context.Context, limit Limit, appID, one string, n i
 	return err
 }
 
+// IngestPlatform is the command input for platform service event ingestion.
+type IngestPlatform struct {
+	AppID        string
+	Batch        []domain.Event
+	ClientSentAt time.Time
+}
+
+// Validate checks app_id and batch size before storage.
+func (c IngestPlatform) Validate() error { return validateBatch(c.AppID, len(c.Batch)) }
+
+type ingestPlatformHandler struct{ s *Service }
+
+func (h ingestPlatformHandler) Handle(ctx context.Context, c IngestPlatform) (IngestResult, error) {
+	return h.s.ingest(ctx, c.AppID, c.Batch, nil, c.ClientSentAt, origin{validate: domain.Event.Validate})
+}
+
 // IngestPlatform is IngestBatch for the events of the platform's own
 // services. They do not count towards the app's limit, which an app that
 // reports much would use up, and its payments would come late or never.
 func (s *Service) IngestPlatform(ctx context.Context, appID string, batch []domain.Event, clientSentAt time.Time) (IngestResult, error) {
-	return s.ingest(ctx, appID, batch, nil, clientSentAt, origin{validate: domain.Event.Validate})
+	return s.commands().ingestPlatform.Handle(ctx, IngestPlatform{AppID: appID, Batch: batch, ClientSentAt: clientSentAt})
+}
+
+// ForgetIngestErrors is the command input for deleting old ingest error records.
+type ForgetIngestErrors struct {
+	Age time.Duration
+}
+
+type forgetIngestErrorsHandler struct{ s *Service }
+
+func (h forgetIngestErrorsHandler) Handle(ctx context.Context, c ForgetIngestErrors) (struct{}, error) {
+	return struct{}{}, h.s.store.DeleteIngestErrors(ctx, h.s.now().Add(-c.Age))
+}
+
+// ForgetIngestErrors deletes the records of events that were not taken
+// longer ago than age.
+func (s *Service) ForgetIngestErrors(ctx context.Context, age time.Duration) error {
+	_, err := s.commands().forgetIngestErrors.Handle(ctx, ForgetIngestErrors{Age: age})
+	return err
+}
+
+func validateBatch(appID string, n int) error {
+	if appID == "" {
+		return fault.Invalid("app_id is required", nil)
+	}
+	if n > MaxBatchSize {
+		return fault.Invalid(fmt.Sprintf("batch exceeds maximum size of %d events", MaxBatchSize), nil)
+	}
+	return nil
 }
 
 // origin is what kind of sender events are from.

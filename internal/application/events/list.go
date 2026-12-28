@@ -39,12 +39,6 @@ func (s *Service) ListIngestErrors(ctx context.Context, appID, pageToken string,
 		func(e domain.IngestError) Position { return Position{e.OccurredAt, e.ID} })
 }
 
-// ForgetIngestErrors deletes the records of events that were not taken
-// longer ago than age.
-func (s *Service) ForgetIngestErrors(ctx context.Context, age time.Duration) error {
-	return s.store.DeleteIngestErrors(ctx, s.now().Add(-age))
-}
-
 func page[T any](token string, limit int, list func(Position, int) ([]T, error), at func(T) Position) ([]T, string, error) {
 	before, err := parseToken(token)
 	if err != nil {

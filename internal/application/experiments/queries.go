@@ -4,7 +4,25 @@ import (
 	"context"
 
 	domain "github.com/luminyra/mast/internal/domain/experiments"
+	"github.com/luminyra/mast/internal/domain/fault"
 )
+
+// Get returns one experiment by ID.
+func (s *Service) Get(ctx context.Context, appID, env, id string) (domain.Experiment, error) {
+	exp, ok, err := s.store.GetExperiment(ctx, appID, env, id)
+	if err != nil {
+		return domain.Experiment{}, err
+	}
+	if !ok {
+		return domain.Experiment{}, fault.NotFound("experiment not found")
+	}
+	return exp, nil
+}
+
+// List returns all experiments for (appID, env).
+func (s *Service) List(ctx context.Context, appID, env string) ([]domain.Experiment, error) {
+	return s.store.ListExperiments(ctx, appID, env)
+}
 
 // GetResults computes the results of an experiment as of now, or returns the
 // ones it was concluded with.

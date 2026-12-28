@@ -2,17 +2,27 @@ package experiments
 
 import (
 	"context"
+	"sync"
 	"time"
+
+	"github.com/luminyra/writ"
 )
 
 // Service orchestrates A/B experiment lifecycle and statistical computation.
 type Service struct {
+	// Layers are the outermost writ middleware layers applied to every write
+	// command (e.g., otelwrit tracing/metrics and writ.Log).
+	Layers []writ.Layer
+
 	store     Store
 	reader    ExposureEventReader
 	audit     Audit
 	publisher Publisher
 	ids       IDGen
 	now       func() time.Time
+
+	cmdOnce sync.Once
+	cmd     commands
 }
 
 // New constructs an experiments Service.

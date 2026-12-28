@@ -19,18 +19,30 @@ type Publication struct {
 	DraftRevision int64
 }
 
-// PublishRelease publishes p as the next immutable release version. It is a
-// conflict when another release or draft than p names is current. A flag that
-// is killed stays so, whatever p says. While the latest release cannot be read,
-// nothing is published: what it changed would be undone without a word.
-func (s *Service) PublishRelease(ctx context.Context, appID, env string, p Publication, actor Actor) (domain.Release, error) {
-	return s.release(ctx, appID, env, 0, actor.norm(), func(ctx context.Context, latest view, rel *domain.Release) (AuditEvent, error) {
+// PublishRelease is the command input for publishing the next immutable release.
+type PublishRelease struct {
+	AppID       string
+	Env         string
+	Publication Publication
+	Actor       Actor
+}
+
+func (c PublishRelease) envScope() (string, string) { return c.AppID, c.Env }
+
+// Validate checks the environment name before opening a transaction.
+func (c PublishRelease) Validate() error { return domain.ValidateEnv(c.Env) }
+
+type publishReleaseHandler struct{ s *Service }
+
+func (h publishReleaseHandler) Handle(ctx context.Context, c PublishRelease) (domain.Release, error) {
+	p := c.Publication
+	return h.s.releaseInTx(ctx, c.AppID, c.Env, 0, c.Actor.norm(), func(ctx context.Context, latest view, rel *domain.Release) (AuditEvent, error) {
 		if p.BaseVersion != latest.Version {
 			return AuditEvent{}, errReleased(latest.Version)
 		}
 		raw := p.DocumentJSON
 		if raw == "" || p.DraftRevision != 0 {
-			draft, ok, err := s.store.GetDraft(ctx, appID, env)
+			draft, ok, err := h.s.store.GetDraft(ctx, c.AppID, c.Env)
 			switch {
 			case err != nil:
 				return AuditEvent{}, draftError(err)
@@ -48,11 +60,11 @@ func (s *Service) PublishRelease(ctx context.Context, appID, env string, p Publi
 		if err != nil {
 			return AuditEvent{}, err
 		}
-		if rel.Document, rel.RawJSON, rel.SHA256, err = s.keepKilled(ctx, latest, doc); err != nil {
+		if rel.Document, rel.RawJSON, rel.SHA256, err = h.s.keepKilled(ctx, latest, doc); err != nil {
 			return AuditEvent{}, err
 		}
 		if p.DraftRevision != 0 {
-			if _, err := s.store.DeleteDraft(ctx, appID, env); err != nil {
+			if _, err := h.s.store.DeleteDraft(ctx, c.AppID, c.Env); err != nil {
 				return AuditEvent{}, err
 			}
 		}
@@ -61,7 +73,20 @@ func (s *Service) PublishRelease(ctx context.Context, appID, env string, p Publi
 			Action:     "flag.release.published",
 			Resource:   "release",
 			ResourceID: releaseID(rel),
-			Attrs:      map[string]any{"env": env, "version": rel.Version, "sha256": rel.SHA256, "flag_count": len(rel.Document.Flags)},
+			Attrs:      map[string]any{"env": c.Env, "version": rel.Version, "sha256": rel.SHA256, "flag_count": len(rel.Document.Flags)},
 		}, nil
+	})
+}
+
+// PublishRelease publishes p as the next immutable release version. It is a
+// conflict when another release or draft than p names is current. A flag that
+// is killed stays so, whatever p says. While the latest release cannot be read,
+// nothing is published: what it changed would be undone without a word.
+func (s *Service) PublishRelease(ctx context.Context, appID, env string, p Publication, actor Actor) (domain.Release, error) {
+	return s.commands().publishRelease.Handle(ctx, PublishRelease{
+		AppID:       appID,
+		Env:         env,
+		Publication: p,
+		Actor:       actor,
 	})
 }

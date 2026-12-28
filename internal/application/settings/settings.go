@@ -12,10 +12,12 @@ package settings
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/luminyra/conf/stored"
 	appflags "github.com/luminyra/mast/internal/application/flags"
+	"github.com/luminyra/writ"
 )
 
 const (
@@ -181,8 +183,17 @@ type Service struct {
 	// Changed, when set, is called after each committed change.
 	Changed func(ctx context.Context)
 	Audit   Audit
+	// Layers are the outermost writ middleware layers applied to every write
+	// command (e.g., otelwrit tracing/metrics and writ.Log).
+	Layers []writ.Layer
+	// Commit runs each transactional command in a transaction. Nil defaults to
+	// writ.Transaction(s.Store).
+	Commit writ.Layer
 	// Now is the clock. Nil means time.Now.
 	Now func() time.Time
+
+	cmdOnce sync.Once
+	cmd     commands
 }
 
 func (s *Service) now() time.Time {

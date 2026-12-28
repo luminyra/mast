@@ -40,7 +40,7 @@ func registerSettings(c *ioc.Container) {
 	c.Provide(func(c *ioc.Container) (*settings.Service, error) {
 		s := &settings.Service{
 			Store: c.Need[*persistence.SettingsStore](), Secrets: c.Need[*safe.Keyring](), Reachable: c.Need[*outbound.Networks]().Reachable,
-			Changed: c.Need[*live.Settings]().Changed, Audit: audit.Wake{R: c.Need[*wake.Recorder]()},
+			Changed: c.Need[*live.Settings]().Changed, Audit: audit.Wake{R: c.Need[*wake.Recorder]()}, Layers: commandLayers(c),
 		}
 		if origin := c.Need[Config]().wardOrigin(); origin != "" {
 			w := &apps.Directory{URL: origin}

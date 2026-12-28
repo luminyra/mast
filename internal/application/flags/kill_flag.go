@@ -10,6 +10,40 @@ import (
 	domain "github.com/luminyra/mast/internal/domain/flags"
 )
 
+// KillFlag is the command input for toggling the emergency kill switch on a flag.
+type KillFlag struct {
+	AppID   string
+	Env     string
+	FlagKey string
+	Killed  bool
+	Comment string
+	Actor   Actor
+}
+
+func (c KillFlag) envScope() (string, string) { return c.AppID, c.Env }
+
+// Validate checks the environment name before opening a transaction.
+func (c KillFlag) Validate() error { return domain.ValidateEnv(c.Env) }
+
+type killFlagHandler struct{ s *Service }
+
+func (h killFlagHandler) Handle(ctx context.Context, c KillFlag) (domain.Release, error) {
+	actor := c.Actor.norm()
+	v, err := h.s.read(ctx, c.AppID, c.Env)
+	if err != nil {
+		return domain.Release{}, err
+	}
+	if v.unreadable == 0 {
+		return h.s.releaseAfter(ctx, v, actor, func(ctx context.Context, v view, rel *domain.Release) (AuditEvent, error) {
+			return h.s.kill(ctx, v, rel, c.FlagKey, c.Killed, c.Comment, actor)
+		})
+	}
+	if !c.Killed {
+		return domain.Release{}, v.errUnreadable("no flag can be restored")
+	}
+	return h.s.noteKill(ctx, v, c.FlagKey, c.Comment, actor)
+}
+
 // KillFlag toggles the emergency kill switch on one flag and immediately
 // publishes a new release without disturbing any pending draft. The rest of
 // the flag stays as the latest release has it, so once restored it serves by
@@ -20,22 +54,14 @@ import (
 // kill is then noted beside it and holds with the release that is served, which
 // is returned; the next release has it.
 func (s *Service) KillFlag(ctx context.Context, appID, env, flagKey string, killed bool, comment string, actor Actor) (domain.Release, error) {
-	actor = actor.norm()
-	var rel domain.Release
-	err := s.change(ctx, appID, env, func(ctx context.Context, v view) (err error) {
-		if v.unreadable == 0 {
-			rel, err = s.releaseAfter(ctx, v, actor, func(ctx context.Context, v view, rel *domain.Release) (AuditEvent, error) {
-				return s.kill(ctx, v, rel, flagKey, killed, comment, actor)
-			})
-			return err
-		}
-		if !killed {
-			return v.errUnreadable("no flag can be restored")
-		}
-		rel, err = s.noteKill(ctx, v, flagKey, comment, actor)
-		return err
+	return s.commands().killFlag.Handle(ctx, KillFlag{
+		AppID:   appID,
+		Env:     env,
+		FlagKey: flagKey,
+		Killed:  killed,
+		Comment: comment,
+		Actor:   actor,
 	})
-	return rel, err
 }
 
 func (s *Service) kill(ctx context.Context, v view, rel *domain.Release, flagKey string, killed bool, comment string, actor Actor) (AuditEvent, error) {

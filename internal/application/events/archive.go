@@ -22,6 +22,18 @@ const maxSeriesLag = 48 * time.Hour
 // too far behind for anything to be archived.
 var ErrSeriesBehind = errors.New("the metric series are more than two days behind")
 
+// ArchiveBefore is the command input for archiving cold events before a cutoff.
+type ArchiveBefore struct {
+	Before    time.Time
+	BatchSize int
+}
+
+type archiveBeforeHandler struct{ s *Service }
+
+func (h archiveBeforeHandler) Handle(ctx context.Context, c ArchiveBefore) (int, error) {
+	return h.s.archiveBefore(ctx, c.Before, c.BatchSize)
+}
+
 // ArchiveBefore moves raw events that occurred before the UTC day of before
 // from PostgreSQL to the archive, except those that an experiment which has
 // not ended is measured by and those of days that the metric series have yet
@@ -29,6 +41,10 @@ var ErrSeriesBehind = errors.New("the metric series are more than two days behin
 // object for each app and day of a batch:
 // `events/<app>/dt=<YYYY-MM-DD>/<digest>.jsonl.gz`.
 func (s *Service) ArchiveBefore(ctx context.Context, before time.Time, batchSize int) (int, error) {
+	return s.commands().archiveBefore.Handle(ctx, ArchiveBefore{Before: before, BatchSize: batchSize})
+}
+
+func (s *Service) archiveBefore(ctx context.Context, before time.Time, batchSize int) (int, error) {
 	if s.archive == nil {
 		return 0, nil
 	}

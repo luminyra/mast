@@ -25,6 +25,7 @@ import (
 	appevents "github.com/luminyra/mast/internal/application/events"
 	appexp "github.com/luminyra/mast/internal/application/experiments"
 	appflags "github.com/luminyra/mast/internal/application/flags"
+	"github.com/luminyra/mast/internal/domain/fault"
 	"github.com/luminyra/obs/otelcask"
 	"github.com/luminyra/obs/oteldove"
 	"github.com/luminyra/obs/otelhail"
@@ -35,6 +36,8 @@ import (
 	"github.com/luminyra/silo"
 	"github.com/luminyra/srv"
 	"github.com/luminyra/wake"
+	"github.com/luminyra/writ"
+	"github.com/luminyra/writ/otelwrit"
 	natsgo "github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"go.opentelemetry.io/otel/metric"
@@ -225,7 +228,7 @@ func registerAdapters(c *ioc.Container) {
 	// Application services.
 	c.Provide(func(c *ioc.Container) (*appflags.Service, error) {
 		s := appflags.New(c.Need[*persistence.FlagStore](), c.Need[appflags.Audit](), c.Need[*outbound.Publisher](), appflags.NewHub())
-		s.InstanceTTL, s.Logger = c.Need[Config]().Retention.Instances, c.Need[*slog.Logger]()
+		s.InstanceTTL, s.Logger, s.Layers = c.Need[Config]().Retention.Instances, c.Need[*slog.Logger](), commandLayers(c)
 		return s, observeStale(c.Need[*telemetry.Instruments]().MeterProvider().Meter("github.com/luminyra/mast"), s)
 	})
 	c.Provide(func(c *ioc.Container) (*appevents.Service, error) {
@@ -237,6 +240,7 @@ func registerAdapters(c *ioc.Container) {
 			c.Need[eventIDGen](),
 			c.Need[appflags.Audit](),
 		)
+		svc.Layers = commandLayers(c)
 		left, err := c.Need[*telemetry.Instruments]().MeterProvider().Meter("github.com/luminyra/mast").Int64Counter("mast.archive.objects.unreadable",
 			metric.WithUnit("{object}"), metric.WithDescription("Objects of the archive that deleted users could not be taken out of."))
 		if err != nil {
@@ -251,14 +255,26 @@ func registerAdapters(c *ioc.Container) {
 		return svc, nil
 	})
 	c.Provide(func(c *ioc.Container) (*appexp.Service, error) {
-		return appexp.New(
+		svc := appexp.New(
 			c.Need[*persistence.ExperimentStore](),
 			c.Need[*persistence.EventStore](),
 			c.Need[appflags.Audit](),
 			c.Need[*outbound.Publisher](),
 			c.Need[expIDGen](),
-		), nil
+		)
+		svc.Layers = commandLayers(c)
+		return svc, nil
 	})
+}
+
+// commandLayers are the outermost layers of every writ command: OpenTelemetry
+// spans and duration metrics, and structured logging with mast refusals at
+// info level.
+func commandLayers(c *ioc.Container) []writ.Layer {
+	return []writ.Layer{
+		otelwrit.Middleware(c.Need[*telemetry.Instruments](), otelwrit.RefusedWhen(fault.Refused)),
+		writ.Log(c.Need[*slog.Logger](), writ.RefusedWhen(fault.Refused)),
+	}
 }
 
 // observeStale measures for how long s has not served the latest release of an
