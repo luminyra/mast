@@ -4,6 +4,16 @@ All notable changes to mast are documented in this file.
 
 ## [Unreleased]
 
+## [0.7.2, api 0.2.1, sdk 0.2.1] - 2026-12-29
+
+Released as `v0.7.2`, `api/v0.2.1`, `sdk/v0.2.1`.
+
+### Dependencies
+
+- [`mast`](https://github.com/luminyra/mast/compare/v0.7.1...v0.7.2) updates its Go module dependencies, including `obs/otelcask v0.1.6`, `trans v0.8.1`, `trans/rest v0.7.1`, `veto v0.4.1`.
+- [`api`](https://github.com/luminyra/mast/compare/api/v0.2.0...api/v0.2.1) updates its Go module dependencies, including `trans/rest v0.7.1`.
+- [`sdk`](https://github.com/luminyra/mast/compare/sdk/v0.2.0...sdk/v0.2.1) updates its Go module dependencies, including `resil v0.8.1`, `trans/rpc v0.8.1`.
+
 ## [0.7.1] - 2026-12-29
 
 Released as `v0.7.1`.
