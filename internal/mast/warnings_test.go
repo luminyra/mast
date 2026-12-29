@@ -93,6 +93,37 @@ func TestWarnings(t *testing.T) {
 	}
 }
 
+func TestWardProbeResponse(t *testing.T) {
+	const valid = `{"error":"unsupported_grant_type","future":true}`
+	atLimit := valid + strings.Repeat(" ", (64<<10)-len(valid))
+	for _, tc := range []struct {
+		name, body, length string
+		known              bool
+	}{
+		{"at limit", atLimit, "", true},
+		{"over limit", atLimit + " ", "", false},
+		{"second value", `{"error":"invalid_client"}` + valid, "", false},
+		{"short read", valid, "65536", false},
+		{"null", "null", "", false},
+		{"unknown", `{"error":"private"}`, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tc.length != "" {
+					w.Header().Set("Content-Length", tc.length)
+				}
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = fmt.Fprint(w, tc.body)
+			}))
+			defer srv.Close()
+			known, err := knownToWard(t.Context(), srv.URL, "console")
+			if known != tc.known || (err == nil) != tc.known || err != nil && strings.Contains(err.Error(), "private") {
+				t.Fatal("unexpected probe result or unredacted response")
+			}
+		})
+	}
+}
+
 // Whoever began to list mast's own names alone is told of the lists they left
 // out, and nobody else is told anything.
 func TestWarnsOfPlainRoles(t *testing.T) {

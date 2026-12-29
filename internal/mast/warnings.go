@@ -2,14 +2,14 @@ package mast
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/luminyra/trans"
 )
 
 // Warnings are settings that mast runs with, though they are hardly what was
@@ -103,14 +103,14 @@ func knownToWard(ctx context.Context, issuer, app string) (bool, error) {
 		return false, fmt.Errorf("%s redirects to %s; auth.issuer must be the address that answers itself", req.URL, to.Redacted())
 	}
 	var answer struct{ Error string }
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&answer); err != nil || answer.Error == "" {
-		return false, fmt.Errorf("%s answered %s", req.URL, resp.Status)
+	body := trans.JSONBody{MaxBytes: 64 << 10}
+	if err := body.Decode(resp.Body, &answer); err == nil {
+		switch answer.Error {
+		case "invalid_client":
+			return false, nil
+		case "unsupported_grant_type", "invalid_request", "invalid_grant", "unauthorized_client":
+			return true, nil
+		}
 	}
-	switch answer.Error {
-	case "invalid_client":
-		return false, nil
-	case "unsupported_grant_type", "invalid_request", "invalid_grant", "unauthorized_client":
-		return true, nil
-	}
-	return false, fmt.Errorf("%s answered %s, %s", req.URL, resp.Status, answer.Error)
+	return false, fmt.Errorf("%s answered %s", req.URL, resp.Status)
 }
