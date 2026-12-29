@@ -73,7 +73,7 @@ func (a *Auth) userPrincipal(id ward.Identity) Principal {
 	p := Principal{
 		Kind:  "user",
 		ID:    id.UserID,
-		Name:  cmp.Or(id.Username, id.Email, id.UserID),
+		Name:  cmp.Or(id.DisplayName(), id.UserID),
 		AppID: id.AppID,
 		User:  id,
 	}

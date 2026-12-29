@@ -94,6 +94,18 @@ func TestPlainRolesCanBeLeftOut(t *testing.T) {
 	}
 }
 
+func TestUserPrincipalNameFallback(t *testing.T) {
+	a := Auth{}
+	id := ward.Identity{UserID: "u-1", Email: "ada@example.test"}
+	if got := a.userPrincipal(id).Name; got != id.Email {
+		t.Fatalf("without username: got %q", got)
+	}
+	id.Email = ""
+	if got := a.userPrincipal(id).Name; got != id.UserID {
+		t.Fatalf("without username or email: got %q", got)
+	}
+}
+
 func TestCaller(t *testing.T) {
 	a := withRoles(NewAuth(static.New("shop", "blog"), nil, nil))
 	a.ConsoleApp = "console"

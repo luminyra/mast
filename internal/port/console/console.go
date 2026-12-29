@@ -6,7 +6,6 @@ package console
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -152,9 +151,8 @@ func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) funnel(w http.ResponseWriter, r *http.Request) {
 	var q events.Funnel
-	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10))
-	d.DisallowUnknownFields()
-	if d.Decode(&q) != nil || d.Decode(new(any)) != io.EOF {
+	body := trans.JSONBody{MaxBytes: 8 << 10, DisallowUnknownFields: true}
+	if body.Decode(r.Body, &q) != nil {
 		h.fail(w, r, fault.Invalid("invalid funnel request", nil))
 		return
 	}
