@@ -35,7 +35,7 @@ require (
 	github.com/luminyra/srv v0.10.0
 	github.com/luminyra/tick v0.4.0
 	github.com/luminyra/till/event v0.3.0
-	github.com/luminyra/trans v0.8.1
+	github.com/luminyra/trans v0.9.0
 	github.com/luminyra/trans/rest v0.7.1
 	github.com/luminyra/trans/rpc v0.8.1
 	github.com/luminyra/vane v0.2.2
@@ -43,7 +43,7 @@ require (
 	github.com/luminyra/veto v0.4.1
 	github.com/luminyra/wake v0.4.0
 	github.com/luminyra/ward/event v0.6.0
-	github.com/luminyra/ward/sdk v0.12.0
+	github.com/luminyra/ward/sdk v0.13.0
 	github.com/luminyra/writ v0.5.0
 	github.com/luminyra/writ/otelwrit v0.3.0
 	github.com/nats-io/nats.go v1.56.0

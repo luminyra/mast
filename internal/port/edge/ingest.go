@@ -55,19 +55,19 @@ func (ig *Ingester) Ingest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	reader := io.LimitReader(r.Body, maxIngestBodyBytes)
+	var reader io.Reader = r.Body
 	if isGzip(r) {
-		gz, err := gzip.NewReader(reader)
+		gz, err := gzip.NewReader(http.MaxBytesReader(w, r.Body, maxIngestBodyBytes))
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "invalid gzip body")
 			return
 		}
 		defer func() { _ = gz.Close() }()
-		reader = io.LimitReader(gz, maxIngestBodyBytes)
+		reader = gz
 	}
 
 	var req edgeBatchRequest
-	if err := json.NewDecoder(reader).Decode(&req); err != nil {
+	if err := (trans.JSONBody{MaxBytes: maxIngestBodyBytes}).Decode(reader, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid json body")
 		return
 	}

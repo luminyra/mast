@@ -1,7 +1,9 @@
 package edge
 
 import (
+	"bytes"
 	"cmp"
+	"compress/gzip"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -198,6 +200,54 @@ func TestAddress(t *testing.T) {
 		r.RemoteAddr = remote
 		if got := address(r); got != want {
 			t.Errorf("address of %s = %s, want %s", remote, got, want)
+		}
+	}
+}
+
+func TestIngestSingleBatch(t *testing.T) {
+	const event = `{"events":[{"event_id":"1","name":"viewed","anonymous_id":"a1"}]}`
+	limit := event + strings.Repeat(" ", maxIngestBodyBytes-len(event))
+	encode := func(in string, level int) string {
+		var b bytes.Buffer
+		z, err := gzip.NewWriterLevel(&b, level)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := z.Write([]byte(in)); err != nil {
+			t.Fatal(err)
+		}
+		if err := z.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return b.String()
+	}
+	compress := func(in string) string { return encode(in, gzip.DefaultCompression) }
+	broken := []byte(compress(event))
+	broken[len(broken)-8] ^= 1
+	mux := http.NewServeMux()
+	Register(mux, &Ingester{Events: appevents.New(downEvents{}, nil, fullLimiter{}, nil, nil, nil), Base: &Handler{Apps: static.New("shop")}})
+	for name, tt := range map[string]struct {
+		body, encoding string
+		want           int
+	}{
+		"sendBeacon":         {event, "", 429},
+		"at limit":           {limit, "", 429},
+		"oversized":          {limit + " ", "", 400},
+		"second value":       {event + " {}", "", 400},
+		"trailing junk":      {event + "!", "", 400},
+		"gzip":               {compress(event), "gzip", 429},
+		"gzip at limit":      {compress(limit), "gzip", 429},
+		"wire too large":     {encode(limit, gzip.NoCompression), "gzip", 400},
+		"expanded too large": {compress(limit + " "), "gzip", 400},
+		"broken checksum":    {string(broken), "gzip", 400},
+	} {
+		r := httptest.NewRequestWithContext(t.Context(), "POST", "/v1/edge/apps/shop/events", strings.NewReader(tt.body))
+		r.Header.Set("Content-Type", "text/plain")
+		r.Header.Set("Content-Encoding", tt.encoding)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		if w.Code != tt.want {
+			t.Errorf("%s: got %d, want %d", name, w.Code, tt.want)
 		}
 	}
 }
