@@ -4,6 +4,14 @@ All notable changes to mast are documented in this file.
 
 ## [Unreleased]
 
+## [0.7.4] - 2026-12-30
+
+Released as `v0.7.4`.
+
+### Fixed
+
+- Propagate ID generation failures while recording ingest errors.
+
 ## [0.7.3] - 2026-12-30
 
 Released as `v0.7.3`.
