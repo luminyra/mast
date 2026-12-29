@@ -27,6 +27,10 @@ type forgetful struct {
 	failed bool
 }
 
+type brokenID struct{}
+
+func (brokenID) Next() (string, error) { return "", errors.New("no lease") }
+
 func (s *forgetful) DeleteArchivedEvents(ctx context.Context, app string, ids []string) error {
 	if !s.failed {
 		s.failed = true
@@ -147,6 +151,25 @@ func TestIngestSchemaAliasAndArchive(t *testing.T) {
 	n, err := svc.ArchiveBefore(ctx, now, 100)
 	if err != nil || n != 1 || len(arch.objects) != 1 {
 		t.Fatalf("ArchiveBefore = (%d, %v), objects=%d", n, err, len(arch.objects))
+	}
+}
+
+func TestIngestReturnsIDGenerationErrorForRejectedEvent(t *testing.T) {
+	store := memory.NewEvents()
+	svc := appevents.New(store, nil, nil, nil, brokenID{}, nil)
+	bad := math.NaN()
+
+	res, err := svc.IngestBatch(t.Context(), "app", []domain.Event{{
+		EventID:   "event-1",
+		Name:      "signup",
+		SubjectID: "user-1",
+		Value:     &bad,
+	}}, time.Time{})
+	if err == nil || !strings.Contains(err.Error(), "create ingest error ID: no lease") {
+		t.Fatalf("IngestBatch = %+v, %v, want ID generation error", res, err)
+	}
+	if errs, _, listErr := svc.ListIngestErrors(t.Context(), "app", "", 10); listErr != nil || len(errs) != 0 {
+		t.Fatalf("ingest errors = %v, %v, want none", errs, listErr)
 	}
 }
 

@@ -279,8 +279,13 @@ func (s *Service) ingest(ctx context.Context, appID string, batch []domain.Event
 			ev = ev.FromClient(from.client.SubjectID)
 		}
 		if err != nil {
-			bad = append(bad, rejected{ev, s.makeIngestError(appID, ev, err.Error(), now)})
-			errMsgs = append(errMsgs, fmt.Sprintf("events[%d]: %v", i, err))
+			reason := err.Error()
+			record, idErr := s.makeIngestError(appID, ev, reason, now)
+			if idErr != nil {
+				return IngestResult{}, idErr
+			}
+			bad = append(bad, rejected{ev, record})
+			errMsgs = append(errMsgs, fmt.Sprintf("events[%d]: %v", i, reason))
 			continue
 		}
 
@@ -298,8 +303,13 @@ func (s *Service) ingest(ctx context.Context, appID string, batch []domain.Event
 		}
 		if sc != nil {
 			if err := sc.ValidateProperties(ev.Properties); err != nil {
-				bad = append(bad, rejected{ev, s.makeIngestError(appID, ev, err.Error(), now)})
-				errMsgs = append(errMsgs, fmt.Sprintf("events[%d]: %v", i, err))
+				reason := err.Error()
+				record, idErr := s.makeIngestError(appID, ev, reason, now)
+				if idErr != nil {
+					return IngestResult{}, idErr
+				}
+				bad = append(bad, rejected{ev, record})
+				errMsgs = append(errMsgs, fmt.Sprintf("events[%d]: %v", i, reason))
 				continue
 			}
 		}
@@ -420,8 +430,11 @@ func ingestedData(events []domain.Event) []event.EventIngestedData {
 	return out
 }
 
-func (s *Service) makeIngestError(appID string, ev domain.Event, reason string, now time.Time) domain.IngestError {
-	id, _ := s.ids.Next()
+func (s *Service) makeIngestError(appID string, ev domain.Event, reason string, now time.Time) (domain.IngestError, error) {
+	id, err := s.ids.Next()
+	if err != nil {
+		return domain.IngestError{}, fmt.Errorf("create ingest error ID: %w", err)
+	}
 	payload, err := json.Marshal(ev.Properties)
 	if err != nil {
 		payload = []byte("{}")
@@ -434,5 +447,5 @@ func (s *Service) makeIngestError(appID string, ev domain.Event, reason string, 
 		Reason:      domain.StripNUL(reason),
 		PayloadJSON: string(payload),
 		OccurredAt:  now,
-	}
+	}, nil
 }
