@@ -4,6 +4,15 @@ All notable changes to mast are documented in this file.
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-30
+
+Released as `v0.7.3`.
+
+### Fixed
+
+- Require a single bounded ingest batch and limit Ward probe responses.
+- Use shared console middleware and Ward user checks.
+
 ## [0.7.2, api 0.2.1, sdk 0.2.1] - 2026-12-29
 
 Released as `v0.7.2`, `api/v0.2.1`, `sdk/v0.2.1`.
