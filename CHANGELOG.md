@@ -13,6 +13,14 @@ All notable changes to mast are documented in this file.
 
 - clients: Kotlin refuses an enrollment key with a service prefix, such as `berth_enroll_`, as TypeScript and Swift do.
 
+## [sdk 0.3.0] - 2026-12-31
+
+Released as `sdk/v0.3.0`.
+
+### Added
+
+- sdk: `sdk/admin` calls mast's operator API from a trusted backend, with the operator's Ward access token on each call through `AsOperator`. It also reaches flags, events and experiments.
+
 ## [0.7.4] - 2026-12-30
 
 Released as `v0.7.4`.
