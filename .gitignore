@@ -4,3 +4,7 @@ deploy/*.local.env
 coverage.out
 *.test
 /mast
+
+# Swift Package Manager
+.build/
+.swiftpm/
