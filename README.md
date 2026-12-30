@@ -7,7 +7,7 @@ mast is the feature flag, A/B experimentation, and event hub service of the Lumi
 - **Multi-app flag control plane.** Drafts, diffs (`vane.Diff`), immutable versioned releases, one-click rollback, emergency kill switches (`killed = true`), and live rule explanation (`vane.Evaluate`), isolated per [ward](https://github.com/luminyra/ward) `app_id` and environment (`dev`, `staging`, `prod`).
 - **Kill switches that stay on.** A killed flag is only turned on again by restoring it (`POST …/flags/{flag_key}:kill` with `"killed": false`, or Restore in the console). Rolling back, saving a draft and publishing leave it killed whatever their document says, also when the flag was removed in between, and the rest of the document goes out as it is. A rollback at the same moment as a kill leaves the flag killed. Restored, a flag serves by the rules it has in the latest release: after a rollback to v1, those of v1. Rolling back to a release in which a flag was killed kills it again. Releases name their killed flags as `killed_flags` in the audit log and `killedFlags` in the `flag.release.published` event.
 - **Low-latency sync for Go services (`mast/sdk`).** Backends long-poll mast for new releases, keep a local disk cache for offline startup, evaluate flags in-memory at ~70 ns with zero network I/O, and report their applied version back.
-- **Direct edge endpoints for Web & Flutter (`sail`).** `GET /v1/edge/apps/{app_id}/envs/{env}/snapshot` serves user-specific snapshots with `ETag`/`304 Not Modified`; `POST /v1/edge/apps/{app_id}/events` accepts batched JSON, `gzip`, and browser `navigator.sendBeacon` payloads. A user is who their access token says, and gets and reports [what is theirs](#who-may-do-what).
+- **Direct edge endpoints for Web & Flutter clients.** `GET /v1/edge/apps/{app_id}/envs/{env}/snapshot` serves user-specific snapshots with `ETag`/`304 Not Modified`; `POST /v1/edge/apps/{app_id}/events` accepts batched JSON, `gzip`, and browser `navigator.sendBeacon` payloads. A user is who their access token says, and gets and reports [what is theirs](#who-may-do-what).
 - **Event schema governance & redaction.** Register schemas validated with [veto](https://github.com/luminyra/veto) (strict or loose), link pre-login `anonymous_id` to ward `subject_id` via `AliasIdentity`, hide credentials and personal data in properties before they are stored ([what is hidden](#what-is-hidden-in-events)), and inspect rejected payloads in `ingest_errors`.
 - **Automatic platform events.** Subscribe to NATS JetStream ([dove](https://github.com/luminyra/dove)) streams of `ward`, `till`, `lark` and `murmur` so registrations, payments, subscriptions, messages and posts feed experiment metrics without duplicate tracking code. Each is stored as `<service>.<type>`, such as `till.payment.succeeded`, with amounts as its value and without names, addresses or message text. These events do not count towards their app's `limits.ingest_per_window`.
 - **Pure-Go A/B experiment statistics.** First-exposure deduplication, configurable attribution windows, two-proportion Z-test (conversion rates), Welch's t-test (continuous values like revenue/latency/cost), 95% confidence intervals, and Sample Ratio Mismatch (SRM) chi-square alerts (`p < 0.001`).
@@ -16,6 +16,10 @@ mast is the feature flag, A/B experimentation, and event hub service of the Lumi
 - **Bounded lists.** A backend is listed until `retention.instances` (2 minutes) after its last report, and a rejected event is kept for `retention.rejected_events` (7 days). Releases, events and rejected events are read a page at a time: `page_token` takes the `next_page_token` of the page before.
 
 <p align="center"><img src="https://images.luminyra.dev/luminyra/github/mast/cover.webp" alt="Two signal flags fly from the brass yardarm of a wooden mast." width="640"></p>
+
+**Client SDKs** · [TypeScript](clients/typescript) · [Swift](clients/apple) · [Kotlin](clients/android)
+
+Use these clients for flag snapshots and event reporting. The [Go SDK](sdk) evaluates rules on the backend.
 
 ## What is hidden in events
 
@@ -90,7 +94,7 @@ Which apps of ward mast serves, with their keys and webhooks, is in the database
 | An app turned off, a key revoked: new calls | at once | within about a second |
 | A key revoked, for a backend that waits for a release | within 2 seconds | within 3 |
 
-**What the Go SDK does when it is refused**, by a revoked key: it goes on with the flags in memory, tries again every 2 seconds and logs `mast flag sync failed`. Restarted, it reads its `CachePath`. Only without that file do flags have the defaults of the code. While the app is off it does the same, but logs so once and goes on polling. Clients of `sail` keep their last snapshot too.
+**What the Go SDK does when it is refused**, by a revoked key: it goes on with the flags in memory, tries again every 2 seconds and logs `mast flag sync failed`. Restarted, it reads its `CachePath`. Only without that file do flags have the defaults of the code. While the app is off it does the same, but logs so once and goes on polling. Client applications keep their last snapshot too.
 
 **While the database is away**, apps and keys are those from before. Snapshots and evaluations are answered with the release that the replica served last; an environment that it has not served since it started is an error, never one without flags. Backends that sync get an error and go on with what they have. A database that hangs holds up a request for 2 seconds at most, and then only one every few seconds.
 
@@ -319,7 +323,7 @@ The events that say when a user came and went, `ward.user.created` and `ward.use
 | The audit log, and who published a release or saved a draft | Kept for good, with the ID of whoever did it: it says who changed what. The deletion is in it without the user's ID. |
 | `limits.*` counts, in Redis or PostgreSQL | Gone within minutes. |
 | Logs and traces | mast writes no user's ID there for a deletion. |
-| Caches of the SDK and of `sail` | The SDK's have flags alone. What a browser or an app keeps is the client's to clear when the user signs out. |
+| Caches of the SDK | The SDK's have flags alone. What a browser or an app keeps is the client's to clear when the user signs out. |
 | Backups, and old versions in a bucket that keeps them | Kept until they expire: set how long. Restoring a backup brings back who was deleted since: see [missed deletions](#deletions-that-mast-missed). |
 | `erased_identities` | One row for each deleted user, for good, and for each of their anonymous IDs, for 30 days: a digest with a key of the database's own. It is what keeps late events out. Whoever has the database can test whether an ID was deleted. A user's row has no time, and an anonymous ID's the full hour after the deletion. All rows are written anew together, within an hour or so, for PostgreSQL to keep no trace of what else was written with them. |
 

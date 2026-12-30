@@ -1,5 +1,5 @@
 // Package edge serves lightweight public HTTP endpoints for Web and Flutter
-// (sail) clients: conditional-GET flag snapshots (ETag / 304) and batched
+// clients: conditional-GET flag snapshots (ETag / 304) and batched
 // event ingestion supporting navigator.sendBeacon and gzip compression.
 package edge
 

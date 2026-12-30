@@ -43,3 +43,31 @@ consumer, err := dovenats.NewConsumer(
 That consumer waits for the stream when mast has not made it yet, goes on after NATS was away, and has an event that failed come again until it succeeds. `mast.NewConsumer(src, events, cfg)` is for a `dove.Source` of your own, and gives an event up after five attempts unless `cfg.MaxAttempts` says otherwise. A message that is not an event of mast's can never be handled: both drop it with a log entry, or give it to `ConsumerConfig.DeadLetter`.
 
 mast has a stream of its own for what it publishes, which keeps an event for `events.max_age`, 7 days. Take `event.ingested` in only as you need it: when a user is deleted, what you stored of theirs is yours to delete.
+
+## Operator API (`sdk/admin`)
+
+Use `Admin` for application settings, keys and webhooks. `Flags`, `Events` and `Experiments` share the operator credential for their respective operational calls. Supply an `mo_` operator key or a Ward access token for the console app. The server checks viewer, editor and publisher privileges and applies separate settings permissions. Keep `mk_` and environment-scoped `mr_` keys on the original `mast.Client`.
+
+Import the [admin subpackage](admin) in a trusted Go backend from a revision
+that includes it. Keep credentials off the frontend. Dial once, share the
+connection across requests and call `Close` at shutdown. Use `Connect` with
+`rpc.ClientOptions` for service discovery (`disc:///mast`), custom TLS or
+interceptors. TLS is on by default.
+
+```go
+import (
+    "context"
+    adminv1 "github.com/luminyra/mast/api/gen/go/mast/admin/v1"
+    "github.com/luminyra/mast/sdk/admin"
+)
+
+func listApps(ctx context.Context, c *admin.Client, token string) (*adminv1.ListAppsResponse, error) {
+    return c.Admin.ListApps(admin.AsOperator(ctx, token), &adminv1.ListAppsRequest{})
+}
+```
+
+Create `c` with `admin.Dial(admin.ClientConfig{Address: "mast.example.org:9090"})`
+and check the error. Pass a context with a deadline and the raw token without
+`Bearer `. Calls replace outgoing authorization and remove delegated identities.
+A missing or malformed credential returns `admin.ErrOperatorToken` locally.
+The server authenticates the operator and enforces permissions.
