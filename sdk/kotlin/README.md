@@ -7,7 +7,7 @@ Read a feature flag snapshot and send batched analytics events.
 This standalone Kotlin/JVM library uses JDK 17 and Kotlin 2.5.0. Add the build in `settings.gradle.kts`, adjusting the path to your checkout.
 
 ```kotlin
-includeBuild("../mast/clients/android") { name = "luminyra-mast" }
+includeBuild("../mast/sdk/kotlin") { name = "luminyra-mast" }
 ```
 
 In the application module's `build.gradle.kts`, use the local dependency with Maven Central enabled.
@@ -70,10 +70,10 @@ The in-memory queue defaults to 1,000 events. `track` returns false when full. M
 
 ## Contract
 
-The [models](src/main/kotlin/dev/luminyra/mast/Models.kt) are generated from the [contract](../openapi.json), which a Go test compares with the handlers. After editing it, regenerate from the repository root. One [generator](../typescript/tool/generate.mjs) writes all three clients.
+The [models](src/main/kotlin/dev/luminyra/mast/Models.kt) are generated from the [contract](../../clients/openapi.json), which a Go test compares with the handlers. After editing it, regenerate from the repository root. One [generator](../typescript/tool/generate.mjs) writes all three clients.
 
 ```sh
-cd clients/typescript
+cd sdk/typescript
 npm ci
 npm run generate
 ```
@@ -82,4 +82,4 @@ Gradle uses the checked-in sources directly and does not require Node.js.
 
 ## Tests
 
-From the Luminyra workspace root run `tug dev run -C mast/clients/android -- gradle test`. Tests use a simulated transport and require no credentials.
+From the Luminyra workspace root run `tug dev run -C mast/sdk/kotlin -- gradle test`. Tests use a simulated transport and require no credentials.

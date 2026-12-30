@@ -17,9 +17,9 @@ mast is the feature flag, A/B experimentation, and event hub service of the Lumi
 
 <p align="center"><img src="https://images.luminyra.dev/luminyra/github/mast/cover.webp" alt="Two signal flags fly from the brass yardarm of a wooden mast." width="640"></p>
 
-**Client SDKs** · [TypeScript](clients/typescript) · [Swift](clients/apple) · [Kotlin](clients/android)
+**Client SDKs** · [TypeScript](sdk/typescript) · [Swift](sdk/swift) · [Kotlin](sdk/kotlin)
 
-Use these clients for flag snapshots and event reporting. The [Go SDK](sdk) evaluates rules on the backend.
+Use these clients for flag snapshots and event reporting. The [Go SDK](sdk/go) evaluates rules on the backend.
 
 ## What is hidden in events
 
@@ -431,7 +431,7 @@ syncer := mast.NewSyncer(client, flags, mast.SyncConfig{
 // Run syncer.Run and reporter.Run as srv.Workers.
 ```
 
-mast tells the app of published releases, killed flags, concluded experiments and, with `events.enabled`, of each event it took. `mast.Events` has a function for each, and the same ones serve a webhook, `mast.Webhook`, and NATS, `mast.NewConsumer`: see the [SDK](sdk/README.md#events).
+mast tells the app of published releases, killed flags, concluded experiments and, with `events.enabled`, of each event it took. `mast.Events` has a function for each, and the same ones serve a webhook, `mast.Webhook`, and NATS, `mast.NewConsumer`: see the [SDK](sdk/go/README.md#events).
 
 ## Development
 
