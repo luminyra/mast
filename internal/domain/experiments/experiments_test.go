@@ -1,6 +1,7 @@
 package experiments
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"testing"
@@ -136,5 +137,30 @@ func TestSRMDetection(t *testing.T) {
 	skewed := CheckSRM(map[string]int64{"control": 600, "treatment": 400}, weights)
 	if !skewed.Mismatch || skewed.PValue >= 0.001 {
 		t.Fatalf("600/400 split must trigger SRM: %+v", skewed)
+	}
+}
+
+// Whatever values events may have, the results are numbers and can be stored.
+func TestExtremeValuesHaveResults(t *testing.T) {
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	exp := Experiment{
+		ID: "exp", ControlVariant: "control", StartedAt: start, EndedAt: start.Add(time.Hour),
+		ExpectedWeights: []VariantWeight{{Variant: "control", Weight: 50}, {Variant: "treatment", Weight: 50}},
+		PrimaryMetric:   MetricDefinition{Name: "revenue", EventName: "paid", Kind: MetricMean},
+	}
+	const most, least = 1e15, math.SmallestNonzeroFloat64
+	for _, values := range [][4]float64{{most, -most, most, -most}, {least, least, most, 1}, {least, 0, 0, least}, {most, most, least, least}} {
+		var exposures []Exposure
+		var outcomes []OutcomeEvent
+		for i, v := range values {
+			who := fmt.Sprint(i)
+			exposures = append(exposures, Exposure{SubjectID: who, Variant: []string{"control", "treatment"}[i/2], ExposedAt: start})
+			for range 3 {
+				outcomes = append(outcomes, OutcomeEvent{SubjectID: who, EventName: "paid", Value: v, HasValue: true, OccurredAt: start.Add(time.Minute)})
+			}
+		}
+		if _, err := json.Marshal(Evaluate(exp, exposures, outcomes, start)); err != nil {
+			t.Errorf("results of %v: %v", values, err)
+		}
 	}
 }

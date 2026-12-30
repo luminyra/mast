@@ -11,10 +11,13 @@ All notable changes to mast are documented in this file.
 ### Changed
 
 - The roles of `auth.console_app` count with an access token of ward's alone. The identity that a gateway signs still says who the users of an app are, at the edge and in the API, but gives nobody a role in mast: every service behind the gateway has the secret to sign with.
+- An event is rejected when its `subject_id`, `anonymous_id`, `org_id` or `source` has more than 128 characters, or its `value` is beyond ±1e15. The rest of its batch is taken.
 - Development: `deploy/compose.yaml` publishes its ports on 127.0.0.1 alone, and `deploy/dev.sh` makes a password for its PostgreSQL. A `mast.local.toml` from before keeps the old one; the script says how to change it.
 
 ### Fixed
 
+- An hour or a day of events that cannot be counted no longer holds up the metric series of all apps, and with them the archive. It is passed over and logged. Values beyond the new limit that are already stored are left out of sums and experiments.
+- The results of an experiment can be stored when the mean of the control is next to nothing. The relative lift is then 0.
 
 ## [0.8.0] - 2026-12-31
 

@@ -1,6 +1,8 @@
 package events
 
 import (
+	"math"
+	"strings"
 	"testing"
 	"time"
 )
@@ -45,5 +47,41 @@ func TestNormalizeTimestamp(t *testing.T) {
 	gotFuture := NormalizeTimestamp(now.Add(2*time.Hour), time.Time{}, now)
 	if !gotFuture.Equal(now) {
 		t.Fatalf("future timestamp not clamped: %v", gotFuture)
+	}
+}
+
+// What an event may be is limited, whoever sends it: it is summed up with
+// others, and the IDs in it are in indexes.
+func TestEventLimits(t *testing.T) {
+	with := func(change func(*Event)) Event {
+		e := Event{EventID: "1", AppID: "shop", Env: "prod", Name: "paid", SubjectID: "u-1", AnonymousID: "a-1"}
+		change(&e)
+		return e
+	}
+	value := func(v float64) Event { return with(func(e *Event) { e.Value = &v }) }
+	longest := strings.Repeat("é", MaxIdentity)
+	for name, tt := range map[string]struct {
+		event Event
+		ok    bool
+	}{
+		"plain":                 {with(func(*Event) {}), true},
+		"no value":              {value(0), true},
+		"the largest value":     {value(MaxValue), true},
+		"the smallest value":    {value(-MaxValue), true},
+		"a larger value":        {value(math.Nextafter(MaxValue, math.Inf(1))), false},
+		"a smaller value":       {value(-1.7e308), false},
+		"infinity":              {value(math.Inf(1)), false},
+		"no number":             {value(math.NaN()), false},
+		"the longest IDs":       {with(func(e *Event) { e.SubjectID, e.AnonymousID, e.OrgID, e.Source = longest, longest, longest, longest }), true},
+		"a longer subject":      {with(func(e *Event) { e.SubjectID = longest + "x" }), false},
+		"a longer anonymous ID": {with(func(e *Event) { e.AnonymousID = longest + "x" }), false},
+		"a longer organization": {with(func(e *Event) { e.OrgID = longest + "x" }), false},
+		"a longer source":       {with(func(e *Event) { e.Source = longest + "x" }), false},
+	} {
+		for kind, validate := range map[string]func(Event) error{"platform": Event.Validate, "backend": Event.ValidateReported, "client": Event.ValidateClient} {
+			if err := validate(tt.event); (err == nil) != tt.ok {
+				t.Errorf("%s of a %s: %v, want it taken: %v", name, kind, err, tt.ok)
+			}
+		}
 	}
 }

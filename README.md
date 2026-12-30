@@ -257,6 +257,10 @@ Beyond it the answer is 429, and nothing of the batch is taken. The totals are a
 
 **Behind a proxy or a gateway, list it in `http.trusted_proxies`.** mast otherwise sees its address alone, and all visitors share one limit. It logs a warning, once, when a request has `X-Forwarded-For` and came from an address that is not listed, also when others are.
 
+**A single event has limits too.** `subject_id`, `anonymous_id`, `org_id` and `source` have at most 128 characters, and `value` is from -1e15 to 1e15. An event beyond them is rejected with the reason, and the rest of its batch is taken. A stored one from before counts without its value in series, and not in experiments that it would be an outcome of.
+
+If PostgreSQL still cannot count an hour or a day of an event, mast passes over it, goes on with all others and logs `events.RollUp` as failed, with the app, the environment and the name.
+
 ## Platform events and those of apps
 
 An event says who reported it by its `source` and its ID, which mast keeps apart:

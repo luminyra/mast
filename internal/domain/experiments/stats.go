@@ -156,8 +156,9 @@ func compareMean(ctrl, treat *VariantSample, isControl bool) VariantStats {
 	m1, v1 := meanAndVariance(ctrl.Values)
 	diff := m2 - m1
 	st.Lift = diff
-	if m1 != 0 {
-		st.RelativeLift = diff / math.Abs(m1)
+	// Next to a mean of almost nothing it can be more than a float64 holds.
+	if r := diff / math.Abs(m1); m1 != 0 && !math.IsInf(r, 0) {
+		st.RelativeLift = r
 	}
 	n1, n2 := float64(ctrl.Exposures), float64(treat.Exposures)
 	se2 := v1/n1 + v2/n2

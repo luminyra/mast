@@ -19,8 +19,8 @@ import (
 )
 
 // An event that PostgreSQL has no room for, in an index or in text, is
-// rejected without the others of its batch. What is in no index has no such
-// limit.
+// rejected without the others of its batch, and so is one of somebody with an ID
+// that mast could not note when they are deleted. Properties have no such limit.
 func TestBadEventIsRejectedAlone(t *testing.T) {
 	db := open(t)
 	svc := appevents.New(persistence.NewEventStore(db), nil, nil, nil, memory.IDs("ev"), nil)
@@ -51,8 +51,11 @@ func TestBadEventIsRejectedAlone(t *testing.T) {
 		"flag of another event":  {events.Event{Name: "viewed", SubjectID: "u", Properties: map[string]any{"flag": []any{long}}}, 0},
 		"long variant":           {events.Event{Name: events.ExposureEventName, SubjectID: "u", Properties: map[string]any{"flag": "f", "variant": long}}, 0},
 		"longest indexed fields": {events.Event{EventID: wide + wide, Name: wide, Env: wide[:4*64], SubjectID: "u"}, 0},
-		"long text in no index":  {events.Event{Name: "viewed", SubjectID: long, AnonymousID: long, OrgID: long, Source: long}, 0},
-		"long anonymous ID":      {events.Event{Name: "viewed", AnonymousID: long}, 0},
+		"longest IDs":            {events.Event{Name: "viewed", SubjectID: wide, AnonymousID: wide, OrgID: wide, Source: wide}, 0},
+		"long subject":           {events.Event{Name: "viewed", SubjectID: long}, 1},
+		"long organization":      {events.Event{Name: "viewed", SubjectID: "u", OrgID: long}, 1},
+		"long source":            {events.Event{Name: "viewed", SubjectID: "u", Source: long}, 1},
+		"long anonymous ID":      {events.Event{Name: "viewed", AnonymousID: long}, 1},
 	} {
 		res, err := svc.IngestBatch(t.Context(), app, []events.Event{c.event, {Name: "viewed", SubjectID: "u"}}, time.Time{})
 		if err != nil || res.Rejected != c.rejected || res.Accepted != 2-c.rejected {

@@ -50,6 +50,14 @@ const MaxClockFutureSkew = 5 * time.Minute
 // MaxClockPastAge clamps client timestamps older than 30 days.
 const MaxClockPastAge = 30 * 24 * time.Hour
 
+// MaxIdentity is how many characters whoever an event is of may have in each of
+// their IDs, and MaxValue how far from zero a value may be, so that a sum of
+// any events, and what experiments make of it, is a number.
+const (
+	MaxIdentity = 128
+	MaxValue    = 1e15
+)
+
 // Event is an incoming event ready to be validated, redacted, and persisted.
 type Event struct {
 	EventID     string
@@ -74,6 +82,10 @@ func (e Event) Validate() error {
 		veto.Field("app_id", e.AppID, veto.Required, veto.MaxRunes(128)),
 		veto.Field("env", e.Env, veto.Required, veto.MaxRunes(64)),
 		veto.Field("name", e.Name, veto.Required, veto.MaxRunes(128)),
+		veto.Field("subject_id", e.SubjectID, veto.MaxRunes(MaxIdentity)),
+		veto.Field("anonymous_id", e.AnonymousID, veto.MaxRunes(MaxIdentity)),
+		veto.Field("org_id", e.OrgID, veto.MaxRunes(MaxIdentity)),
+		veto.Field("source", e.Source, veto.MaxRunes(128)),
 	); err != nil {
 		return fault.Invalid(err.Error(), err)
 	}
@@ -83,8 +95,8 @@ func (e Event) Validate() error {
 	if strings.ContainsRune(e.EventID+e.Env+e.Name+e.SubjectID+e.AnonymousID+e.OrgID+e.Source, 0) {
 		return fault.Invalid("identifiers must not contain NUL characters", nil)
 	}
-	if e.Value != nil && (math.IsNaN(*e.Value) || math.IsInf(*e.Value, 0)) {
-		return fault.Invalid("value must be a finite number", nil)
+	if e.Value != nil && !(math.Abs(*e.Value) <= MaxValue) { // NaN neither
+		return fault.Invalid("value must be a number from -1e15 to 1e15", nil)
 	}
 	// The flag of an exposure is in an index, which holds no long values.
 	if flag, ok := e.Properties["flag"]; ok && e.Name == ExposureEventName {

@@ -98,8 +98,8 @@ func (s *Service) linkInTx(ctx context.Context, a domain.Alias, store func(conte
 func validateAlias(appID, anonymousID, subjectID string) error {
 	if err := veto.All(
 		veto.Field("app_id", appID, veto.Required, veto.MaxRunes(128)),
-		veto.Field("anonymous_id", anonymousID, veto.Required, veto.MaxRunes(128)),
-		veto.Field("subject_id", subjectID, veto.Required, veto.MaxRunes(128)),
+		veto.Field("anonymous_id", anonymousID, veto.Required, veto.MaxRunes(domain.MaxIdentity)),
+		veto.Field("subject_id", subjectID, veto.Required, veto.MaxRunes(domain.MaxIdentity)),
 	); err != nil {
 		return fault.Invalid(err.Error(), err)
 	}

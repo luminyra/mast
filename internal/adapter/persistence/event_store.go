@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -405,6 +406,10 @@ type bucketRow struct {
 // all of history on the first run, follows one hour or day of arrivals at a
 // time, with the progress kept after each. It gets a 120th of an hour or
 // day, so that the current one is soon counted again; the next run goes on.
+//
+// A bucket whose events PostgreSQL cannot count is passed over, for it would
+// be so every time and hold up those of all apps. RollUp goes on as without it,
+// and returns an error in the end.
 func (s *EventStore) RollUp(ctx context.Context, g domain.Granularity, now time.Time) (int, error) {
 	unit, length := "hour", time.Hour
 	if g == domain.GranularityDay {
@@ -419,27 +424,58 @@ func (s *EventStore) RollUp(ctx context.Context, g domain.Granularity, now time.
 	if from.IsZero() || from.After(current) {
 		current = from
 	}
-	n, err := s.rollUpArrivals(ctx, g, unit, length, current, now.Add(rollupOverlap))
+	var passed passedOver
+	n, err := s.rollUpArrivals(ctx, g, unit, length, current, now.Add(rollupOverlap), &passed)
 	if err != nil {
-		return n, err
+		return n, errors.Join(err, passed.err())
 	}
 	for started := time.Now(); from.Before(current); {
 		if time.Since(started) > length/120 {
-			return n, nil
+			return n, passed.err()
 		}
 		to := from.UTC().Truncate(length).Add(length)
-		m, err := s.rollUpArrivals(ctx, g, unit, length, from, to)
+		m, err := s.rollUpArrivals(ctx, g, unit, length, from, to, &passed)
 		n += m
 		if err != nil {
-			return n, err
+			return n, errors.Join(err, passed.err())
 		}
 		if from = to; from.Before(current) {
 			if err := s.setProgress(ctx, job, from.Add(rollupOverlap)); err != nil {
-				return n, err
+				return n, errors.Join(err, passed.err())
 			}
 		}
 	}
-	return n, s.setProgress(ctx, job, now)
+	return n, errors.Join(s.setProgress(ctx, job, now), passed.err())
+}
+
+// passedOver is how many buckets a RollUp did not count, and why not the first.
+type passedOver struct {
+	buckets int
+	first   error
+}
+
+func (p *passedOver) add(b bucketRow, err error) {
+	if p.buckets++; p.first == nil {
+		p.first = fmt.Errorf("%q in %s of %s from %s: %w", b.Name, b.Env, b.AppID, b.Bucket.UTC().Format(time.RFC3339), err)
+	}
+}
+
+func (p *passedOver) err() error {
+	if p.first == nil {
+		return nil
+	}
+	return fmt.Errorf("%d buckets cannot be counted and are passed over, the first of them %w", p.buckets, p.first)
+}
+
+// uncountable reports whether err is about what the rows hold, and not about
+// the database or the connection, which may do the next time: a data exception
+// or a limit of PostgreSQL's.
+func uncountable(err error) bool {
+	state, ok := errors.AsType[interface {
+		error
+		SQLState() string
+	}](err)
+	return ok && (strings.HasPrefix(state.SQLState(), "22") || strings.HasPrefix(state.SQLState(), "54"))
 }
 
 // arrivalsFrom returns when the first event may have arrived that job has
@@ -462,8 +498,8 @@ func (s *EventStore) arrivalsFrom(ctx context.Context, job string) (time.Time, e
 }
 
 // rollUpArrivals counts the buckets that the events of [from, to) reached,
-// the latest first.
-func (s *EventStore) rollUpArrivals(ctx context.Context, g domain.Granularity, unit string, length time.Duration, from, to time.Time) (int, error) {
+// the latest first, and adds to passed those that cannot be counted.
+func (s *EventStore) rollUpArrivals(ctx context.Context, g domain.Granularity, unit string, length time.Duration, from, to time.Time, passed *passedOver) (int, error) {
 	buckets, err := s.db.List[bucketRow](ctx, `
 		SELECT DISTINCT app_id, env, name, date_trunc(@unit, occurred_at, 'UTC') AS bucket
 		FROM events WHERE received_at >= @from AND received_at < @to
@@ -472,18 +508,25 @@ func (s *EventStore) rollUpArrivals(ctx context.Context, g domain.Granularity, u
 	if err != nil {
 		return 0, err
 	}
+	n := 0
 	for _, b := range buckets {
-		if err := s.rollUpBucket(ctx, g, b, length); err != nil {
-			return 0, err
+		switch err := s.rollUpBucket(ctx, g, b, length); {
+		case err == nil:
+			n++
+		case uncountable(err):
+			passed.add(b, err)
+		default:
+			return n, err
 		}
 	}
-	return len(buckets), nil
+	return n, nil
 }
 
 // rollUpBucket counts one bucket. Grouping by person before counting takes a
 // hash table, where COUNT(DISTINCT) sorts every event. Only the archive takes
 // events away, so fewer than were counted before are what it left, and the
-// earlier count stands.
+// earlier count stands. A value beyond MaxValue, which an older mast took, is
+// left out of the sum.
 func (s *EventStore) rollUpBucket(ctx context.Context, g domain.Granularity, b bucketRow, length time.Duration) error {
 	return s.db.Tx(ctx, func(ctx context.Context) error {
 		if _, err := s.db.Exec(ctx, `SET LOCAL work_mem = '64MB'`); err != nil {
@@ -493,7 +536,7 @@ func (s *EventStore) rollUpBucket(ctx context.Context, g domain.Granularity, b b
 			INSERT INTO metric_rollups (app_id, env, event_name, granularity, bucket, event_count, unique_subjects, value_sum)
 			SELECT @app, @env, @name, @gran, @from, SUM(p.events), COUNT(*), COALESCE(SUM(p.value), 0)
 			FROM (
-				SELECT COUNT(*) AS events, SUM(e.value) AS value
+				SELECT COUNT(*) AS events, SUM(e.value) FILTER (WHERE abs(e.value) <= @max) AS value
 				FROM events e
 				`+links+`
 				WHERE e.app_id = @app AND e.env = @env AND e.name = @name
@@ -507,7 +550,7 @@ func (s *EventStore) rollUpBucket(ctx context.Context, g domain.Granularity, b b
 				unique_subjects = EXCLUDED.unique_subjects,
 				value_sum = EXCLUDED.value_sum
 			WHERE metric_rollups.event_count <= EXCLUDED.event_count`,
-			cask.Args{"app": b.AppID, "env": b.Env, "name": b.Name, "gran": string(g), "from": b.Bucket, "to": b.Bucket.Add(length)})
+			cask.Args{"app": b.AppID, "env": b.Env, "name": b.Name, "gran": string(g), "from": b.Bucket, "to": b.Bucket.Add(length), "max": domain.MaxValue})
 		return err
 	})
 }
@@ -659,6 +702,7 @@ func (s *EventStore) ListExposures(ctx context.Context, appID, env, flagKey stri
 }
 
 // ListOutcomes reads outcome events for eventNames, resolving anonymous IDs via identity_aliases.
+// One with a value beyond MaxValue, which an older mast took, is left out.
 func (s *EventStore) ListOutcomes(ctx context.Context, appID, env string, eventNames []string, start, end time.Time) ([]expdomain.OutcomeEvent, error) {
 	if len(eventNames) == 0 {
 		return nil, nil
@@ -680,11 +724,12 @@ func (s *EventStore) ListOutcomes(ctx context.Context, appID, env string, eventN
 			FROM events e
 			`+links+`
 			WHERE e.app_id = @app AND e.env = @env AND e.name = @name
+			  AND (e.value IS NULL OR abs(e.value) <= @max)
 			  AND (@has_start = false OR e.occurred_at >= @start)
 			  AND (@has_end = false OR e.occurred_at <= @end)
 			ORDER BY e.occurred_at ASC`,
 			cask.Args{
-				"app": appID, "env": env, "name": name,
+				"app": appID, "env": env, "name": name, "max": domain.MaxValue,
 				"has_start": !start.IsZero(), "start": start,
 				"has_end": !end.IsZero(), "end": end,
 			})

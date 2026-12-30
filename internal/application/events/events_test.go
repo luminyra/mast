@@ -355,7 +355,7 @@ func TestBackendNamesAnonymousVisitors(t *testing.T) {
 func TestEventIDsAreTheSendersOwn(t *testing.T) {
 	store := memory.NewEvents()
 	svc := appevents.New(store, nil, nil, nil, memory.IDs("ev"), nil)
-	long := strings.Repeat("a", 5000)
+	long := strings.Repeat("a", domain.MaxIdentity-1)
 	for _, s := range []struct{ user, anonymous string }{
 		{"ann", "a"}, {"bob", "a"}, {"", "a"}, {"", "ann"}, {"", "a:order"}, {"", long + "1"}, {"", long + "2"},
 	} {

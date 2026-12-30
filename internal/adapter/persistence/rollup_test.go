@@ -199,3 +199,70 @@ func TestArchiveLeavesWhatIsNotCounted(t *testing.T) {
 		t.Errorf("archived %d, %v once counted, want 1", n, err)
 	}
 }
+
+// refuse has the database refuse rows of table for which when holds, with
+// PostgreSQL's code for a number out of range.
+func refuse(t *testing.T, db *cask.DB, table, when string) {
+	t.Helper()
+	exec(t, db, `CREATE OR REPLACE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused' USING ERRCODE = '22003'; END $$`)
+	exec(t, db, `CREATE TRIGGER refuse BEFORE INSERT ON `+table+` FOR EACH ROW WHEN (`+when+`) EXECUTE FUNCTION refuse()`)
+}
+
+// Values beyond the limit, of before there was one, count as events and are in
+// no sum, and hold nothing up.
+func TestRollUpWithValuesBeyondTheLimit(t *testing.T) {
+	db := open(t)
+	store := persistence.NewEventStore(db)
+	at := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -5)
+	valued := func(id, app string, v float64) events.Event {
+		e := arrived(id, "ann", at)
+		e.AppID, e.Value = app, &v
+		return e
+	}
+	insert(t, store, valued("1", app, 1.7e308), valued("2", app, 1.7e308), valued("3", app, 7), valued("1", "blog", 5))
+	rollUp(t, store)
+	for of, want := range map[string]events.MetricPoint{app: {Bucket: at, Count: 3, UniqueSubjects: 1, ValueSum: 7}, "blog": {Bucket: at, Count: 1, UniqueSubjects: 1, ValueSum: 5}} {
+		for _, g := range []events.Granularity{events.GranularityHour, events.GranularityDay} {
+			if got, err := store.QueryMetricSeries(t.Context(), of, "prod", "signup", g, at, at); err != nil || !slices.Equal(got, []events.MetricPoint{want}) {
+				t.Errorf("%s by the %s = %+v, %v, want %+v", of, g, got, err, want)
+			}
+		}
+	}
+	if got, err := store.ListOutcomes(t.Context(), app, "prod", []string{"signup"}, time.Time{}, time.Time{}); err != nil || len(got) != 1 || got[0].Value != 7 {
+		t.Errorf("outcomes = %+v, %v, want the one of 7", got, err)
+	}
+}
+
+// A bucket that cannot be counted is told of, and holds up no other: neither
+// those after it nor the progress, on which the archive waits.
+func TestRollUpPassesOverABadBucket(t *testing.T) {
+	db := open(t)
+	store := persistence.NewEventStore(db)
+	now := time.Now().UTC()
+	bad := arrived("1", "ann", now.Add(-time.Hour))
+	bad.AppID = "bad"
+	insert(t, store, bad, arrived("1", "ann", now.AddDate(0, 0, -5)), arrived("2", "ann", now.Add(-time.Hour)))
+	refuse(t, db, "metric_rollups", "NEW.app_id = 'bad'")
+	for _, g := range []events.Granularity{events.GranularityHour, events.GranularityDay} {
+		n, err := store.RollUp(t.Context(), g, now)
+		if err == nil || !strings.Contains(err.Error(), `1 buckets cannot be counted`) || !strings.Contains(err.Error(), `"signup" in prod of bad`) {
+			t.Errorf("by the %s: %v, want the bad bucket named", g, err)
+		}
+		if n != 2 {
+			t.Errorf("by the %s %d buckets are counted, want 2", g, n)
+		}
+	}
+	if to, err := store.CountedTo(t.Context()); err != nil || !to.Equal(now.Truncate(time.Microsecond)) {
+		t.Errorf("counted to %v, %v, want %v", to, err, now)
+	}
+
+	// Any other failure may be over the next time, so the progress waits.
+	exec(t, db, `CREATE OR REPLACE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused' USING ERRCODE = '53100'; END $$`)
+	later := now.Add(time.Minute)
+	if _, err := store.RollUp(t.Context(), events.GranularityHour, later); err == nil || strings.Contains(err.Error(), "passed over") {
+		t.Errorf("with a full disk: %v", err)
+	}
+	if to, err := store.CountedTo(t.Context()); err != nil || to.After(now) {
+		t.Errorf("counted to %v, %v after a failure, want %v still", to, err, now)
+	}
+}
