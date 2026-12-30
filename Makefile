@@ -17,7 +17,8 @@ fmt: ## Format Go source files
 	gofmt -w .
 
 fmt-check: ## Verify Go source formatting
-	@files="$$(gofmt -l .)"; if [ -n "$$files" ]; then printf '%s\n' "$$files"; exit 1; fi
+	@files="$$(gofmt -l .)" || exit 1; \
+	test -z "$$files" || { echo "Run gofmt on:"; echo "$$files"; exit 1; }
 
 tidy: ## Verify module metadata against the published dependencies
 	@for dir in . api event sdk; do echo "== $$dir"; (cd "$$dir" && GOWORK=off $(GO) mod tidy -diff) || exit 1; done
