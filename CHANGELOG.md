@@ -4,6 +4,14 @@ All notable changes to mast are documented in this file.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-31
+
+Released as `v0.8.0`.
+
+### Dependencies
+
+- Require `dove v0.7.0`, `mast/sdk v0.3.0`, `ward/sdk v0.15.0`.
+
 ### Changed
 
 - clients: A request takes at most 30 seconds, in Swift 30 seconds without data, plus the wait of a long poll. TypeScript waited without a limit; set `timeoutMs` for another one.
