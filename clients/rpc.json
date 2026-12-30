@@ -1,0 +1,10 @@
+{
+  "client": "Mast",
+  "targets": ["typescript", "swift", "kotlin"],
+  "context": true,
+  "api": "models",
+  "names": {
+    "typescript": {"FlagSnapshot": "FlagSnapshot", "IngestResult": "IngestResult"},
+    "kotlin": {"FlagSnapshot": "FlagSnapshot", "IngestResult": "IngestResult", "Flag": "Flag"}
+  }
+}

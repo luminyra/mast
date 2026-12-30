@@ -1,0 +1,104 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Luminyra Mast for signed-in users",
+    "version": "1",
+    "description": "Flags and events of an app, with or without a signed-in user."
+  },
+  "x-handlers": ["internal/port/edge"],
+  "paths": {
+    "/v1/edge/apps/{app_id}/envs/{env}/snapshot": {
+      "get": {
+        "operationId": "snapshot",
+        "parameters": [
+          {"name": "app_id", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "env", "in": "path", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/FlagSnapshot"}}}
+          }
+        }
+      }
+    },
+    "/v1/edge/apps/{app_id}/events": {
+      "post": {
+        "operationId": "ingest",
+        "parameters": [{"name": "app_id", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {
+          "x-name": "batch",
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Batch"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IngestResult"}}}
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "FlagSnapshot": {
+        "type": "object",
+        "required": ["release_version", "etag", "flags"],
+        "properties": {
+          "release_version": {"type": "integer"},
+          "etag": {"type": "string"},
+          "flags": {"type": "object", "additionalProperties": {"$ref": "#/components/schemas/Flag"}}
+        }
+      },
+      "Event": {
+        "x-go": "github.com/luminyra/mast/internal/port/edge.edgeEventInput",
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": {"type": "string"},
+          "event_id": {"type": "string"},
+          "env": {"type": "string"},
+          "subject_id": {"type": "string"},
+          "anonymous_id": {"type": "string"},
+          "org_id": {"type": "string"},
+          "source": {"type": "string"},
+          "value": {"type": "number"},
+          "properties": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "occurred_at": {"type": "string"}
+        }
+      },
+      "IngestResult": {
+        "type": "object",
+        "required": ["accepted", "deduplicated", "rejected", "errors"],
+        "properties": {
+          "accepted": {"type": "integer"},
+          "deduplicated": {"type": "integer"},
+          "rejected": {"type": "integer"},
+          "errors": {"type": ["array", "null"], "items": {"type": "string"}}
+        }
+      },
+      "Flag": {
+        "x-go": "github.com/luminyra/vane.ClientFlag",
+        "type": "object",
+        "required": ["value"],
+        "properties": {
+          "value": {},
+          "variant": {"type": "string"}
+        }
+      },
+      "Batch": {
+        "x-go": "github.com/luminyra/mast/internal/port/edge.edgeBatchRequest",
+        "type": "object",
+        "required": ["events"],
+        "properties": {
+          "events": {"type": "array", "items": {"$ref": "#/components/schemas/Event"}},
+          "sent_at": {"type": "string"}
+        }
+      }
+    }
+  }
+}

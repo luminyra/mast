@@ -34,7 +34,7 @@ test('Mast supports anonymous snapshots, revalidation and authenticated ingestio
 test('rejects service keys and reports HTTP errors', async () => {
   const options = { baseUrl: 'https://gateway.test', appId: 'app',
     fetch: async () => Response.json({ code: 'DENIED' }, { status: 403 }) }
-  for (const accessToken of ['sk_example', 'ward_sk_example', 'till_sk_example', 'parley_sk_example']) {
+  for (const accessToken of ['sk_example', 'ward_sk_example', 'till_sk_example', 'parley_sk_example', 'berth_enroll_example', 'my-app_enroll_example']) {
     await assert.rejects(new MastClient({ ...options, accessToken }).snapshot('prod'), TypeError)
   }
   await assert.rejects(new MastClient({ ...options, accessToken: 'user' }).snapshot('prod'),

@@ -50,7 +50,7 @@ suspend fun example(endpoint: String, token: suspend () -> String?, appId: Strin
 Set `anonymousId` to a stable visitor identifier. For anonymous use the token provider may return null. A matching `previous` snapshot enables conditional reads and is returned unchanged on HTTP 304. Keep the cache scoped to the same app, environment, version, platform and identity.
 Use `ingest(MastBatch(listOf(MastEvent("view"))))` for an event batch. Check the result before scheduling any retries.
 
-Coroutine cancellation cancels the underlying HTTP call. Catch `HttpError` for service failures and inspect `status`, `code` and `retryAfter`. Other network failures can throw `IOException`. Avoid logging tokens, response details or request bodies. The SDK disables redirects and automatic connection retries.
+Coroutine cancellation cancels the underlying HTTP call. Catch `HttpError` for service failures and inspect `status`, `code` and `retryAfter`. Other network failures can throw `IOException`. Avoid logging tokens, response details or request bodies. The SDK disables redirects and automatic connection retries. A request takes at most 30 seconds, plus the wait of a long poll. An `OkHttpClient` with a call timeout of its own keeps it.
 
 ## Cached evaluation and reporting
 
@@ -67,6 +67,18 @@ val result = flags.flush()
 `boolean`, `string`, `long`, `double` and `json` return the supplied default on missing or incompatible flags. Reading a matching variant queues a `$mast.exposure` event, deduplicated by flag and variant for one hour by default within the bounded cache.
 
 The in-memory queue defaults to 1,000 events. `track` returns false when full. Monitor `pending` and `dropped`. Each `flush` sends up to 500 events, preserving their IDs on transport failure. Inspect partial results since acknowledged batches leave the queue. For periodic delivery, launch `runReporter()` in an account-owned coroutine. Before changing identities, stop the reporter, flush any remaining events under the original account if needed, and discard the session. Process exit loses pending events.
+
+## Contract
+
+The [models](src/main/kotlin/dev/luminyra/mast/Models.kt) are generated from the [contract](../openapi.json), which a Go test compares with the handlers. After editing it, regenerate from the repository root. One [generator](../typescript/tool/generate.mjs) writes all three clients.
+
+```sh
+cd clients/typescript
+npm ci
+npm run generate
+```
+
+Gradle uses the checked-in sources directly and does not require Node.js.
 
 ## Tests
 

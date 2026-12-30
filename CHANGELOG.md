@@ -4,6 +4,15 @@ All notable changes to mast are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- clients: A request takes at most 30 seconds, in Swift 30 seconds without data, plus the wait of a long poll. TypeScript waited without a limit; set `timeoutMs` for another one.
+- clients: The clients are generated from `clients/openapi.json`, which a Go test compares with the handlers. Names and signatures stay.
+
+### Fixed
+
+- clients: Kotlin refuses an enrollment key with a service prefix, such as `berth_enroll_`, as TypeScript and Swift do.
+
 ## [0.7.4] - 2026-12-30
 
 Released as `v0.7.4`.

@@ -1,30 +1,7 @@
 import { Http, segment, type HttpOptions } from './http.js'
+import type { FlagSnapshot, IngestResult, MastBatch } from './models.js'
 
-export interface FlagSnapshot {
-  release_version: number
-  etag: string
-  flags: Record<string, { value: unknown, variant?: string }>
-}
-
-export interface MastEvent {
-  name: string
-  event_id?: string
-  env?: string
-  subject_id?: string
-  anonymous_id?: string
-  org_id?: string
-  source?: string
-  value?: number
-  properties?: Record<string, unknown>
-  occurred_at?: string
-}
-
-export interface IngestResult {
-  accepted: number
-  deduplicated: number
-  rejected: number
-  errors: string[] | null
-}
+export * from './models.js'
 
 export interface MastOptions extends HttpOptions {
   appId: string
@@ -56,7 +33,7 @@ export class MastClient {
     return result ?? previous!
   }
 
-  ingest(batch: { events: MastEvent[], sent_at?: string }, signal?: AbortSignal): Promise<IngestResult> {
+  ingest(batch: MastBatch, signal?: AbortSignal): Promise<IngestResult> {
     return this.#http.request('POST', this.#path + '/events', batch, { auth: 'optional', signal })
   }
 }
