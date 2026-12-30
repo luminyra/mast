@@ -197,6 +197,7 @@ func newServer(c *ioc.Container, lifecycle *srv.App) (*rest.Server, error) {
 	use, verifier := c.Need[*live.Settings](), c.Need[rpc.Verifier]()
 	auth := rpc.NewAuth(use, cfg.Operators, verifier)
 	auth.ConsoleApp, auth.SettingsRoles = cfg.Auth.ConsoleApp, cfg.Auth.SettingsRoles
+	auth.Console = c.Need[consoleVerifier]().Verifier
 	auth.ViewerRoles, auth.EditorRoles, auth.PublisherRoles = cfg.Auth.ViewerRoles, cfg.Auth.EditorRoles, cfg.Auth.PublisherRoles
 	id := c.Need[membership]().identity
 	middleware := rpc.Middleware(auth, logger)

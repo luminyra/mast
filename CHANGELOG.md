@@ -6,9 +6,11 @@ All notable changes to mast are documented in this file.
 
 ### Upgrading
 
+- **A gateway in front of the console's calls has to send the access token along.** quay does so by default; see `forward_credential` there.
 
 ### Changed
 
+- The roles of `auth.console_app` count with an access token of ward's alone. The identity that a gateway signs still says who the users of an app are, at the edge and in the API, but gives nobody a role in mast: every service behind the gateway has the secret to sign with.
 - Development: `deploy/compose.yaml` publishes its ports on 127.0.0.1 alone, and `deploy/dev.sh` makes a password for its PostgreSQL. A `mast.local.toml` from before keeps the old one; the script says how to change it.
 
 ### Fixed

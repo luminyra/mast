@@ -36,6 +36,9 @@ import (
 // the apps demo and other, get their tokens from Harness.Token.
 const ConsoleApp = "console"
 
+// GatewaySecret is what a gateway in front of the harness signs identities with.
+const GatewaySecret = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
+
 // Harness runs mast's gRPC, HTTP/JSON, console and edge endpoints in-process
 // on memory stores, with a ward that only signs tokens. It serves the apps
 // demo and other.
@@ -135,9 +138,13 @@ func Start() (_ *Harness, err error) {
 	if err := h.Live.Refresh(context.Background()); err != nil {
 		return nil, err
 	}
-	users := rpc.Users(h.Live, ConsoleApp, ward.VerifierConfig{Issuer: h.ward.URL}, slog.New(slog.DiscardHandler))
+	config := ward.VerifierConfig{Issuer: h.ward.URL, GatewaySecrets: []string{GatewaySecret}}
+	users := rpc.Users(h.Live, ConsoleApp, config, slog.New(slog.DiscardHandler))
 	auth := rpc.NewAuth(h.Live, map[string]string{"ops": opKey}, users)
 	auth.ConsoleApp = ConsoleApp
+	if auth.Console, err = rpc.ConsoleUsers(ConsoleApp, config); err != nil {
+		return nil, err
+	}
 	// The names that mast takes unless it is configured otherwise.
 	auth.ViewerRoles = []string{"mast.viewer", "viewer"}
 	auth.EditorRoles = []string{"mast.editor", "editor"}
@@ -157,6 +164,7 @@ func Start() (_ *Harness, err error) {
 		GRPCAddr: "127.0.0.1:0", HTTPAddr: "127.0.0.1:0",
 		Logger:     slog.New(slog.DiscardHandler),
 		Middleware: rpc.Middleware(auth, slog.New(slog.DiscardHandler)),
+		Gateway:    rest.Options{ForwardHeaders: ward.GatewayHeaders},
 		HTTPMiddleware: []func(http.Handler) http.Handler{
 			func(next http.Handler) http.Handler {
 				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

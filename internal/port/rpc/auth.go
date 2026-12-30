@@ -15,6 +15,7 @@ import (
 	appflags "github.com/luminyra/mast/internal/application/flags"
 	"github.com/luminyra/mast/internal/application/settings"
 	evdomain "github.com/luminyra/mast/internal/domain/events"
+	"github.com/luminyra/seal"
 	"github.com/luminyra/trans"
 	"github.com/luminyra/trans/rpc/mw"
 	ward "github.com/luminyra/ward/sdk/go"
@@ -141,6 +142,14 @@ func Users(served Apps, consoleApp string, config ward.VerifierConfig, logger *s
 	}}
 }
 
+// ConsoleUsers checks who the users of consoleApp are by their access tokens
+// alone. Every service behind the gateway has the secrets of config, and any of
+// them could sign for an operator.
+func ConsoleUsers(consoleApp string, config ward.VerifierConfig) (*ward.Verifier, error) {
+	config.Apps, config.GatewaySecrets = []string{consoleApp}, nil
+	return ward.NewVerifier(config)
+}
+
 // Auth authenticates operator keys (mo_), app backend keys (mk_), read-only
 // keys of one environment (mr_), ward JWTs, and quay-signed Identity-*
 // headers.
@@ -151,6 +160,9 @@ type Auth struct {
 	// ConsoleApp is the ward app of the web console. The roles its users
 	// hold in it count in every app mast serves, and no other app's do in any.
 	ConsoleApp string
+	// Console is the ConsoleUsers of ConsoleApp. Nobody has a role whom it does
+	// not know, and without it nobody at all.
+	Console Verifier
 	// ViewerRoles, EditorRoles and PublisherRoles are the names in that app
 	// of the roles Viewer, Editor and Publisher. SettingsRoles are those of
 	// people who set up apps, who are viewers besides.
@@ -210,11 +222,40 @@ func (a *Auth) Authenticate(ctx context.Context, authorization string) (context.
 	case err != nil:
 		return ctx, err
 	}
+	id, ok := ward.FromContext(ctx)
 	// A user of such an ID would be taken for a visitor.
-	if id, ok := ward.FromContext(ctx); ok && !strings.HasPrefix(id.UserID, evdomain.AnonymousPrefix) {
-		return context.WithValue(ctx, principalKey{}, a.userPrincipal(id)), nil
+	if !ok || strings.HasPrefix(id.UserID, evdomain.AnonymousPrefix) {
+		return ctx, errUnauthenticated
 	}
-	return ctx, errUnauthenticated
+	p := a.userPrincipal(id)
+	if p.Role != "" {
+		switch operator, err := a.operator(ctx, authorization); {
+		case err == nil:
+			p = a.userPrincipal(operator)
+		case errors.Is(err, seal.ErrKeysUnavailable):
+			return ctx, err
+		default: // A gateway says who they are, which makes nobody an operator.
+			p.Role, p.Settings = "", false
+		}
+	}
+	return context.WithValue(ctx, principalKey{}, p), nil
+}
+
+// operator returns the user of the console's app whose access token
+// authorization has.
+func (a *Auth) operator(ctx context.Context, authorization string) (ward.Identity, error) {
+	if a.Console == nil {
+		return ward.Identity{}, errUnauthenticated
+	}
+	ctx, err := a.Console.Authenticate(ctx, authorization)
+	if err != nil {
+		return ward.Identity{}, err
+	}
+	id, ok := ward.FromContext(ctx)
+	if !ok || strings.HasPrefix(id.UserID, evdomain.AnonymousPrefix) {
+		return ward.Identity{}, errUnauthenticated
+	}
+	return id, nil
 }
 
 // Authorize fits trans mw.Authorize. It refuses, before the handler, an RPC

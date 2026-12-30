@@ -157,9 +157,10 @@ func TestUndeclaredCallsAreRefused(t *testing.T) {
 // A gateway's signature names the caller; headers without it name nobody.
 func TestGatewayIdentity(t *testing.T) {
 	secret := []byte("0123456789abcdef0123456789abcdef")
-	verifier, err := ward.NewVerifier(ward.VerifierConfig{
+	config := ward.VerifierConfig{
 		Issuer: "https://auth.example.com", Apps: []string{"shop"}, GatewaySecrets: []string{base64.StdEncoding.EncodeToString(secret)},
-	})
+	}
+	verifier, err := ward.NewVerifier(config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,6 +174,9 @@ func TestGatewayIdentity(t *testing.T) {
 	}
 	a := withRoles(NewAuth(static.New("shop").Publish("shop", "mk_1"), nil, verifier))
 	a.ConsoleApp = "shop"
+	if a.Console, err = ConsoleUsers("shop", config); err != nil {
+		t.Fatal(err)
+	}
 	call := func(authorization string, change func(metadata.MD)) (Caller, error) {
 		md := metadata.New(headers)
 		change(md)
@@ -182,8 +186,16 @@ func TestGatewayIdentity(t *testing.T) {
 		}
 		return a.Caller(ctx, Viewer)
 	}
-	if c, err := call("", func(metadata.MD) {}); err != nil || c.ID != "u-1" || c.Role != "editor" || c.Via != "ward" {
-		t.Errorf("signed identity = %+v, %v", c, err)
+	// Who has the gateway's secret can sign any role, so none counts in mast.
+	if c, err := call("", func(metadata.MD) {}); !errors.Is(err, errNoRole) {
+		t.Errorf("a signed identity with a role = %+v, %v", c, err)
+	}
+	ctx, err := a.Authenticate(metadata.NewIncomingContext(t.Context(), metadata.New(headers)), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g, err := a.Check(ctx, Access{Role: Viewer, Own: true}, "shop"); err != nil || g.Own == nil || g.Own.UserID != "u-1" {
+		t.Errorf("what is the signed user's own = %+v, %v", g, err)
 	}
 	if c, err := call("Bearer mk_1", func(metadata.MD) {}); err != nil || c.ID != "key:shop/ci" {
 		t.Errorf("a key beside an identity = %+v, %v; want the key", c, err)

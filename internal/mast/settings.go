@@ -56,17 +56,7 @@ func registerSettings(c *ioc.Container) {
 		if cfg.Auth.Issuer == "" && cfg.Auth.JWKSURL == "" {
 			return nil, nil
 		}
-		jwks := cfg.Auth.JWKS
-		if id := c.Need[membership]().identity; id != nil {
-			jwks.Client = id.HTTPClient("ward")
-		}
-		config := wardsdk.VerifierConfig{
-			Issuer:         cfg.Auth.Issuer,
-			JWKSURL:        cfg.Auth.JWKSURL,
-			JWKS:           jwks,
-			Leeway:         cfg.Auth.Leeway,
-			GatewaySecrets: cfg.Auth.GatewaySecrets,
-		}
+		config := verifierConfig(c)
 		// Now, for a mistake in the configuration to be told at the start.
 		try := config
 		try.Apps = []string{"any"}
@@ -75,6 +65,38 @@ func registerSettings(c *ioc.Container) {
 		}
 		return rpc.Users(c.Need[*live.Settings](), cfg.Auth.ConsoleApp, config, c.Need[*slog.Logger]()), nil
 	})
+	c.Provide(func(c *ioc.Container) (consoleVerifier, error) {
+		cfg := c.Need[Config]()
+		if c.Need[rpc.Verifier]() == nil || cfg.Auth.ConsoleApp == "" {
+			return consoleVerifier{}, nil
+		}
+		v, err := rpc.ConsoleUsers(cfg.Auth.ConsoleApp, verifierConfig(c))
+		if err != nil {
+			return consoleVerifier{}, srv.UsageError(fmt.Errorf("auth: %w", err))
+		}
+		return consoleVerifier{v}, nil
+	})
+}
+
+// consoleVerifier checks the access tokens of the console's users. It has none
+// without a console.
+type consoleVerifier struct{ rpc.Verifier }
+
+// verifierConfig is how the tokens of ward's users are checked, and what a
+// gateway signed, but for the apps.
+func verifierConfig(c *ioc.Container) wardsdk.VerifierConfig {
+	cfg := c.Need[Config]()
+	jwks := cfg.Auth.JWKS
+	if id := c.Need[membership]().identity; id != nil {
+		jwks.Client = id.HTTPClient("ward")
+	}
+	return wardsdk.VerifierConfig{
+		Issuer:         cfg.Auth.Issuer,
+		JWKSURL:        cfg.Auth.JWKSURL,
+		JWKS:           jwks,
+		Leeway:         cfg.Auth.Leeway,
+		GatewaySecrets: cfg.Auth.GatewaySecrets,
+	}
 }
 
 // wardOrigin is where mast asks ward over HTTP, empty without ward.

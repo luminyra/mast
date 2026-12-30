@@ -1,6 +1,7 @@
 package testkit_test
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -15,6 +16,7 @@ import (
 	"github.com/luminyra/mast/internal/port/edge"
 	"github.com/luminyra/mast/internal/port/rpc"
 	"github.com/luminyra/mast/internal/testkit"
+	"github.com/luminyra/seal/pass"
 	"google.golang.org/genproto/googleapis/api/annotations"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -567,5 +569,62 @@ func TestNoUserIsAVisitor(t *testing.T) {
 	}
 	if code, _ := edgeFlags(t, h, token(t, h, "demo", "anon:a-1"), ""); code != http.StatusUnauthorized {
 		t.Errorf("flags at the edge = %d, want 401", code)
+	}
+}
+
+// What a gateway signed says who the users of an app are, and makes nobody an
+// operator: that takes an access token of the console's app, which the gateway
+// may send along.
+func TestGatewayMakesNoOperator(t *testing.T) {
+	h, _, _ := start(t)
+	publish(t, h, "prod")
+	secret, err := base64.StdEncoding.DecodeString(testkit.GatewaySecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := pass.NewSigner(pass.SignerConfig{Secret: secret})
+	if err != nil {
+		t.Fatal(err)
+	}
+	as := func(app, user, credential, method, path, body string, roles ...string) (int, string) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), method, h.HTTPURL+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := signer.Write(pass.HeaderCarrier(req.Header), pass.Identity{Issuer: "https://auth.example.com", Subject: user, App: app, Roles: roles}); err != nil {
+			t.Fatal(err)
+		}
+		if credential != "" {
+			req.Header.Set("Authorization", "Bearer "+credential)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		return resp.StatusCode, read(t, resp.Body)
+	}
+	const console = testkit.ConsoleApp
+	for _, tt := range []struct {
+		name, app, credential, method, path, body string
+		code                                      int
+		want                                      string
+	}{
+		{"who the console says it is", console, "", "GET", "/v1/me", "", 403, "MAST_NO_ROLE"},
+		{"the funnel", console, "", "POST", "/v1/apps/demo/metrics:funnel", "{}", 403, "MAST_FORBIDDEN"},
+		{"a release", console, "", "POST", "/v1/apps/demo/envs/prod/releases", `{"documentJson":"{}"}`, 403, "MAST_FORBIDDEN"},
+		{"an app", console, "", "POST", "/v1/admin/apps", `{"appId":"new"}`, 403, "MAST_"},
+		{"a token that does not hold", console, "nonsense", "GET", "/v1/me", "", 403, "MAST_NO_ROLE"},
+		{"a token of another app", console, token(t, h, "demo", "u-1", "publisher"), "GET", "/v1/me", "", 403, "MAST_NO_ROLE"},
+		{"the console's token, sent along", console, token(t, h, console, "u-boss", "viewer"), "GET", "/v1/me", "", 200, `"subject":"u-boss","name":"u-boss","role":"viewer"`},
+		{"the app's own flags", "demo", "", "POST", "/v1/apps/demo/envs/prod:snapshot", `{}`, 200, `"valueJson"`},
+		{"the app's own events", "demo", "", "POST", "/v1/apps/demo/events:ingest", `{"events":[{"eventId":"1","name":"viewed"}]}`, 200, `"accepted":1`},
+		{"the edge", "demo", "", "POST", "/v1/edge/apps/demo/events", `{"events":[{"event_id":"2","name":"viewed","subject_id":"u-1"}]}`, 202, `"accepted":1`},
+	} {
+		if code, body := as(tt.app, "u-1", tt.credential, tt.method, tt.path, tt.body, "mast.publisher", "mast.settings"); code != tt.code || !strings.Contains(body, tt.want) {
+			t.Errorf("%s = %d %s, want %d %s", tt.name, code, body, tt.code, tt.want)
+		}
 	}
 }

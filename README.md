@@ -166,7 +166,7 @@ What an app reports is not kept apart by environment in three ways, so a read-on
 
 ## Who may do what
 
-Besides the holders of [keys](#keys), people call mast with an access token of ward's, or behind a gateway that signs who they are. What they may do depends on the ward app the token is of:
+Besides the holders of [keys](#keys), people call mast with an access token of ward's, or behind a gateway that signs who they are. What they may do depends on the ward app the token is of, and **a role in mast takes the token itself**: all services behind the gateway share the secret that it signs with, so what it signs says who the users of an app are and makes nobody an operator. A gateway in front of the console's calls has to send `Authorization` along, as quay does unless `forward_credential` of its ward provider is off; without it they fail with `MAST_NO_ROLE` or `MAST_FORBIDDEN`.
 
 - **Roles in mast** are `viewer`, `editor` and `publisher`. A user gets one by a role in the ward app that `auth.console_app` names: `mast.viewer`, `mast.editor` or `mast.publisher`, or [others that you list](#the-consoles-app). They count in every app mast serves.
 - **`mast.settings`** lets its holder set up [apps](#apps), their keys and webhooks, and see everything besides. It publishes nothing by itself, and a publisher sets up nothing without it; whoever has to do both needs both. Give it with care: its holder can make an `mk_` key, and publish with that.
