@@ -6,6 +6,7 @@ All notable changes to mast are documented in this file.
 
 ### Upgrading
 
+- A migration changes the indexes of `erasure_visitors`. Until every replica runs this version, those of an older one cannot take a deletion of a user, which stays in ward's stream until one can.
 - **A gateway in front of the console's calls has to send the access token along.** quay does so by default; see `forward_credential` there.
 
 ### Changed
@@ -17,6 +18,7 @@ All notable changes to mast are documented in this file.
 ### Fixed
 
 - An hour or a day of events that cannot be counted no longer holds up the metric series of all apps, and with them the archive. It is passed over and logged. Values beyond the new limit that are already stored are left out of sums and experiments.
+- A user with a very long anonymous ID can be deleted, and an app whose deletions fail no longer holds up those of other apps, in PostgreSQL and in the archive.
 - The results of an experiment can be stored when the mean of the control is next to nothing. The relative lift is then 0.
 
 ## [0.8.0] - 2026-12-31

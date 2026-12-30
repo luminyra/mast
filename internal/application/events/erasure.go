@@ -265,26 +265,40 @@ func (h eraseStoredHandler) Handle(ctx context.Context, c EraseStored) (int, err
 // EraseStored takes deleted users out of PostgreSQL, a batch of events in a
 // transaction, for as long as budget or until nothing is left to do. The next
 // call goes on where this one ended, and does one batch at least. Several may
-// run at once. It returns how many users it finished with.
+// run at once. An app that fails is left for the next call, and does not hold up
+// the others. It returns how many users it finished with.
 func (s *Service) EraseStored(ctx context.Context, budget time.Duration) (int, error) {
 	return s.commands().eraseStored.Handle(ctx, EraseStored{Budget: budget})
 }
 
 func (s *Service) eraseStored(ctx context.Context, budget time.Duration) (int, error) {
 	started, done := time.Now(), 0
+	failed := map[string]bool{}
+	var left []error
 	for {
 		apps, err := s.store.ErasureApps(ctx, StageWaiting, StageEvents)
-		if err != nil || len(apps) == 0 {
-			return done, err
+		if err != nil {
+			return done, errors.Join(append(left, err)...)
+		}
+		apps = slices.DeleteFunc(apps, func(app string) bool { return failed[app] })
+		if len(apps) == 0 {
+			return done, errors.Join(left...)
 		}
 		for _, app := range apps {
 			for more := true; more; {
 				var n int
-				if n, more, err = s.eraseStep(ctx, app); err != nil {
+				n, more, err = s.eraseStep(ctx, app)
+				if ctx.Err() != nil && err != nil {
 					return done, err
 				}
-				if done += n; time.Since(started) > budget {
-					return done, nil
+				if err != nil {
+					failed[app], more = true, false
+					left = append(left, fmt.Errorf("deleted users of %s are still in its stored events: %w", app, err))
+				} else {
+					done += n
+				}
+				if time.Since(started) > budget {
+					return done, errors.Join(left...)
 				}
 			}
 		}
@@ -360,7 +374,8 @@ func (h eraseArchivedHandler) Handle(ctx context.Context, c EraseArchived) (int,
 // time was every ago, for all users deleted since. It ends after budget and
 // goes on with the next call. An object that it cannot read or write is left
 // and told to Unreadable; the users then stay for the next time, and it
-// returns an error once it is through with the others.
+// returns an error once it is through with the others. So it does when an app
+// fails as a whole.
 // It must not run beside itself or ArchiveBefore. It returns how many users it
 // finished with.
 func (s *Service) EraseArchived(ctx context.Context, every, budget time.Duration) (int, error) {
@@ -376,56 +391,69 @@ func (s *Service) eraseArchived(ctx context.Context, every, budget time.Duration
 		return 0, err
 	}
 	started, done := time.Now(), 0
+	over := func() bool { return time.Since(started) > budget }
 	var left []error
 	for _, app := range apps {
-		scan, scanning, err := s.archiveScan(ctx, app, every)
+		n, more, err := s.eraseArchiveOf(ctx, app, every, over)
+		done += n
 		if err != nil {
-			return done, err
-		}
-		if !scanning {
-			continue
-		}
-		erasures, visitors, err := s.store.Erasures(ctx, app, StageArchived)
-		if err != nil {
-			return done, err
-		}
-		x := domain.NewEraser(erasures, visitors)
-		for key, err := range s.archive.ListObjects(ctx, "events/"+app+"/", scan.Position) {
-			if err != nil {
+			if ctx.Err() != nil {
 				return done, err
 			}
-			if !strings.HasSuffix(key, archiveSuffix) {
-				continue // not of mast
-			}
-			if err := s.eraseObject(ctx, key, x); err != nil {
-				if ctx.Err() != nil {
-					return done, err
-				}
-				scan.Failed++
-				if s.Unreadable != nil {
-					s.Unreadable(ctx, key, err)
-				}
-			}
-			scan.Position = key
-			if err := s.store.MoveScan(ctx, app, StageArchived, scan); err != nil {
-				return done, err
-			}
-			if time.Since(started) > budget {
-				return done, errors.Join(left...)
-			}
+			left = append(left, err)
+			more = over()
 		}
-		next := ""
-		if scan.Failed > 0 {
-			next = StageStored
-			left = append(left, fmt.Errorf("deleted users of %s may still be in %d objects of the archive that could not be read or written", app, scan.Failed))
-		} else {
-			done += len(erasures)
-		}
-		if err := s.store.EndScan(ctx, app, StageArchived, next); err != nil {
-			return done, err
+		if more {
+			break
 		}
 	}
 	return done, errors.Join(left...)
+}
+
+// eraseArchiveOf is EraseArchived for one app, until over says that the time is
+// up. It returns how many users that finished, and whether the time was up.
+func (s *Service) eraseArchiveOf(ctx context.Context, app string, every time.Duration, over func() bool) (done int, more bool, err error) {
+	scan, scanning, err := s.archiveScan(ctx, app, every)
+	if err != nil || !scanning {
+		return 0, false, err
+	}
+	erasures, visitors, err := s.store.Erasures(ctx, app, StageArchived)
+	if err != nil {
+		return 0, false, err
+	}
+	x := domain.NewEraser(erasures, visitors)
+	for key, err := range s.archive.ListObjects(ctx, "events/"+app+"/", scan.Position) {
+		if err != nil {
+			return 0, false, err
+		}
+		if !strings.HasSuffix(key, archiveSuffix) {
+			continue // not of mast
+		}
+		if err := s.eraseObject(ctx, key, x); err != nil {
+			if ctx.Err() != nil {
+				return 0, false, err
+			}
+			scan.Failed++
+			if s.Unreadable != nil {
+				s.Unreadable(ctx, key, err)
+			}
+		}
+		scan.Position = key
+		if err := s.store.MoveScan(ctx, app, StageArchived, scan); err != nil {
+			return 0, false, err
+		}
+		if over() {
+			return 0, true, nil
+		}
+	}
+	if scan.Failed > 0 {
+		return 0, false, errors.Join(s.store.EndScan(ctx, app, StageArchived, StageStored),
+			fmt.Errorf("deleted users of %s may still be in %d objects of the archive that could not be read or written", app, scan.Failed))
+	}
+	if err := s.store.EndScan(ctx, app, StageArchived, ""); err != nil {
+		return 0, false, err
+	}
+	return len(erasures), false, nil
 }
 
 // ForgetErased is the command input for mixing and forgetting old erased IDs.

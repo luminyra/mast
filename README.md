@@ -307,7 +307,7 @@ Make a separate per-app `APP_KEY_KIND_PUBLISH` key for the service. Keep this ke
 
 When [ward](https://github.com/luminyra/ward) says that a user was deleted, with `user.deleted` on its stream, mast takes that user out of what it stores of the app. The numbers of metric series and experiments stay as they were, also while it is at it.
 
-At once, in one transaction, the links between the user and their anonymous IDs go, and nothing more of theirs is taken. The stored events follow in the background, the `erase` job, 1,000 at a time, so that no table is locked for long. It goes on where it stopped after a restart, and several replicas can run it.
+At once, in one transaction, the links between the user and their anonymous IDs go, and nothing more of theirs is taken. The stored events follow in the background, the `erase` job, 1,000 at a time, so that no table is locked for long. It goes on where it stopped after a restart, and several replicas can run it. An app whose events cannot be changed does not hold up the others: mast logs `events.EraseStored` as failed, with the app, and tries again after 10 seconds. Alert on that line, for the users stay stored until it is gone.
 
 An event of the user keeps its name, environment, value and times. The user's ID becomes one random value, the same in all of their events, so that whatever counts people counts as before. That value is made for the deletion, not from the ID, and what ties the two is dropped at the end.
 

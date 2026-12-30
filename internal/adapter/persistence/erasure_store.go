@@ -203,7 +203,7 @@ func (s *EventStore) addVisitors(ctx context.Context, appID string, visitors []d
 			r.linked_at, r.until
 		FROM json_to_recordset(@rows::json) AS r (erasure_id text, anonymous_id text, replacement text, linked_at timestamptz, until timestamptz)
 		JOIN erasures x ON x.id = r.erasure_id
-		ON CONFLICT (app_id, anonymous_id, until) DO NOTHING`,
+		ON CONFLICT (app_id, md5(anonymous_id), until) DO NOTHING`,
 		cask.Args{"app": appID, "rows": string(rows)})
 	return err
 }

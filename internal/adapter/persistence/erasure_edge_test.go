@@ -4,6 +4,8 @@ package persistence_test
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"os"
@@ -487,5 +489,70 @@ func TestSignUpIsApart(t *testing.T) {
 	}
 	if n, err := w.db.Get[int](ctx, `SELECT count(DISTINCT subject_id) FROM events`); err != nil || n != 10 {
 		t.Errorf("%d subjects, %v, want one for the user, 8 sign-ups and the deletion", n, err)
+	}
+}
+
+// An anonymous ID longer than an index can hold, of before there was a limit,
+// goes with its user like any other.
+func TestDeletionWithALongAnonymousID(t *testing.T) {
+	w := newWorld(t, nil)
+	ctx := t.Context()
+	at := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
+	random := make([]byte, 6000) // which PostgreSQL cannot compress
+	_, _ = rand.Read(random)
+	long := base64.StdEncoding.EncodeToString(random)
+	insert(t, w.store,
+		events.Event{EventID: "1", AppID: app, Env: "prod", Name: "viewed", SubjectID: ada, AnonymousID: long, OccurredAt: at, ReceivedAt: at},
+		events.Event{EventID: "2", AppID: app, Env: "prod", Name: "viewed", AnonymousID: long, OccurredAt: at, ReceivedAt: at},
+	)
+	w.at(at.Add(time.Minute))
+	w.delete(t, "m1", ada, at.Add(time.Minute))
+	if n, err := w.svc.EraseStored(ctx, time.Minute); err != nil || n != 1 {
+		t.Fatalf("EraseStored = %d, %v", n, err)
+	}
+	if n, err := w.db.Get[int](ctx, `SELECT count(*) FROM events WHERE anonymous_id = @long OR subject_id = @user`, cask.Args{"long": long, "user": ada}); err != nil || n != 0 {
+		t.Errorf("%d events still have the user, %v", n, err)
+	}
+}
+
+// An app whose deletions fail does not hold up those of the others, in
+// PostgreSQL and in the archive, and its own go on once they can.
+func TestDeletionsOfOtherAppsGoOn(t *testing.T) {
+	w := newWorld(t, archive.Dir(t.TempDir()))
+	ctx := t.Context()
+	at := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
+	for i, of := range []string{"bad", app} { // The bad one's turn comes first.
+		insert(t, w.store, events.Event{EventID: "1", AppID: of, Env: "prod", Name: "viewed", SubjectID: ada, OccurredAt: at, ReceivedAt: at})
+		w.at(at.Add(time.Duration(i+1) * time.Minute))
+		if _, err := w.svc.EraseUser(ctx, of, ada); err != nil {
+			t.Fatal(err)
+		}
+	}
+	left := func(stage string) string {
+		t.Helper()
+		apps, err := w.store.ErasureApps(ctx, stage)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(apps, " ")
+	}
+	refuse(t, w.db, "erasure_scans", "NEW.app_id = 'bad'")
+	if n, err := w.svc.EraseStored(ctx, time.Minute); n != 1 || err == nil || !strings.Contains(err.Error(), "deleted users of bad") {
+		t.Errorf("EraseStored = %d, %v, want 1 and the app that failed", n, err)
+	}
+	if a, b := left(appevents.StageWaiting), left(appevents.StageStored); a != "bad" || b != app {
+		t.Errorf("waiting are %q and done %q", a, b)
+	}
+
+	exec(t, w.db, `DROP TRIGGER refuse ON erasure_scans`)
+	if n, err := w.svc.EraseStored(ctx, time.Minute); n != 1 || err != nil {
+		t.Errorf("EraseStored = %d, %v once it can", n, err)
+	}
+	refuse(t, w.db, "erasure_scans", "NEW.app_id = 'bad'")
+	if n, err := w.svc.EraseArchived(ctx, 0, time.Minute); n != 1 || err == nil {
+		t.Errorf("EraseArchived = %d, %v, want 1 and an error", n, err)
+	}
+	if a := left(appevents.StageStored); a != "bad" {
+		t.Errorf("%q wait for the archive, want the app that failed", a)
 	}
 }
