@@ -26,7 +26,7 @@ import (
 	dovenats "github.com/luminyra/dove/nats"
 	"github.com/luminyra/mast/event"
 	ward "github.com/luminyra/ward/event"
-	"github.com/luminyra/ward/sdk/leavers"
+	"github.com/luminyra/ward/sdk/go/leavers"
 	"github.com/nats-io/nats.go/jetstream"
 )
 

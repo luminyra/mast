@@ -25,7 +25,7 @@ import (
 	"github.com/luminyra/cask/casktest"
 	"github.com/luminyra/hail"
 	"github.com/luminyra/mast/internal/application/settings"
-	mastsdk "github.com/luminyra/mast/sdk"
+	mastsdk "github.com/luminyra/mast/sdk/go"
 	"github.com/luminyra/seal/safe"
 	"github.com/luminyra/vane"
 )

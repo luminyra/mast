@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/luminyra/mast/internal/testkit"
-	mast "github.com/luminyra/mast/sdk"
+	mast "github.com/luminyra/mast/sdk/go"
 	"github.com/luminyra/vane"
 	"github.com/luminyra/wake"
 )

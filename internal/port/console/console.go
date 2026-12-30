@@ -15,7 +15,7 @@ import (
 	flagdomain "github.com/luminyra/mast/internal/domain/flags"
 	"github.com/luminyra/mast/internal/port/rpc"
 	"github.com/luminyra/trans"
-	ward "github.com/luminyra/ward/sdk"
+	ward "github.com/luminyra/ward/sdk/go"
 	"google.golang.org/grpc/metadata"
 )
 

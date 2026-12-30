@@ -20,7 +20,7 @@ import (
 	"github.com/luminyra/mast/internal/testkit/static"
 	"github.com/luminyra/seal"
 	"github.com/luminyra/seal/pass"
-	ward "github.com/luminyra/ward/sdk"
+	ward "github.com/luminyra/ward/sdk/go"
 )
 
 var errDown = errors.New("dial tcp 10.0.0.5:5432: connection refused")

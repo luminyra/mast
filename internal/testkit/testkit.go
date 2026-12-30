@@ -26,7 +26,7 @@ import (
 	"github.com/luminyra/seal/safe"
 	"github.com/luminyra/trans/rest"
 	"github.com/luminyra/wake"
-	ward "github.com/luminyra/ward/sdk"
+	ward "github.com/luminyra/ward/sdk/go"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"

@@ -25,7 +25,7 @@ import (
 	"github.com/luminyra/mast/internal/application/settings"
 	"github.com/luminyra/mast/internal/mast"
 	"github.com/luminyra/srv"
-	"github.com/luminyra/ward/sdk/leavers"
+	"github.com/luminyra/ward/sdk/go/leavers"
 )
 
 func main() {

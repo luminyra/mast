@@ -21,8 +21,8 @@ import (
 	"github.com/luminyra/seal/pass"
 	"github.com/luminyra/trans"
 	"github.com/luminyra/vane"
-	wardsdk "github.com/luminyra/ward/sdk"
-	"github.com/luminyra/ward/sdk/apps"
+	wardsdk "github.com/luminyra/ward/sdk/go"
+	"github.com/luminyra/ward/sdk/go/apps"
 )
 
 // Apps are the apps that mast serves now, which operators change.

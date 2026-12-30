@@ -17,8 +17,8 @@ import (
 	evdomain "github.com/luminyra/mast/internal/domain/events"
 	"github.com/luminyra/trans"
 	"github.com/luminyra/trans/rpc/mw"
-	ward "github.com/luminyra/ward/sdk"
-	"github.com/luminyra/ward/sdk/apps"
+	ward "github.com/luminyra/ward/sdk/go"
+	"github.com/luminyra/ward/sdk/go/apps"
 	"google.golang.org/grpc"
 )
 

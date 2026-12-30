@@ -24,8 +24,8 @@ import (
 	"github.com/luminyra/seal/workload"
 	"github.com/luminyra/srv"
 	wardevent "github.com/luminyra/ward/event"
-	"github.com/luminyra/ward/sdk/apps"
-	"github.com/luminyra/ward/sdk/leavers"
+	"github.com/luminyra/ward/sdk/go/apps"
+	"github.com/luminyra/ward/sdk/go/leavers"
 )
 
 // deletions deletes the users that ward says were deleted. For the rest it is

@@ -9,7 +9,7 @@ import (
 
 	"github.com/luminyra/mast/internal/testkit/static"
 	"github.com/luminyra/seal/pass"
-	ward "github.com/luminyra/ward/sdk"
+	ward "github.com/luminyra/ward/sdk/go"
 	"google.golang.org/grpc/metadata"
 )
 
