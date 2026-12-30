@@ -1,6 +1,7 @@
 bin/
 deploy/*.local.toml
 deploy/*.local.env
+/deploy/postgres-password
 coverage.out
 *.test
 /mast

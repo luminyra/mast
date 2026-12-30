@@ -4,6 +4,16 @@ All notable changes to mast are documented in this file.
 
 ## [Unreleased]
 
+### Upgrading
+
+
+### Changed
+
+- Development: `deploy/compose.yaml` publishes its ports on 127.0.0.1 alone, and `deploy/dev.sh` makes a password for its PostgreSQL. A `mast.local.toml` from before keeps the old one; the script says how to change it.
+
+### Fixed
+
+
 ## [0.8.0] - 2026-12-31
 
 Released as `v0.8.0`.

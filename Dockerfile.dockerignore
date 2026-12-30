@@ -3,6 +3,7 @@
 **/dist
 **/bin
 mast/deploy/*.local.toml
+mast/deploy/postgres-password
 site
 theme
 # berth is a private repository: public services build without it.

@@ -62,8 +62,8 @@ Events that are already stored or archived stay as they are, until [their user i
 ## Quick start
 
 ```sh
-./deploy/dev.sh      # writes deploy/mast.local.toml with an operator's key, mo_, and a key for [secrets]
-make dev             # starts PostgreSQL, NATS and mast (:8080 HTTP/edge, :9090 gRPC, :9100 internal)
+./deploy/dev.sh      # writes deploy/mast.local.toml with an operator's key, mo_, a key for [secrets] and the database's password
+make dev             # starts PostgreSQL, NATS and mast (:8080 HTTP/edge, :9090 gRPC, :9100 internal), on 127.0.0.1 alone
 
 # The app and its key, as the console does it. The answer to the second has the key, this once.
 curl http://localhost:8080/v1/admin/apps -H "Authorization: Bearer $OPERATOR_KEY" -d '{"appId":"demo"}'
