@@ -10,7 +10,7 @@ import (
 
 	"github.com/luminyra/dove"
 	"github.com/luminyra/mast/event"
-	mast "github.com/luminyra/mast/sdk"
+	mast "github.com/luminyra/mast/sdk/go"
 )
 
 // The functions that a webhook calls take the events of NATS too.

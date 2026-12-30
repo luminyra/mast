@@ -1,5 +1,5 @@
 // Package admin calls mast's operator API from a trusted Go backend.
-// For app-scoped operations use github.com/luminyra/mast/sdk.
+// For app-scoped operations use github.com/luminyra/mast/sdk/go.
 package admin
 
 import (

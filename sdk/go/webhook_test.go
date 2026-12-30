@@ -13,7 +13,7 @@ import (
 
 	"github.com/luminyra/hail"
 	"github.com/luminyra/mast/event"
-	mast "github.com/luminyra/mast/sdk"
+	mast "github.com/luminyra/mast/sdk/go"
 )
 
 // An event goes to the function of its type. mast is told to send it again

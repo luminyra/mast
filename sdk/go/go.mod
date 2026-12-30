@@ -1,4 +1,4 @@
-module github.com/luminyra/mast/sdk
+module github.com/luminyra/mast/sdk/go
 
 go 1.27
 

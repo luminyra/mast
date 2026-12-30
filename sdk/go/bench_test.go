@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	mast "github.com/luminyra/mast/sdk"
+	mast "github.com/luminyra/mast/sdk/go"
 	"github.com/luminyra/vane"
 )
 

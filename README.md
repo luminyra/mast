@@ -56,7 +56,7 @@ Events that are already stored or archived stay as they are, until [their user i
 | `github.com/luminyra/mast` | The service (`cmd/mast`) |
 | `github.com/luminyra/mast/api` | Protobuf definitions and generated Go/gRPC/trans bindings |
 | [`github.com/luminyra/mast/event`](event) | The events mast sends, for services that decode them without the SDK or gRPC |
-| `github.com/luminyra/mast/sdk` | Go SDK: `Client`, `Syncer` (for `*vane.Flags`), `Reporter` (`Observe` + `Track`), `Webhook` and `NewConsumer` for mast's own events |
+| `github.com/luminyra/mast/sdk/go` | Go SDK: `Client`, `Syncer` (for `*vane.Flags`), `Reporter` (`Observe` + `Track`), `Webhook` and `NewConsumer` for mast's own events |
 | [Deck](https://github.com/luminyra/deck) | Manage flags, drafts, releases, experiments and events after signing in through ward |
 
 ## Quick start

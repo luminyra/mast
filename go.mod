@@ -19,7 +19,7 @@ require (
 	github.com/luminyra/lark/event v0.5.0
 	github.com/luminyra/mast/api v0.2.0
 	github.com/luminyra/mast/event v0.2.0
-	github.com/luminyra/mast/sdk v0.3.0
+	github.com/luminyra/mast/sdk/go v0.3.0
 	github.com/luminyra/murmur/event v0.2.0
 	github.com/luminyra/obs/otelcask v0.1.6
 	github.com/luminyra/obs/oteldove v0.4.0
@@ -43,7 +43,7 @@ require (
 	github.com/luminyra/veto v0.4.1
 	github.com/luminyra/wake v0.4.0
 	github.com/luminyra/ward/event v0.6.0
-	github.com/luminyra/ward/sdk v0.15.0
+	github.com/luminyra/ward/sdk/go v0.15.0
 	github.com/luminyra/writ v0.5.0
 	github.com/luminyra/writ/otelwrit v0.3.0
 	github.com/nats-io/nats.go v1.56.0

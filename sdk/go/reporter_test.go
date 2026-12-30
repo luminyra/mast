@@ -17,7 +17,7 @@ import (
 	"time"
 
 	mastv1 "github.com/luminyra/mast/api/gen/go/mast/v1"
-	mast "github.com/luminyra/mast/sdk"
+	mast "github.com/luminyra/mast/sdk/go"
 	"github.com/luminyra/trans/rpc"
 	"github.com/luminyra/vane"
 	"google.golang.org/grpc"

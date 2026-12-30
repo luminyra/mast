@@ -58,7 +58,7 @@ interceptors. TLS is on by default.
 import (
     "context"
     adminv1 "github.com/luminyra/mast/api/gen/go/mast/admin/v1"
-    "github.com/luminyra/mast/sdk/admin"
+    "github.com/luminyra/mast/sdk/go/admin"
 )
 
 func listApps(ctx context.Context, c *admin.Client, token string) (*adminv1.ListAppsResponse, error) {

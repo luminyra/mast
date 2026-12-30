@@ -12,7 +12,7 @@ import (
 
 	adminv1 "github.com/luminyra/mast/api/gen/go/mast/admin/v1"
 	mastv1 "github.com/luminyra/mast/api/gen/go/mast/v1"
-	"github.com/luminyra/mast/sdk/admin"
+	"github.com/luminyra/mast/sdk/go/admin"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"

@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/luminyra/mast/event"
-	mast "github.com/luminyra/mast/sdk"
+	mast "github.com/luminyra/mast/sdk/go"
 )
 
 // A receiver that names its app is told of that app's events alone.
