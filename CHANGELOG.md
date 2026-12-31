@@ -4,6 +4,14 @@ All notable changes to mast are documented in this file.
 
 ## [Unreleased]
 
+## [api 0.3.0] - 2027-01-01
+
+Released as `api/v0.3.0`.
+
+### Added
+
+- [`api`](https://github.com/luminyra/mast/compare/api/v0.2.1...api/v0.3.0): `RollbackReleaseRequest.expected_base_version` names the release that a rollback replaces, and `EvaluateRequest.document_json` is a document to evaluate instead of a release or the saved draft. Servers before `v0.10.0` do not know them.
+
 ## [sdk/typescript 0.1.1] - 2026-12-31
 
 Released as `sdk/typescript/v0.1.1`.
