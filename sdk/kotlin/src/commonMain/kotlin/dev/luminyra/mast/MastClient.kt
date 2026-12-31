@@ -1,7 +1,7 @@
 package dev.luminyra.mast
 
+import io.ktor.client.HttpClient
 import kotlinx.serialization.json.*
-import okhttp3.OkHttpClient
 
 class MastClient(
     baseUrl: String,
@@ -10,7 +10,7 @@ class MastClient(
     platform: String? = null,
     version: String? = null,
     accessToken: suspend () -> String? = { null },
-    httpClient: OkHttpClient = OkHttpClient(),
+    httpClient: HttpClient = defaultHttpClient(),
 ) {
     private val http = ServiceHttp(baseUrl, accessToken, httpClient)
     private val path = "/v1/edge/apps/" + segment(appId)

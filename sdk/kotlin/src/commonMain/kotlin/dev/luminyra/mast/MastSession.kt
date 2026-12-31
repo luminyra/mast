@@ -1,11 +1,15 @@
 package dev.luminyra.mast
 
-import java.io.IOException
-import java.util.UUID
+import kotlin.concurrent.Volatile
+import kotlin.time.Clock
 import kotlin.time.Instant
+import kotlin.uuid.Uuid
+import kotlinx.atomicfu.locks.reentrantLock
+import kotlinx.atomicfu.locks.withLock as locked
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.io.IOException
 import kotlinx.serialization.json.*
 
 /** One app, environment and identity. Discard this instance on an account change. */
@@ -15,7 +19,7 @@ class MastSession(
     private val ttlMs: Long = 60_000,
     private val exposureIntervalMs: Long = 3_600_000,
     private val capacity: Int = 1000,
-    private val nowMs: () -> Long = System::currentTimeMillis,
+    private val nowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
     init { require(env.isNotBlank() && ttlMs >= 0 && exposureIntervalMs >= 0 && capacity > 0) }
 
@@ -23,9 +27,10 @@ class MastSession(
     private val sending = Mutex()
     private var snapshot: FlagSnapshot? = null
     private var checkedAt = 0L
+    private val lock = reentrantLock()
     private val queue = ArrayDeque<MastEvent>()
     private val exposures = mutableMapOf<Pair<String, String>, Long>()
-    val pending get() = synchronized(queue) { queue.size }
+    val pending get() = lock.locked { queue.size }
     @Volatile var dropped: Long = 0
         private set
 
@@ -66,7 +71,7 @@ class MastSession(
         val flag = snapshot().flags[key] ?: return default
         val value = read(flag.value) ?: return default
         val variant = flag.variant?.takeIf { it.isNotBlank() } ?: return value
-        synchronized(queue) {
+        lock.locked {
             val now = nowMs()
             val id = key to variant
             if (exposures[id]?.let { now - it in 0 until exposureIntervalMs } != true) {
@@ -83,14 +88,14 @@ class MastSession(
     }
 
     /** False means the bounded in-memory queue is full. No identity fields may be overridden. */
-    fun track(name: String, properties: JsonObject? = null, value: Double? = null): Boolean = synchronized(queue) {
+    fun track(name: String, properties: JsonObject? = null, value: Double? = null): Boolean = lock.locked {
         require(name.isNotBlank() && value?.isFinite() != false)
         if (queue.size >= capacity) {
             dropped++
             return false
         }
         queue.addLast(MastEvent(
-            name = name, eventId = UUID.randomUUID().toString(), env = env,
+            name = name, eventId = Uuid.random().toString(), env = env,
             anonymousId = client.anonymousId, properties = properties, value = value,
             occurredAt = Instant.fromEpochMilliseconds(nowMs()).toString(),
         ))
@@ -100,10 +105,10 @@ class MastSession(
     /** Send one batch. Transport failures keep the same IDs queued; a partial result is final. */
     suspend fun flush(limit: Int = 500): IngestResult? = sending.withLock {
         require(limit in 1..500)
-        val events = synchronized(queue) { queue.take(limit) }
+        val events = lock.locked { queue.take(limit) }
         if (events.isEmpty()) return null
         val result = client.ingest(MastBatch(events))
-        synchronized(queue) { repeat(events.size) { queue.removeFirst() } }
+        lock.locked { repeat(events.size) { queue.removeFirst() } }
         result
     }
 

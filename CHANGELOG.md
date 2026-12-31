@@ -21,6 +21,18 @@ All notable changes to mast are documented in this file.
 - A user with a very long anonymous ID can be deleted, and an app whose deletions fail no longer holds up those of other apps, in PostgreSQL and in the archive.
 - The results of an experiment can be stored when the mean of the control is next to nothing. The relative lift is then 0.
 
+## [sdk/kotlin 0.2.0] - 2026-12-31
+
+Released as `sdk/kotlin/v0.2.0`.
+
+### Added
+
+- clients: The Kotlin client is a Kotlin Multiplatform library for the JVM, Android and iOS.
+
+### Changed
+
+- clients: **Breaking** in Kotlin: `httpClient` is a Ktor `HttpClient` instead of an `OkHttpClient`, network failures are `kotlinx.io.IOException` (still `java.io.IOException` on the JVM and Android), and Android needs API 26.
+
 ## [0.8.0] - 2026-12-31
 
 Released as `v0.8.0`.

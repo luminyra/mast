@@ -2,17 +2,9 @@ package dev.luminyra.mast
 
 import kotlin.test.*
 import kotlinx.coroutines.*
-import okhttp3.*
-import okhttp3.ResponseBody.Companion.toResponseBody
 
 class ClientTest {
     private val base = "https://api.test/gateway"
-    private fun mock(handler: (Request) -> Response) = OkHttpClient.Builder()
-        .addInterceptor { handler(it.request()) }.build()
-
-    private fun Request.reply(json: String = "{}", status: Int = 200) = Response.Builder()
-        .request(this).protocol(Protocol.HTTP_1_1).code(status).message("test")
-        .body(json.toResponseBody()).build()
 
     @Test fun rejectServiceCredentialsBeforeTransport() = runBlocking {
         val client = mock { error("Unexpected transport call") }
@@ -24,8 +16,7 @@ class ClientTest {
 
     @Test fun readErrorDetailsAndBackoff() = runBlocking {
         val client = mock {
-            it.reply("""{"message":"slow","details":[{"reason":"LIMIT"}]}""", 429)
-                .newBuilder().header("Retry-After", "10").build()
+            Reply("""{"message":"slow","details":[{"reason":"LIMIT"}]}""", 429, "Retry-After" to "10")
         }
         val http = ServiceHttp(base, { "user" }, client)
         val error = assertFailsWith<HttpError> { http.request<Unit>("GET", "/test") }
@@ -35,33 +26,33 @@ class ClientTest {
     }
 
     @Test fun conditionalSnapshotAndAnonymousEvent() = runBlocking {
-        val requests = mutableListOf<Request>()
+        val requests = mutableListOf<Sent>()
         val client = MastClient(base, "app", anonymousId = "visitor", httpClient = mock {
             requests += it
             when (requests.size) {
-                1 -> it.reply("""{"release_version":12,"flags":{"beta":{"value":true}},"etag":"etag"}""")
-                2 -> it.reply("", 304)
-                else -> it.reply("""{"accepted":1,"deduplicated":0,"rejected":0,"errors":null}""")
+                1 -> Reply("""{"release_version":12,"flags":{"beta":{"value":true}},"etag":"etag"}""")
+                2 -> Reply("", 304)
+                else -> Reply("""{"accepted":1,"deduplicated":0,"rejected":0,"errors":null}""")
             }
         })
         val first = client.snapshot("prod")
         assertSame(first, client.snapshot("prod", first))
-        assertEquals("visitor", requests.first().header("X-Anonymous-Id"))
-        assertEquals("etag", requests.last().header("If-None-Match"))
+        assertEquals("visitor", requests.first().headers["X-Anonymous-Id"])
+        assertEquals("etag", requests.last().headers["If-None-Match"])
         assertEquals(1L, client.ingest(MastBatch(listOf(MastEvent("view")))).accepted)
-        assertTrue(requests.all { it.header("Authorization") == null })
+        assertTrue(requests.all { it.headers["Authorization"] == null })
     }
 
     @Test fun cachedStrictFlagsExposeOnlyUsedVariants() = runBlocking {
         var time = 0L
-        val calls = mutableListOf<Request>()
+        val calls = mutableListOf<Sent>()
         val client = MastClient(base, "app", "visitor", httpClient = mock {
             calls += it
             when (calls.size) {
-                1 -> it.reply("""{"release_version":1,"etag":"first","flags":{"experiment":{"value":true,"variant":"A"},"wrong":{"value":"true","variant":"B"},"n":{"value":5}}}""")
-                2 -> it.reply("", 304)
-                3 -> it.reply("{}", 503)
-                else -> it.reply("{}", 401)
+                1 -> Reply("""{"release_version":1,"etag":"first","flags":{"experiment":{"value":true,"variant":"A"},"wrong":{"value":"true","variant":"B"},"n":{"value":5}}}""")
+                2 -> Reply("", 304)
+                3 -> Reply("{}", 503)
+                else -> Reply("{}", 401)
             }
         })
         val session = MastSession(client, "prod", ttlMs = 10, exposureIntervalMs = 50, nowMs = { time })
@@ -75,7 +66,7 @@ class ClientTest {
         time = 51L
         assertTrue(session.boolean("experiment"))
         assertEquals(2, session.pending)
-        assertEquals("first", calls[1].header("If-None-Match"))
+        assertEquals("first", calls[1].headers["If-None-Match"])
         time = 62L
         assertTrue(session.boolean("experiment"))
         assertFailsWith<HttpError> { session.boolean("experiment") }
@@ -85,9 +76,9 @@ class ClientTest {
     @Test fun retryKeepsIdsAndPartialResultDrainsBatch() = runBlocking {
         val bodies = mutableListOf<String>()
         val client = MastClient(base, "app", "visitor", httpClient = mock { req ->
-            bodies += okio.Buffer().also { req.body!!.writeTo(it) }.readUtf8()
-            if (bodies.size == 1) req.reply("{}", 503)
-            else req.reply("""{"accepted":1,"deduplicated":0,"rejected":1}""")
+            bodies += req.body
+            if (bodies.size == 1) Reply("{}", 503)
+            else Reply("""{"accepted":1,"deduplicated":0,"rejected":1}""")
         })
         val session = MastSession(client, "prod", capacity = 2)
         assertTrue(session.track("view"))
