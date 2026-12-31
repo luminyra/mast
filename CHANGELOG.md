@@ -4,6 +4,11 @@ All notable changes to mast are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- api: A rollback can name the release it replaces in `expected_base_version`. It is then a conflict when another one has come out since. Without it, it replaces whichever is the latest, as before.
+- api: `Evaluate` takes a `document_json` to evaluate instead of a release or the saved draft. Read-only keys cannot use it.
+
 ## [api 0.3.0] - 2027-01-01
 
 Released as `api/v0.3.0`.

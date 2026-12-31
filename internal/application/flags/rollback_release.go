@@ -17,6 +17,7 @@ type RollbackRelease struct {
 	Env           string
 	TargetVersion int64
 	Over          int64
+	BaseVersion   int64
 	Comment       string
 	Actor         Actor
 }
@@ -30,6 +31,9 @@ type rollbackReleaseHandler struct{ s *Service }
 
 func (h rollbackReleaseHandler) Handle(ctx context.Context, c RollbackRelease) (domain.Release, error) {
 	return h.s.releaseInTx(ctx, c.AppID, c.Env, c.Over, c.Actor.norm(), func(ctx context.Context, v view, rel *domain.Release) (AuditEvent, error) {
+		if c.BaseVersion != 0 && c.BaseVersion != v.Version {
+			return AuditEvent{}, errReleased(v.Version)
+		}
 		if c.TargetVersion <= 0 {
 			return AuditEvent{}, fault.Invalid("target_version must be > 0", nil)
 		}
@@ -58,13 +62,15 @@ func (h rollbackReleaseHandler) Handle(ctx context.Context, c RollbackRelease) (
 // targetVersion, except that flags killed since stay killed. It is also the way
 // past a latest release that cannot be read, which over has to name then: what
 // that release changed is not in the new one, unless targetVersion had it. over
-// is 0 otherwise.
-func (s *Service) RollbackRelease(ctx context.Context, appID, env string, targetVersion, over int64, comment string, actor Actor) (domain.Release, error) {
+// is 0 otherwise. base is the latest release as the caller knows it, and a newer
+// one a conflict; 0 replaces whichever is the latest.
+func (s *Service) RollbackRelease(ctx context.Context, appID, env string, targetVersion, over, base int64, comment string, actor Actor) (domain.Release, error) {
 	return s.commands().rollbackRelease.Handle(ctx, RollbackRelease{
 		AppID:         appID,
 		Env:           env,
 		TargetVersion: targetVersion,
 		Over:          over,
+		BaseVersion:   base,
 		Comment:       comment,
 		Actor:         actor,
 	})

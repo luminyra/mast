@@ -25,9 +25,10 @@ type SnapshotResult struct {
 	Flags          map[string]vane.ClientFlag
 }
 
-// Evaluate runs vane.Evaluate for caller against either the published release
-// or the unpublished draft (when useDraft is true).
-func (s *Service) Evaluate(ctx context.Context, appID, env, flagKey string, caller vane.Context, useDraft bool) (EvalResult, error) {
+// Evaluate runs vane.Evaluate for caller against the published release, the
+// unpublished draft (when useDraft is true) or, when it is not empty, against
+// documentJSON, which is of no release.
+func (s *Service) Evaluate(ctx context.Context, appID, env, flagKey string, caller vane.Context, useDraft bool, documentJSON string) (EvalResult, error) {
 	if err := domain.ValidateEnv(env); err != nil {
 		return EvalResult{}, err
 	}
@@ -35,7 +36,16 @@ func (s *Service) Evaluate(ctx context.Context, appID, env, flagKey string, call
 		engine  *vane.Flags
 		version int64
 	)
-	if useDraft {
+	switch {
+	case documentJSON != "":
+		doc, _, _, err := domain.ParseDocument(documentJSON)
+		if err != nil {
+			return EvalResult{}, err
+		}
+		if engine, err = vane.New(doc, vane.Options{}); err != nil {
+			return EvalResult{}, err
+		}
+	case useDraft:
 		d, err := s.GetDraft(ctx, appID, env)
 		if err != nil {
 			return EvalResult{}, err
@@ -47,7 +57,7 @@ func (s *Service) Evaluate(ctx context.Context, appID, env, flagKey string, call
 			return EvalResult{}, err
 		}
 		version = d.BaseVersion
-	} else {
+	default:
 		l, err := s.serving(ctx, appID, env)
 		if err != nil {
 			return EvalResult{}, err

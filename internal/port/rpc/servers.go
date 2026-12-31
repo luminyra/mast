@@ -102,7 +102,7 @@ func (s *Flags) RollbackRelease(ctx context.Context, r *mastv1.RollbackReleaseRe
 	if err != nil {
 		return nil, err
 	}
-	rel, err := s.Service.RollbackRelease(ctx, r.GetAppId(), r.GetEnv(), r.GetTargetVersion(), r.GetOverUnreadableVersion(), r.GetComment(), who.Actor)
+	rel, err := s.Service.RollbackRelease(ctx, r.GetAppId(), r.GetEnv(), r.GetTargetVersion(), r.GetOverUnreadableVersion(), r.GetExpectedBaseVersion(), r.GetComment(), who.Actor)
 	if err != nil {
 		return nil, err
 	}
@@ -152,10 +152,10 @@ func (s *Flags) Evaluate(ctx context.Context, r *mastv1.EvaluateRequest) (*mastv
 	if err != nil {
 		return nil, err
 	}
-	if r.GetUseDraft() && who.ReadKey {
+	if (r.GetUseDraft() || r.GetDocumentJson() != "") && who.ReadKey {
 		return nil, errReadOnly // a draft is not published yet
 	}
-	res, err := s.Service.Evaluate(ctx, r.GetAppId(), r.GetEnv(), r.GetFlagKey(), callerFromPB(r.GetCaller()), r.GetUseDraft())
+	res, err := s.Service.Evaluate(ctx, r.GetAppId(), r.GetEnv(), r.GetFlagKey(), callerFromPB(r.GetCaller()), r.GetUseDraft(), r.GetDocumentJson())
 	if err != nil {
 		return nil, err
 	}

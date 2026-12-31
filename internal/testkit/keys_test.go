@@ -85,6 +85,9 @@ func TestReadOnlyKeyStaysInItsEnvironment(t *testing.T) {
 	if _, err := flags.PublishRelease(t.Context(), &mastv1.PublishReleaseRequest{AppId: "demo", Env: "staging", DocumentJson: doc}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := flags.RollbackRelease(t.Context(), &mastv1.RollbackReleaseRequest{AppId: "demo", Env: "staging", TargetVersion: 1, ExpectedBaseVersion: 9}); err == nil || !strings.Contains(err.Error(), "now v1") {
+		t.Errorf("RollbackRelease in place of a release that is not the latest = %v, want a conflict", err)
+	}
 	flags = mastv1.NewFlagServiceClient(read)
 	if r, err := flags.PollRelease(t.Context(), &mastv1.PollReleaseRequest{AppId: "demo", Env: "staging"}); err != nil || r.GetRelease().GetDocumentJson() != doc {
 		t.Errorf("PollRelease = %v, %v", r, err)
@@ -96,6 +99,10 @@ func TestReadOnlyKeyStaysInItsEnvironment(t *testing.T) {
 	evaluate.UseDraft = true
 	if _, err := flags.Evaluate(t.Context(), evaluate); status.Code(err) != codes.PermissionDenied {
 		t.Errorf("Evaluate of the draft = %v, want it refused", err)
+	}
+	evaluate.UseDraft, evaluate.DocumentJson = false, doc
+	if _, err := flags.Evaluate(t.Context(), evaluate); status.Code(err) != codes.PermissionDenied {
+		t.Errorf("Evaluate of a document = %v, want it refused", err)
 	}
 	_, err := flags.KillFlag(t.Context(), &mastv1.KillFlagRequest{AppId: "demo", Env: "staging", FlagKey: "pay", Killed: true})
 	if err == nil || !strings.Contains(err.Error(), "read-only") {

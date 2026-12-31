@@ -44,7 +44,7 @@ func TestWriteCommandsInvokeLayersAndReadsStayOutsideWrit(t *testing.T) {
 	if _, err := svc.KillFlag(ctx, "shop", "prod", "pay", true, "halt", actor); err != nil {
 		t.Fatalf("KillFlag: %v", err)
 	}
-	if _, err := svc.RollbackRelease(ctx, "shop", "prod", rel.Version, 0, "revert", actor); err != nil {
+	if _, err := svc.RollbackRelease(ctx, "shop", "prod", rel.Version, 0, 0, "revert", actor); err != nil {
 		t.Fatalf("RollbackRelease: %v", err)
 	}
 	if _, err := svc.ReportInstance(ctx, domain.InstanceStatus{AppID: "shop", Env: "prod", InstanceID: "pod-1"}); err != nil {
@@ -87,7 +87,7 @@ func TestWriteCommandsInvokeLayersAndReadsStayOutsideWrit(t *testing.T) {
 	if _, err := svc.ListInstances(ctx, "shop", "prod"); err != nil {
 		t.Fatalf("ListInstances: %v", err)
 	}
-	if _, err := svc.Evaluate(ctx, "shop", "prod", "pay", vane.Context{Subject: "u1"}, false); err != nil {
+	if _, err := svc.Evaluate(ctx, "shop", "prod", "pay", vane.Context{Subject: "u1"}, false, ""); err != nil {
 		t.Fatalf("Evaluate: %v", err)
 	}
 	if _, err := svc.Snapshot(ctx, "shop", "prod", vane.Context{Subject: "u1"}); err != nil {

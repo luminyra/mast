@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"reflect"
 	"slices"
@@ -74,7 +75,7 @@ func TestFlagsWorkflowAndLongPoll(t *testing.T) {
 	}
 
 	// Evaluate for staff user -> on.
-	ev, err := svc.Evaluate(ctx, "app1", "prod", "new-editor", vane.Context{Subject: "u1", Roles: []string{"staff"}}, false)
+	ev, err := svc.Evaluate(ctx, "app1", "prod", "new-editor", vane.Context{Subject: "u1", Roles: []string{"staff"}}, false, "")
 	if err != nil || ev.Evaluation.Variant != "on" || ev.ReleaseVersion != 1 {
 		t.Fatalf("Evaluate = (%+v, %v)", ev, err)
 	}
@@ -230,7 +231,7 @@ func TestReleasesAreReadOnce(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ev, err := svc.Evaluate(ctx, "shop", "prod", "pay", vane.Context{Subject: "u1"}, false)
+		ev, err := svc.Evaluate(ctx, "shop", "prod", "pay", vane.Context{Subject: "u1"}, false, "")
 		if err != nil || ev.ReleaseVersion != snap.ReleaseVersion {
 			t.Fatalf("Evaluate = %+v, %v, want release %d", ev, err, snap.ReleaseVersion)
 		}
@@ -278,7 +279,7 @@ func TestReleasesAreToldOf(t *testing.T) {
 			return svc.PublishRelease(ctx, "shop", "prod", appflags.Publication{Comment: "first", DocumentJSON: `{"flags":{"pay":{"default":"on"}}}`}, ada)
 		},
 		func() (domain.Release, error) { return svc.KillFlag(ctx, "shop", "prod", "pay", true, "", ada) },
-		func() (domain.Release, error) { return svc.RollbackRelease(ctx, "shop", "prod", 1, 0, "", ada) },
+		func() (domain.Release, error) { return svc.RollbackRelease(ctx, "shop", "prod", 1, 0, 0, "", ada) },
 		func() (domain.Release, error) { return svc.KillFlag(ctx, "shop", "prod", "pay", false, "", ada) },
 	} {
 		rel, err := do()
@@ -425,7 +426,7 @@ func TestFlagsStayWithoutTheDatabase(t *testing.T) {
 	if err != nil || got.ETag != before.ETag || len(got.Flags) != 1 {
 		t.Errorf("prod = %+v, %v, want %+v", got, err, before)
 	}
-	if r, err := svc.Evaluate(t.Context(), "shop", "prod", "pay", vane.Context{Subject: "u"}, false); err != nil || r.ValueJSON != "true" {
+	if r, err := svc.Evaluate(t.Context(), "shop", "prod", "pay", vane.Context{Subject: "u"}, false, ""); err != nil || r.ValueJSON != "true" {
 		t.Errorf("pay = %+v, %v", r, err)
 	}
 	if got, err := svc.Snapshot(t.Context(), "shop", "dev", vane.Context{Subject: "u"}); err == nil {
@@ -458,7 +459,7 @@ func TestAnUnreadableRelease(t *testing.T) {
 		}
 		pay := func(env, want string) {
 			t.Helper()
-			r, err := svc.Evaluate(t.Context(), "shop", env, "pay", vane.Context{Subject: "u"}, false)
+			r, err := svc.Evaluate(t.Context(), "shop", env, "pay", vane.Context{Subject: "u"}, false, "")
 			if got := r.ValueJSON; got != want || (err != nil) != (want == "") {
 				t.Errorf("pay in %s = %q, %v, want %q", env, got, err, want)
 			}
@@ -555,7 +556,7 @@ func killedNow(t *testing.T, svc *appflags.Service, since int64) (int64, []strin
 	}
 	killed := domain.KilledFlags(rel.Document)
 	for key := range rel.Document.Flags {
-		r, err := svc.Evaluate(t.Context(), "shop", "prod", key, vane.Context{Subject: "u"}, false)
+		r, err := svc.Evaluate(t.Context(), "shop", "prod", key, vane.Context{Subject: "u"}, false, "")
 		if err != nil || (r.Evaluation.Reason == vane.ReasonKilled) != slices.Contains(killed, key) {
 			t.Errorf("%s = %+v, %v, with %v killed", key, r, err, killed)
 		}
@@ -608,21 +609,21 @@ func TestKillingBesideAnUnreadableRelease(t *testing.T) {
 		"restoring":                   second(svc.KillFlag(ctx, "shop", "prod", "pay", false, "", appflags.Actor{})),
 		"publishing":                  second(svc.PublishRelease(ctx, "shop", "prod", appflags.Publication{BaseVersion: 1, DocumentJSON: `{"flags":{}}`}, appflags.Actor{})),
 		"a draft":                     second(svc.PutDraft(ctx, "shop", "prod", `{"flags":{}}`, 1, 0, appflags.Actor{})),
-		"rolling back without a word": second(svc.RollbackRelease(ctx, "shop", "prod", 1, 0, "", appflags.Actor{})),
+		"rolling back without a word": second(svc.RollbackRelease(ctx, "shop", "prod", 1, 0, 0, "", appflags.Actor{})),
 	} {
 		if code(err) != fault.CodePrecondition || !strings.Contains(err.Error(), "roll back to v1") || !strings.Contains(err.Error(), "v2") {
 			t.Errorf("%s = %v", what, err)
 		}
 	}
-	if _, err := svc.RollbackRelease(ctx, "shop", "prod", 1, 3, "", appflags.Actor{}); code(err) != fault.CodeConflict {
+	if _, err := svc.RollbackRelease(ctx, "shop", "prod", 1, 3, 0, "", appflags.Actor{}); code(err) != fault.CodeConflict {
 		t.Errorf("over another version = %v", err)
 	}
-	if _, err := svc.RollbackRelease(ctx, "shop", "prod", 2, 2, "", appflags.Actor{}); code(err) != fault.CodePrecondition {
+	if _, err := svc.RollbackRelease(ctx, "shop", "prod", 2, 2, 0, "", appflags.Actor{}); code(err) != fault.CodePrecondition {
 		t.Errorf("back to what cannot be read = %v", err)
 	}
 
 	// Rolled back, all that was killed anywhere is so in the new release.
-	rel, err = svc.RollbackRelease(ctx, "shop", "prod", 1, 2, "", appflags.Actor{})
+	rel, err = svc.RollbackRelease(ctx, "shop", "prod", 1, 2, 0, "", appflags.Actor{})
 	if err != nil || rel.Version != 3 || !slices.Equal(domain.KilledFlags(rel.Document), []string{"pay", "search"}) {
 		t.Fatalf("rolled back = %+v, %v", rel, err)
 	}
@@ -785,7 +786,7 @@ func TestAnUnreadableDraft(t *testing.T) {
 	for what, err := range map[string]error{
 		"publishing": second(svc.PublishRelease(ctx, "shop", "prod", appflags.Publication{BaseVersion: 1, DraftRevision: saved.Revision}, appflags.Actor{})),
 		"drafting":   second(svc.PutDraft(ctx, "shop", "prod", doc, 1, saved.Revision, appflags.Actor{})),
-		"trying":     second(svc.Evaluate(ctx, "shop", "prod", "pay", vane.Context{}, true)),
+		"trying":     second(svc.Evaluate(ctx, "shop", "prod", "pay", vane.Context{}, true, "")),
 	} {
 		if code(err) != fault.CodePrecondition || !strings.Contains(err.Error(), "discard it") {
 			t.Errorf("%s = %v", what, err)
@@ -796,7 +797,7 @@ func TestAnUnreadableDraft(t *testing.T) {
 			t.Errorf("killed %v = %v", killed, err)
 		}
 	}
-	if _, err := svc.RollbackRelease(ctx, "shop", "prod", 1, 0, "", appflags.Actor{}); err != nil {
+	if _, err := svc.RollbackRelease(ctx, "shop", "prod", 1, 0, 0, "", appflags.Actor{}); err != nil {
 		t.Error(err)
 	}
 	if _, err := svc.DiscardDraft(ctx, "shop", "prod", saved.Revision+1, appflags.Actor{}); code(err) != fault.CodeConflict {
@@ -807,6 +808,46 @@ func TestAnUnreadableDraft(t *testing.T) {
 	}
 	if d, err := svc.GetDraft(ctx, "shop", "prod"); err != nil || d.Unreadable || d.Revision != 0 {
 		t.Errorf("the draft then = %+v, %v", d, err)
+	}
+}
+
+// A rollback that names the release it replaces is refused once another is the
+// latest; one that names none is not.
+func TestRollbackReplacesTheReleaseItNames(t *testing.T) {
+	ctx := t.Context()
+	svc := appflags.New(memory.NewFlags(), nil, nil, nil)
+	for base := range int64(3) {
+		if _, err := svc.PublishRelease(ctx, "shop", "prod", appflags.Publication{BaseVersion: base, DocumentJSON: fmt.Sprintf(`{"flags":{"pay":{"default":"on","description":"%d"}}}`, base)}, appflags.Actor{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := svc.RollbackRelease(ctx, "shop", "prod", 1, 0, 2, "", appflags.Actor{}); code(err) != fault.CodeConflict || !strings.Contains(err.Error(), "v3") {
+		t.Errorf("in place of v2 = %v, want a conflict that names v3", err)
+	}
+	if rel, err := svc.RollbackRelease(ctx, "shop", "prod", 1, 0, 3, "", appflags.Actor{}); err != nil || rel.Version != 4 {
+		t.Errorf("in place of v3 = %+v, %v", rel, err)
+	}
+	if rel, err := svc.RollbackRelease(ctx, "shop", "prod", 2, 0, 0, "", appflags.Actor{}); err != nil || rel.Version != 5 {
+		t.Errorf("in place of any = %+v, %v", rel, err)
+	}
+}
+
+// A document that is sent along is evaluated, not what is saved or live.
+func TestEvaluateADocumentThatIsNotSaved(t *testing.T) {
+	ctx := t.Context()
+	svc := appflags.New(memory.NewFlags(), nil, nil, nil)
+	if _, err := svc.PublishRelease(ctx, "shop", "prod", appflags.Publication{DocumentJSON: `{"flags":{"pay":{"default":"on"}}}`}, appflags.Actor{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.PutDraft(ctx, "shop", "prod", `{"flags":{"pay":{"default":"off"}}}`, 1, 0, appflags.Actor{}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := svc.Evaluate(ctx, "shop", "prod", "pay", vane.Context{Subject: "u"}, true, `{"flags":{"pay":{"default":"off","killed":true}}}`)
+	if err != nil || r.Evaluation.Reason != vane.ReasonKilled || r.ReleaseVersion != 0 {
+		t.Errorf("Evaluate = %+v, %v, want the document's killed flag, of no release", r, err)
+	}
+	if _, err := svc.Evaluate(ctx, "shop", "prod", "pay", vane.Context{}, false, `{"flag":{}}`); code(err) != fault.CodeInvalidArgument {
+		t.Errorf("Evaluate of no document = %v, want it refused", err)
 	}
 }
 

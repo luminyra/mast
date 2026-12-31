@@ -46,7 +46,7 @@ func (e env) kill(killed bool) domain.Release {
 
 func (e env) rollback(version int64) domain.Release {
 	e.Helper()
-	return e.made(e.svc.RollbackRelease(e.Context(), "shop", "prod", version, 0, "", appflags.Actor{}))
+	return e.made(e.svc.RollbackRelease(e.Context(), "shop", "prod", version, 0, 0, "", appflags.Actor{}))
 }
 
 // want checks whether pay is killed in the latest release, for a backend
@@ -57,7 +57,7 @@ func (e env) want(when string, killed bool) {
 	if err != nil || !changed || rel.Document.Flags["pay"].Killed != killed {
 		e.Errorf("%s: a backend gets %s, %v, want killed = %v", when, rel.RawJSON, err, killed)
 	}
-	ev, err := e.svc.Evaluate(e.Context(), "shop", "prod", "pay", vane.Context{Subject: "u"}, false)
+	ev, err := e.svc.Evaluate(e.Context(), "shop", "prod", "pay", vane.Context{Subject: "u"}, false, "")
 	if err != nil || (ev.Evaluation.Reason == vane.ReasonKilled) != killed {
 		e.Errorf("%s: evaluated %+v, %v, want killed = %v", when, ev, err, killed)
 	}

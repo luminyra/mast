@@ -96,7 +96,7 @@ func BenchmarkSnapshot(b *testing.B) {
 func BenchmarkEvaluate(b *testing.B) {
 	svc, app := releasedFlags(b, 200)
 	for b.Loop() {
-		if _, err := svc.Evaluate(b.Context(), app, "prod", "flag-7", vane.Context{Subject: "u-1"}, false); err != nil {
+		if _, err := svc.Evaluate(b.Context(), app, "prod", "flag-7", vane.Context{Subject: "u-1"}, false, ""); err != nil {
 			b.Fatal(err)
 		}
 	}
