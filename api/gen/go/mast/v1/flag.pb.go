@@ -988,8 +988,11 @@ type RollbackReleaseRequest struct {
 	// Needed when the latest release cannot be read: its version, for the caller
 	// to say that what it changed may be lost.
 	OverUnreadableVersion int64 `protobuf:"varint,5,opt,name=over_unreadable_version,json=overUnreadableVersion,proto3" json:"over_unreadable_version,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// Optional: the latest release, which this one replaces. A newer one is a
+	// conflict. With 0 it replaces whichever is the latest.
+	ExpectedBaseVersion int64 `protobuf:"varint,6,opt,name=expected_base_version,json=expectedBaseVersion,proto3" json:"expected_base_version,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *RollbackReleaseRequest) Reset() {
@@ -1053,6 +1056,13 @@ func (x *RollbackReleaseRequest) GetComment() string {
 func (x *RollbackReleaseRequest) GetOverUnreadableVersion() int64 {
 	if x != nil {
 		return x.OverUnreadableVersion
+	}
+	return 0
+}
+
+func (x *RollbackReleaseRequest) GetExpectedBaseVersion() int64 {
+	if x != nil {
+		return x.ExpectedBaseVersion
 	}
 	return 0
 }
@@ -1325,7 +1335,10 @@ type EvaluateRequest struct {
 	FlagKey string                 `protobuf:"bytes,3,opt,name=flag_key,json=flagKey,proto3" json:"flag_key,omitempty"`
 	Caller  *CallerContext         `protobuf:"bytes,4,opt,name=caller,proto3" json:"caller,omitempty"`
 	// Optional: evaluate against draft instead of published release.
-	UseDraft      bool `protobuf:"varint,5,opt,name=use_draft,json=useDraft,proto3" json:"use_draft,omitempty"`
+	UseDraft bool `protobuf:"varint,5,opt,name=use_draft,json=useDraft,proto3" json:"use_draft,omitempty"`
+	// Optional: evaluate against this document, which is saved nowhere, such as a
+	// draft carried over to a later release. It goes before use_draft.
+	DocumentJson  string `protobuf:"bytes,6,opt,name=document_json,json=documentJson,proto3" json:"document_json,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1395,15 +1408,24 @@ func (x *EvaluateRequest) GetUseDraft() bool {
 	return false
 }
 
+func (x *EvaluateRequest) GetDocumentJson() string {
+	if x != nil {
+		return x.DocumentJson
+	}
+	return ""
+}
+
 type EvaluateResponse struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	Key            string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
-	ValueJson      string                 `protobuf:"bytes,2,opt,name=value_json,json=valueJson,proto3" json:"value_json,omitempty"`
-	Variant        string                 `protobuf:"bytes,3,opt,name=variant,proto3" json:"variant,omitempty"`
-	Reason         string                 `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
-	Rule           string                 `protobuf:"bytes,5,opt,name=rule,proto3" json:"rule,omitempty"`
-	Bucket         int32                  `protobuf:"varint,6,opt,name=bucket,proto3" json:"bucket,omitempty"`
-	ReleaseVersion int64                  `protobuf:"varint,7,opt,name=release_version,json=releaseVersion,proto3" json:"release_version,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Key       string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	ValueJson string                 `protobuf:"bytes,2,opt,name=value_json,json=valueJson,proto3" json:"value_json,omitempty"`
+	Variant   string                 `protobuf:"bytes,3,opt,name=variant,proto3" json:"variant,omitempty"`
+	Reason    string                 `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
+	Rule      string                 `protobuf:"bytes,5,opt,name=rule,proto3" json:"rule,omitempty"`
+	Bucket    int32                  `protobuf:"varint,6,opt,name=bucket,proto3" json:"bucket,omitempty"`
+	// The release it was evaluated against, or the one that the draft was made
+	// from. 0 for a document_json.
+	ReleaseVersion int64 `protobuf:"varint,7,opt,name=release_version,json=releaseVersion,proto3" json:"release_version,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -2241,13 +2263,14 @@ const file_mast_v1_flag_proto_rawDesc = "" +
 	"\acomment\x18\x03 \x01(\tR\acomment\x12#\n" +
 	"\rdocument_json\x18\x04 \x01(\tR\fdocumentJson\x122\n" +
 	"\x15expected_base_version\x18\x05 \x01(\x03R\x13expectedBaseVersion\x126\n" +
-	"\x17expected_draft_revision\x18\x06 \x01(\x03R\x15expectedDraftRevision\"\xba\x01\n" +
+	"\x17expected_draft_revision\x18\x06 \x01(\x03R\x15expectedDraftRevision\"\xee\x01\n" +
 	"\x16RollbackReleaseRequest\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x10\n" +
 	"\x03env\x18\x02 \x01(\tR\x03env\x12%\n" +
 	"\x0etarget_version\x18\x03 \x01(\x03R\rtargetVersion\x12\x18\n" +
 	"\acomment\x18\x04 \x01(\tR\acomment\x126\n" +
-	"\x17over_unreadable_version\x18\x05 \x01(\x03R\x15overUnreadableVersion\"\x87\x01\n" +
+	"\x17over_unreadable_version\x18\x05 \x01(\x03R\x15overUnreadableVersion\x122\n" +
+	"\x15expected_base_version\x18\x06 \x01(\x03R\x13expectedBaseVersion\"\x87\x01\n" +
 	"\x0fKillFlagRequest\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x10\n" +
 	"\x03env\x18\x02 \x01(\tR\x03env\x12\x19\n" +
@@ -2266,13 +2289,14 @@ const file_mast_v1_flag_proto_rawDesc = "" +
 	"page_token\x18\x04 \x01(\tR\tpageToken\"l\n" +
 	"\x14ListReleasesResponse\x12,\n" +
 	"\breleases\x18\x01 \x03(\v2\x10.mast.v1.ReleaseR\breleases\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xa2\x01\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xc7\x01\n" +
 	"\x0fEvaluateRequest\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x10\n" +
 	"\x03env\x18\x02 \x01(\tR\x03env\x12\x19\n" +
 	"\bflag_key\x18\x03 \x01(\tR\aflagKey\x12.\n" +
 	"\x06caller\x18\x04 \x01(\v2\x16.mast.v1.CallerContextR\x06caller\x12\x1b\n" +
-	"\tuse_draft\x18\x05 \x01(\bR\buseDraft\"\xca\x01\n" +
+	"\tuse_draft\x18\x05 \x01(\bR\buseDraft\x12#\n" +
+	"\rdocument_json\x18\x06 \x01(\tR\fdocumentJson\"\xca\x01\n" +
 	"\x10EvaluateResponse\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x1d\n" +
 	"\n" +

@@ -263,6 +263,9 @@ message RollbackReleaseRequest {
   // Needed when the latest release cannot be read: its version, for the caller
   // to say that what it changed may be lost.
   int64 over_unreadable_version = 5;
+  // Optional: the latest release, which this one replaces. A newer one is a
+  // conflict. With 0 it replaces whichever is the latest.
+  int64 expected_base_version = 6;
 }
 
 message KillFlagRequest {
@@ -303,6 +306,9 @@ message EvaluateRequest {
   CallerContext caller = 4;
   // Optional: evaluate against draft instead of published release.
   bool use_draft = 5;
+  // Optional: evaluate against this document, which is saved nowhere, such as a
+  // draft carried over to a later release. It goes before use_draft.
+  string document_json = 6;
 }
 
 message EvaluateResponse {
@@ -312,6 +318,8 @@ message EvaluateResponse {
   string reason = 4;
   string rule = 5;
   int32 bucket = 6;
+  // The release it was evaluated against, or the one that the draft was made
+  // from. 0 for a document_json.
   int64 release_version = 7;
 }
 
