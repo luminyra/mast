@@ -17,7 +17,7 @@ require (
 	github.com/luminyra/hail v0.10.0
 	github.com/luminyra/ioc v0.4.1
 	github.com/luminyra/lark/event v0.5.0
-	github.com/luminyra/mast/api v0.2.0
+	github.com/luminyra/mast/api v0.3.0
 	github.com/luminyra/mast/event v0.2.0
 	github.com/luminyra/mast/sdk/go v0.1.0
 	github.com/luminyra/murmur/event v0.2.0
