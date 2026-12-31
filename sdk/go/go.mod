@@ -10,7 +10,7 @@ require (
 	github.com/luminyra/mast/event v0.2.0
 	github.com/luminyra/resil v0.8.1
 	github.com/luminyra/trans/rpc v0.8.1
-	github.com/luminyra/vane v0.2.2
+	github.com/luminyra/vane v0.2.4
 	google.golang.org/grpc v1.86.0
 	google.golang.org/protobuf v1.36.12
 )

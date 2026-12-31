@@ -38,7 +38,7 @@ require (
 	github.com/luminyra/trans v0.9.0
 	github.com/luminyra/trans/rest v0.7.1
 	github.com/luminyra/trans/rpc v0.8.1
-	github.com/luminyra/vane v0.2.2
+	github.com/luminyra/vane v0.2.4
 	github.com/luminyra/veil v0.1.0
 	github.com/luminyra/veto v0.4.1
 	github.com/luminyra/wake v0.4.0

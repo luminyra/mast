@@ -126,8 +126,8 @@ github.com/luminyra/trans/rpc v0.8.1 h1:ck/EEwklZPHkLkXu3aTfj0E+enLnZKxDij7DK6Nw
 github.com/luminyra/trans/rpc v0.8.1/go.mod h1:BwbcgVitxUsLaztTtiTDXJtGk5EdF/c4NnH4ZGRNsRI=
 github.com/luminyra/trans/sse v0.3.1 h1:PpPPvnmBT8p3874O/H4OFplDxLDo4Oqbm2UXL4z2AK4=
 github.com/luminyra/trans/sse v0.3.1/go.mod h1:IQQBFwSmUteuf+BwFIvBDNqSixcO4XF8f+KOMKZs0kg=
-github.com/luminyra/vane v0.2.2 h1:TqS5s1I5h6iNLQ8Njpx7+tJ0/+JAxJQjEt/iabD1YGU=
-github.com/luminyra/vane v0.2.2/go.mod h1:98oVNl72TF+erBlNCpO3mnpX0VD9NMPSGdMYT6nxsk0=
+github.com/luminyra/vane v0.2.4 h1:pnKKRoJTbPgRV4ySAOv3iYddz4GqBSy84buMBTdNydY=
+github.com/luminyra/vane v0.2.4/go.mod h1:Kwphsxw6mgC5gvOKAA0BLqyenR0QuyvvWUWkx7LFC80=
 github.com/luminyra/veil v0.1.0 h1:xgsi/gLgs8FMhBnNA9J3i8NpGBLAAPnwObSoOEtqLsg=
 github.com/luminyra/veil v0.1.0/go.mod h1:MCAnUPUxFwlsXS+7nIS3aGmVzCFV5tkrZsiTdLNfsrU=
 github.com/luminyra/veto v0.4.1 h1:ifhr9Ar+1y1u6xg4w1v+zon665iTJmlOzvVNVdbxkj4=
