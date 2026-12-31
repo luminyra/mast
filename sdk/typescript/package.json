@@ -1,12 +1,23 @@
 {
   "name": "@luminyra/mast",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Browser client for Luminyra Mast",
+  "homepage": "https://luminyra.dev/docs/mast/",
+  "bugs": "https://github.com/luminyra/mast/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/luminyra/mast.git",
+    "directory": "sdk/typescript"
+  },
+  "license": "MIT",
   "type": "module",
   "sideEffects": false,
   "files": [
     "dist"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

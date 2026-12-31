@@ -4,6 +4,14 @@ All notable changes to mast are documented in this file.
 
 ## [Unreleased]
 
+## [sdk/typescript 0.1.1] - 2026-12-31
+
+Released as `sdk/typescript/v0.1.1`.
+
+### Added
+
+- clients: The TypeScript client is on npm: `npm install @luminyra/mast`.
+
 ## [0.9.0, sdk/go 0.1.1] - 2026-12-31
 
 Released as `v0.9.0` and `sdk/go/v0.1.1`.
